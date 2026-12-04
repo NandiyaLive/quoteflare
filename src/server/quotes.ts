@@ -13,16 +13,12 @@ import {
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import type { QuoteEventType, RecurringInterval } from '#/db/schema'
-import { missingIncluded } from '#/lib/calculator'
+import { priceSelections } from '#/lib/calculator'
 import { displayOf, type DisplayCurrency } from '#/lib/currencies'
 import { formatMinor, minorToDecimal } from '#/lib/decimal'
 import { addDays } from '#/lib/invoices'
 import { createId, createPublicToken, isPublicToken } from '#/lib/id'
-import {
-  calculatePrice,
-  type PricingBreakdown,
-  type PricingSelection,
-} from '#/lib/pricing'
+import type { PricingBreakdown } from '#/lib/pricing'
 import type { RecurringFormValues } from '#/lib/recurring'
 import {
   EDITABLE_QUOTE_STATUSES,
@@ -85,51 +81,17 @@ export async function submitQuote(
   }
 
   const catalog = await loadCalculatorCatalog(db)
-  const chosenIds = new Set(request.selections.map((s) => s.serviceId))
-  const requested = [
-    ...request.selections,
-    ...missingIncluded(catalog, chosenIds),
-  ]
-  const chosen = new Set(requested.map((s) => s.serviceId))
-  const byId = new Map(catalog.services.map((s) => [s.id, s]))
-
-  for (const selection of requested) {
-    const service = byId.get(selection.serviceId)
-    const missing = service?.requires.find((id) => !chosen.has(id))
-    if (missing) {
-      return {
-        ok: false,
-        error: `${service!.name} needs ${byId.get(missing)?.name ?? 'another service'}.`,
-      }
-    }
-  }
-
-  const selections: PricingSelection[] = requested.map((s) => ({
-    ...s,
-    optionIds: [...s.optionIds],
-  }))
-  const result = calculatePrice({
-    services: catalog.services,
-    selections,
-    taxRateBps: catalog.taxRateBps,
-    discount: 0,
-  })
-  if (!result.ok) {
+  const priced = priceSelections(catalog, request.selections)
+  if (!priced.ok) {
     return {
       ok: false,
       error:
-        'Some of your selections are no longer valid. Reload and try again.',
+        priced.reason === 'requires'
+          ? priced.error
+          : 'Some of your selections are no longer valid. Reload and try again.',
     }
   }
-
-  const breakdown: PricingBreakdown = {
-    lines: result.lines,
-    subtotal: result.subtotal,
-    discountAmount: result.discountAmount,
-    taxAmount: result.taxAmount,
-    total: result.total,
-    recurring: result.recurring,
-  }
+  const { breakdown, selections: requested } = priced
   const duplicate = await findRecentDuplicate(db, request.email, requested)
   if (duplicate) return { ok: true, id: duplicate }
 

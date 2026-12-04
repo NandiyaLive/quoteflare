@@ -30,7 +30,11 @@ export type RecurringRow = {
 export type SaveRecurringResult =
   { ok: true; id: string } | { ok: false; error: string }
 
-export async function listSchedules(db: Db): Promise<RecurringRow[]> {
+/** Every schedule, or only the one with `id`. */
+export async function listSchedules(
+  db: Db,
+  id?: string,
+): Promise<RecurringRow[]> {
   const [rows, settings] = await Promise.all([
     db
       .select({
@@ -46,6 +50,7 @@ export async function listSchedules(db: Db): Promise<RecurringRow[]> {
       })
       .from(recurringSchedules)
       .innerJoin(clients, eq(clients.id, recurringSchedules.clientId))
+      .where(id === undefined ? undefined : eq(recurringSchedules.id, id))
       .orderBy(asc(recurringSchedules.nextRunDate), asc(recurringSchedules.id)),
     db.query.settings.findFirst(),
   ])

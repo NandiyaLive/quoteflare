@@ -96,7 +96,7 @@ export type PricingErrorCode =
   | 'multiple_in_single_group'
   | 'required_group_missing'
 
-type PricingError = {
+export type PricingError = {
   code: PricingErrorCode
   serviceId?: string
   optionId?: string

@@ -1,6 +1,7 @@
 import {
   calculatePrice,
   type PricingBreakdown,
+  type PricingError,
   type PricingErrorCode,
   type PricingSelection,
   type PricingService,
@@ -198,7 +199,7 @@ export function deselectService(
   return next
 }
 
-const MESSAGES: Record<PricingErrorCode, string> = {
+export const PRICING_ERROR_MESSAGES: Record<PricingErrorCode, string> = {
   invalid_tax_rate: 'The tax rate is invalid.',
   invalid_discount: 'The discount is invalid.',
   unknown_service: 'This service is not available.',
@@ -243,7 +244,7 @@ export function evaluate(
     if (!choice) continue
     const selection = toSelection(service, choice)
     if (!selection) {
-      problems[service.id] = [MESSAGES.invalid_quantity]
+      problems[service.id] = [PRICING_ERROR_MESSAGES.invalid_quantity]
       continue
     }
     const single = calculatePrice({
@@ -255,7 +256,7 @@ export function evaluate(
     if (single.ok) valid.push(selection)
     else {
       problems[service.id] = [
-        ...new Set(single.errors.map((e) => MESSAGES[e.code])),
+        ...new Set(single.errors.map((e) => PRICING_ERROR_MESSAGES[e.code])),
       ]
     }
   }
@@ -268,4 +269,75 @@ export function evaluate(
   })
   if (!result.ok) throw new Error('Validated selections failed to price')
   return { breakdown: result, problems }
+}
+
+/** The services and options a package starts a selection with. */
+export const packageSelections = (
+  catalog: CalculatorCatalog,
+  pkg: CalculatorPackage,
+): PricingSelection[] =>
+  Object.entries(stateForPackage(catalog, pkg)).map(([serviceId, choice]) => ({
+    serviceId,
+    quantity: Number(choice.quantity),
+    optionIds: choice.optionIds,
+  }))
+
+export type PriceSelectionsResult =
+  | { ok: true; selections: PricingSelection[]; breakdown: PricingBreakdown }
+  | { ok: false; reason: 'requires'; error: string }
+  | { ok: false; reason: 'invalid'; errors: PricingError[] }
+
+/**
+ * Prices a visitor's selection. Adds the always included services that are
+ * missing, then checks that every required service is chosen. The public form
+ * and the price preview both use it.
+ */
+export function priceSelections(
+  catalog: CalculatorCatalog,
+  chosenSelections: PricingSelection[],
+): PriceSelectionsResult {
+  const chosenIds = new Set(chosenSelections.map((s) => s.serviceId))
+  const requested = [
+    ...chosenSelections,
+    ...missingIncluded(catalog, chosenIds),
+  ]
+  const chosen = new Set(requested.map((s) => s.serviceId))
+  const byId = new Map(catalog.services.map((s) => [s.id, s]))
+
+  for (const selection of requested) {
+    const service = byId.get(selection.serviceId)
+    const missing = service?.requires.find((id) => !chosen.has(id))
+    if (missing) {
+      return {
+        ok: false,
+        reason: 'requires',
+        error: `${service!.name} needs ${byId.get(missing)?.name ?? 'another service'}.`,
+      }
+    }
+  }
+
+  const selections = requested.map((s) => ({
+    ...s,
+    optionIds: [...s.optionIds],
+  }))
+  const result = calculatePrice({
+    services: catalog.services,
+    selections,
+    taxRateBps: catalog.taxRateBps,
+    discount: 0,
+  })
+  if (!result.ok) return { ok: false, reason: 'invalid', errors: result.errors }
+
+  return {
+    ok: true,
+    selections: requested,
+    breakdown: {
+      lines: result.lines,
+      subtotal: result.subtotal,
+      discountAmount: result.discountAmount,
+      taxAmount: result.taxAmount,
+      total: result.total,
+      recurring: result.recurring,
+    },
+  }
 }

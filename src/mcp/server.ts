@@ -3,10 +3,13 @@ import type { Db } from '#/db'
 import pkg from '../../package.json'
 import { adminUrls, errorResult, jsonResult, ToolError } from './results'
 import { isAllowed, type McpCaller, type Tool, type ToolContext } from './tool'
+import { catalogueTools } from './tools/catalogue'
 import { clientTools } from './tools/clients'
 import { invoiceTools } from './tools/invoices'
+import { leadTools } from './tools/leads'
 import { overviewTools } from './tools/overview'
 import { quoteTools } from './tools/quotes'
+import { recurringTools } from './tools/recurring'
 
 /** Every tool, with the permissions it needs. */
 export const TOOLS: readonly Tool[] = [
@@ -14,6 +17,9 @@ export const TOOLS: readonly Tool[] = [
   ...clientTools,
   ...invoiceTools,
   ...quoteTools,
+  ...recurringTools,
+  ...leadTools,
+  ...catalogueTools,
 ]
 
 const INSTRUCTIONS = `Quoteflare is the owner's invoicing system.

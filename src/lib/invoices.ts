@@ -49,6 +49,26 @@ export const MAX_ADVANCE_PERCENT = 99
 
 export const toIsoDate = (date: Date) => date.toISOString().slice(0, 10)
 
+type DueInvoice = { status: InvoiceStatus; dueDate: string }
+
+/** Marked overdue, or sent and past its due date. */
+export const isInvoiceOverdue = (invoice: DueInvoice, today: string) =>
+  invoice.status === 'overdue' ||
+  (invoice.status === 'sent' && invoice.dueDate < today)
+
+/** Whole days past the due date of an overdue invoice, otherwise 0. */
+export const daysOverdue = (invoice: DueInvoice, today: string) =>
+  isInvoiceOverdue(invoice, today)
+    ? Math.max(
+        0,
+        Math.round(
+          (Date.parse(`${today}T00:00:00Z`) -
+            Date.parse(`${invoice.dueDate}T00:00:00Z`)) /
+            86_400_000,
+        ),
+      )
+    : 0
+
 const isRealDate = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`)
   return !Number.isNaN(date.getTime()) && toIsoDate(date) === value

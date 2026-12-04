@@ -22,6 +22,9 @@ const SECTIONS = {
 export const adminUrls = (origin: string) => ({
   record: (kind: keyof typeof SECTIONS, id: string) =>
     `${origin}/admin/${SECTIONS[kind]}/${encodeURIComponent(id)}`,
+  /** For records without a page of their own. */
+  page: (section: 'quotes' | 'services' | 'packages') =>
+    `${origin}/admin/${section}`,
   settings: `${origin}/admin/settings`,
 })
 

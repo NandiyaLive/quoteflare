@@ -1,8 +1,4 @@
 import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client'
-import {
   afterAll,
   beforeAll,
   beforeEach,
@@ -11,7 +7,6 @@ import {
   it,
   vi,
 } from 'vitest'
-import { createApi } from '#/api/app'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import {
@@ -21,6 +16,7 @@ import {
 } from '#/lib/api-keys'
 import { createId, createPublicToken } from '#/lib/id'
 import { toIsoDate } from '#/lib/invoices'
+import { totalsFor } from '#/lib/pricing'
 import {
   createApiKey,
   revokeApiKey,
@@ -28,13 +24,13 @@ import {
 } from '#/server/api-keys'
 import { loadOverview } from '#/server/overview'
 import { MCP_MAX_BODY_BYTES } from './handler'
-
-const ORIGIN = 'https://quote.example'
-const URL_ = `${ORIGIN}/api/mcp`
+import { mcpTestClient, ORIGIN, toolNames, URL_ } from './test-client'
 
 let db: Db
 let d1: D1Database
 let dispose: () => Promise<void>
+
+const { bindings, send, connect, call } = mcpTestClient(() => d1)
 
 beforeAll(async () => {
   const test = await createTestD1()
@@ -53,6 +49,8 @@ const SECRETS = {
   bankAccountNumber: 'SECRET-ACCOUNT-NUMBER',
   bankSwiftCode: 'SECRET-SWIFT',
   paymentInstructions: 'SECRET-PAYMENT-INSTRUCTIONS',
+  leadOpenerTemplate: 'SECRET-OPENER',
+  leadFollowUpTemplate: 'SECRET-FOLLOW-UP',
 }
 const invoiceToken = createPublicToken()
 const quoteToken = createPublicToken()
@@ -61,16 +59,23 @@ let clientId: string
 let invoiceId: string
 let quoteId: string
 let scheduleId: string
+let leadId: string
+let serviceId: string
+let packageId: string
 
 beforeEach(async () => {
   for (const table of [
     schema.apiKeys,
+    schema.leads,
     schema.pushSubscriptions,
     schema.invoiceItems,
     schema.invoices,
     schema.quotes,
     schema.recurringSchedules,
     schema.clients,
+    schema.packageItems,
+    schema.packages,
+    schema.services,
     schema.exchangeRates,
     schema.settings,
   ]) {
@@ -133,24 +138,31 @@ beforeEach(async () => {
     nextRunDate: '2030-01-01',
     items: [{ description: 'Hosting', quantity: 1, unitPrice: 2000 }],
   })
+  leadId = createId()
+  await db.insert(schema.leads).values({
+    id: leadId,
+    platform: 'instagram',
+    handle: 'sam',
+    profileUrl: 'https://www.instagram.com/sam/',
+    profileKey: 'instagram:sam',
+    clientId,
+    quoteId,
+  })
+  serviceId = createId()
+  await db
+    .insert(schema.services)
+    .values({ id: serviceId, name: 'Design', unitPrice: 100000 })
+  packageId = createId()
+  await db.insert(schema.packages).values({ id: packageId, name: 'Starter' })
+  await db
+    .insert(schema.packageItems)
+    .values({ packageId, serviceId, quantity: 1 })
   await db.insert(schema.pushSubscriptions).values({
     endpoint: 'https://push.example/SECRET-ENDPOINT',
     p256dh: 'SECRET-P256DH',
     auth: 'SECRET-AUTH',
   })
 })
-
-const bindings = (extra: Record<string, unknown> = {}) =>
-  ({ DB: d1, APP_ORIGIN: ORIGIN, ...extra }) as unknown as Env
-
-// Stands in for Frankfurter.
-const fetcher = (() =>
-  Promise.resolve(
-    Response.json([{ quote: 'USD', rate: 0.0033 }]),
-  )) as unknown as typeof fetch
-
-const send = (url: string, init?: RequestInit, env = bindings()) =>
-  createApi({ fetcher }).request(url, init, env)
 
 const rpc = (
   key: string | null,
@@ -191,44 +203,28 @@ async function message(response: Response) {
 const newKey = (permissions: ApiPermissions = readEverything) =>
   createApiKey(db, { name: 'Test', permissions })
 
-async function connect(key: string, pin?: string) {
-  const client = new Client(
-    { name: 'test', version: '1.0.0' },
-    pin ? { versionNegotiation: { mode: { pin } } } : {},
-  )
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(URL_), {
-      fetch: async (url, init) => send(String(url), init),
-      requestInit: { headers: { Authorization: `Bearer ${key}` } },
-    }),
-  )
-  return client
-}
-
-const toolNames = async (client: Client) =>
-  (await client.listTools()).tools.map((tool) => tool.name).sort()
-
-async function call(
-  client: Client,
-  name: string,
-  args: Record<string, unknown> = {},
-) {
-  const result = await client.callTool({ name, arguments: args })
-  const [first] = result.content as { text: string }[]
-  return {
-    isError: result.isError === true,
-    text: first.text,
-    data: result.structuredContent as Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any
-  }
-}
-
 const ALL_TOOLS = [
+  'export_quotes_csv',
+  'find_lead',
+  'get_client',
   'get_defaults',
   'get_invoice',
+  'get_lead',
+  'get_lead_stats',
   'get_overview',
+  'get_package',
+  'get_quote',
+  'get_recurring_schedule',
+  'get_service',
   'list_clients',
   'list_invoices',
+  'list_leads',
+  'list_packages',
   'list_quotes',
+  'list_recurring_schedules',
+  'list_services',
+  'preview_calculator',
+  'preview_quote_schedule',
   'whoami',
 ]
 
@@ -362,7 +358,9 @@ describe('protocol', () => {
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
-        openWorldHint: tool.name === 'get_defaults',
+        openWorldHint: ['get_defaults', 'preview_calculator'].includes(
+          tool.name,
+        ),
       })
       expect(tool.inputSchema.additionalProperties).toBe(false)
     }
@@ -386,12 +384,36 @@ describe('permissions', () => {
   })
 
   it.each([
-    ['clients', ['list_clients']],
+    ['clients', ['get_client', 'list_clients']],
     ['invoices', ['get_invoice', 'get_overview', 'list_invoices']],
-    ['quotes', ['get_overview', 'list_quotes']],
-    ['recurring', ['get_overview']],
-    ['leads', ['get_overview']],
-    ['catalogue', []],
+    [
+      'quotes',
+      [
+        'export_quotes_csv',
+        'get_overview',
+        'get_quote',
+        'list_quotes',
+        'preview_quote_schedule',
+      ],
+    ],
+    [
+      'recurring',
+      ['get_overview', 'get_recurring_schedule', 'list_recurring_schedules'],
+    ],
+    [
+      'leads',
+      ['find_lead', 'get_lead', 'get_lead_stats', 'get_overview', 'list_leads'],
+    ],
+    [
+      'catalogue',
+      [
+        'get_package',
+        'get_service',
+        'list_packages',
+        'list_services',
+        'preview_calculator',
+      ],
+    ],
   ] as const)('registers the tools for %s', async (area, tools) => {
     for (const level of ['read', 'write'] as const) {
       const client = await connect((await newKey(only({ [area]: level }))).key)
@@ -571,8 +593,37 @@ describe('tools', () => {
     })
     const c = await connect(key)
     const [row] = await db.select().from(schema.apiKeys)
+    // Gives the seeded quote items for the schedule preview.
+    await db.update(schema.quotes).set({
+      breakdown: totalsFor(
+        [],
+        [
+          {
+            serviceId: 'hosting',
+            name: 'Hosting',
+            billing: 'monthly',
+            quantity: 1,
+            unitPrice: 2000,
+            baseAmount: 2000,
+            options: [],
+            amount: 2000,
+            taxable: true,
+          },
+        ],
+        0,
+        0,
+      ),
+    })
     const args: Record<string, Record<string, unknown>> = {
+      get_client: { id: clientId },
       get_invoice: { id: invoiceId },
+      get_quote: { id: quoteId },
+      preview_quote_schedule: { quoteId, interval: 'monthly' },
+      get_recurring_schedule: { id: scheduleId },
+      get_lead: { id: leadId },
+      find_lead: { input: '@sam' },
+      get_service: { id: serviceId },
+      get_package: { id: packageId },
     }
     const names = await toolNames(c)
     // A new tool joins this check by appearing in the list.

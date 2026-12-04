@@ -252,19 +252,38 @@ claude mcp add --transport http quoteflare https://<your domain>/api/mcp --heade
 
 ### Tools
 
-| Tool            | Returns                                                               | The key needs                                |
-| --------------- | --------------------------------------------------------------------- | -------------------------------------------- |
-| `whoami`        | The key's name and levels                                             | any key                                      |
-| `get_defaults`  | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
-| `get_overview`  | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
-| `list_clients`  | Clients, with optional `query` and `status`                           | clients read                                 |
-| `list_invoices` | Every invoice with its total                                          | invoices read                                |
-| `get_invoice`   | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
-| `list_quotes`   | Quotes, with an optional `status`                                     | quotes read                                  |
+| Tool                       | Returns                                                               | The key needs                                |
+| -------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
+| `whoami`                   | The key's name and levels                                             | any key                                      |
+| `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
+| `get_overview`             | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
+| `list_clients`             | Clients, with `query` and `status`                                    | clients read                                 |
+| `get_client`               | One client, plus its invoices and lead when the key can read those    | clients read                                 |
+| `list_invoices`            | Invoices with totals and days overdue                                 | invoices read                                |
+| `get_invoice`              | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
+| `list_quotes`              | Quotes, with `query`, `status` and creation dates                     | quotes read                                  |
+| `get_quote`                | One quote with message, items and history, plus its invoice           | quotes read                                  |
+| `export_quotes_csv`        | Matching quotes as the admin CSV, not paged                           | quotes read                                  |
+| `preview_quote_schedule`   | The schedule a quote's recurring items would start. Saves nothing     | quotes read                                  |
+| `list_recurring_schedules` | Schedules, with `query` and `status`                                  | recurring read                               |
+| `get_recurring_schedule`   | One schedule with its items                                           | recurring read                               |
+| `list_leads`               | Leads, with `query`, `status`, `due` and saved dates                  | leads read                                   |
+| `get_lead`                 | One lead with note and history, plus its client and quote             | leads read                                   |
+| `find_lead`                | The saved lead for a link, handle or number, or `null`                | leads read                                   |
+| `get_lead_stats`           | Steps and rates per platform over 30, 90 or 365 days                  | leads read                                   |
+| `list_services`            | Services and their categories                                         | catalogue read                               |
+| `get_service`              | One service with options and requirements                             | catalogue read                               |
+| `list_packages`            | Packages and their categories                                         | catalogue read                               |
+| `get_package`              | One package with the services it preselects                           | catalogue read                               |
+| `preview_calculator`       | The public calculator price for a selection or package                | catalogue read                               |
 
-All of them only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. No result contains a public link token, a key hash, push subscription keys, the bank fields or the payment instructions. Settings have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
+All of them only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
 
-`get_overview` counts a `sent` invoice past its due date as overdue, as the dashboard does.
+Every `list_` tool takes `limit` (default 25, maximum 100) and `offset`, and returns `total`, the number of rows that match. Date filters are `YYYY-MM-DD` and include both ends. List rows leave out messages, notes, descriptions and line items. Read those with the `get_` tool. Clients have no creation date, so `list_clients` has no date filter.
+
+An invoice is overdue when it is marked `overdue`, or is `sent` and past its due date, as on the dashboard. `list_invoices` takes `overdue` and `minDaysOverdue`. "More than 30 days overdue" is `minDaysOverdue: 31`.
+
+No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
 
 ### Checks on each request
 

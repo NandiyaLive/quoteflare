@@ -23,7 +23,7 @@ const COVERAGE: Record<string, Coverage> = {
 
   // Clients
   getClients: { tools: ['list_clients'] },
-  getClientDetail: { tools: ['get_client'], phase: 3 },
+  getClientDetail: { tools: ['get_client'] },
   saveClientAction: { tools: ['create_client', 'update_client'], phase: 4 },
   setClientArchivedAction: {
     tools: ['archive_client', 'restore_client'],
@@ -35,7 +35,6 @@ const COVERAGE: Record<string, Coverage> = {
   getInvoiceDetail: { tools: ['get_invoice'] },
   getInvoiceFormContext: {
     tools: ['get_defaults', 'list_clients', 'list_services'],
-    phase: 3,
   },
   saveInvoiceAction: {
     tools: ['create_invoice_draft', 'update_invoice_draft'],
@@ -47,11 +46,10 @@ const COVERAGE: Record<string, Coverage> = {
   getPublicInvoiceAction: { without: TOKEN },
 
   // Quotes
-  getQuotes: { tools: ['list_quotes', 'export_quotes_csv'], phase: 3 },
-  getQuoteDetail: { tools: ['get_quote'], phase: 3 },
+  getQuotes: { tools: ['list_quotes', 'export_quotes_csv'] },
+  getQuoteDetail: { tools: ['get_quote'] },
   getQuoteSchedulePrefillAction: {
     tools: ['preview_quote_schedule'],
-    phase: 3,
   },
   createQuoteAction: { tools: ['create_quote'], phase: 4 },
   saveQuoteEditAction: { tools: ['update_quote'], phase: 4 },
@@ -67,8 +65,8 @@ const COVERAGE: Record<string, Coverage> = {
   getPublicQuoteAction: { without: TOKEN },
 
   // Recurring
-  getSchedules: { tools: ['list_recurring_schedules'], phase: 3 },
-  getScheduleDetail: { tools: ['get_recurring_schedule'], phase: 3 },
+  getSchedules: { tools: ['list_recurring_schedules'] },
+  getScheduleDetail: { tools: ['get_recurring_schedule'] },
   getRecurringFormContext: {
     tools: ['get_defaults', 'list_clients'],
   },
@@ -82,19 +80,19 @@ const COVERAGE: Record<string, Coverage> = {
   },
 
   // Leads
-  getLeads: { tools: ['list_leads'], phase: 3 },
-  getLeadDetail: { tools: ['get_lead'], phase: 3 },
-  findLeadAction: { tools: ['find_lead'], phase: 3 },
-  getLeadStats: { tools: ['get_lead_stats'], phase: 3 },
+  getLeads: { tools: ['list_leads'] },
+  getLeadDetail: { tools: ['get_lead'] },
+  findLeadAction: { tools: ['find_lead'] },
+  getLeadStats: { tools: ['get_lead_stats'] },
   saveLeadAction: { tools: ['save_lead'], phase: 4 },
   updateLeadDetailsAction: { tools: ['update_lead'], phase: 4 },
   leadAction: { tools: ['apply_lead_action'], phase: 4 },
   makeClientFromLeadAction: { tools: ['make_client_from_lead'], phase: 4 },
 
   // Services and packages
-  getServices: { tools: ['list_services', 'get_service'], phase: 3 },
-  getPackages: { tools: ['list_packages', 'get_package'], phase: 3 },
-  getCalculatorCatalog: { tools: ['preview_calculator'], phase: 3 },
+  getServices: { tools: ['list_services', 'get_service'] },
+  getPackages: { tools: ['list_packages', 'get_package'] },
+  getCalculatorCatalog: { tools: ['preview_calculator'] },
   saveServiceAction: {
     tools: ['create_service', 'update_service'],
     phase: 5,

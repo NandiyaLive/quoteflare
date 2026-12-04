@@ -2,6 +2,7 @@ import { DEFAULT_CURRENCY } from '#/lib/settings'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
+import { isInvoiceOverdue } from '#/lib/invoices'
 import { groupTodayLeads } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
 import { listInvoices, type InvoiceListRow } from './invoices'
@@ -87,9 +88,6 @@ export function buildOverview(input: {
 }): Overview {
   const { currency, today } = input
   const invoices = input.invoices.filter((i) => i.currency === currency)
-  const isOverdue = (i: InvoiceListRow) =>
-    i.status === 'overdue' || (i.status === 'sent' && i.dueDate < today)
-
   const unpaid = invoices.filter(
     (i) => i.status === 'sent' || i.status === 'overdue',
   )
@@ -121,7 +119,7 @@ export function buildOverview(input: {
   return {
     currency,
     outstanding: tally(unpaid),
-    overdue: tally(unpaid.filter(isOverdue)),
+    overdue: tally(unpaid.filter((i) => isInvoiceOverdue(i, today))),
     drafts: tally(invoices.filter((i) => i.status === 'draft')),
     newQuotes: tally(newQuotes),
     leadsDue: input.leadsDue ?? 0,
@@ -136,7 +134,7 @@ export function buildOverview(input: {
         clientName: i.clientName,
         total: i.total,
         dueDate: i.dueDate,
-        overdue: isOverdue(i),
+        overdue: isInvoiceOverdue(i, today),
       })),
     quotes: newQuotes.slice(0, LIST_SIZE).map((q) => ({
       id: q.id,
