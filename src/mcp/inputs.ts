@@ -30,3 +30,27 @@ export const idInput = (description: string) =>
 
 export const byId = (description: string) =>
   z.strictObject({ id: idInput(description) })
+
+export const lineItemsInput = (description: string) =>
+  z
+    .array(
+      z.strictObject({
+        description: z.string(),
+        quantity: z.number().int().describe('A whole number, 1 or higher.'),
+        unitPrice: z
+          .string()
+          .describe('Major units as a decimal string, for example "1250.00".'),
+        taxable: z.boolean().optional().describe('Defaults to true.'),
+      }),
+    )
+    .describe(description)
+
+/** Line items as the form schemas take them, with quantity as text. */
+export const lineItemValues = (
+  items: z.output<ReturnType<typeof lineItemsInput>>,
+) =>
+  items.map((item) => ({
+    ...item,
+    quantity: String(item.quantity),
+    taxable: item.taxable ?? true,
+  }))

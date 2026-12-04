@@ -3,21 +3,59 @@ import { quoteStatuses, recurringIntervals } from '#/db/schema'
 import { hasPermission } from '#/lib/api-keys'
 import { displayOf } from '#/lib/currencies'
 import { bpsToPercent, decimalToMinor } from '#/lib/decimal'
-import { toIsoDate } from '#/lib/invoices'
+import { dateSchema, toIsoDate } from '#/lib/invoices'
 import { filterQuotes, paginate } from '#/lib/list-filters'
-import { quotesToCsv } from '#/lib/quotes'
+import { approvalReason } from '#/lib/mcp-approvals'
 import {
+  bulkDismissSchema,
+  convertQuoteSchema,
+  quoteCreateForLeadSchema,
+  quoteEditSchema,
+  quoteInvoiceItems,
+  quotesToCsv,
+  sameQuoteContent,
+  toQuoteEditValues,
+} from '#/lib/quotes'
+import {
+  convertQuoteToInvoice,
+  createQuote,
+  dismissQuotes,
   getQuote,
   getQuoteInvoice,
   getQuoteSchedulePrefill,
   listQuoteEvents,
   listQuotes,
+  reopenQuote,
+  saveQuoteEdit,
+  saveQuoteNote,
   type QuoteRow,
 } from '#/server/quotes'
-import { byId, dateInput, idInput, pageShape, queryInput } from '../inputs'
+import {
+  byId,
+  dateInput,
+  idInput,
+  lineItemsInput,
+  lineItemValues,
+  pageShape,
+  queryInput,
+} from '../inputs'
 import { breakdownResult } from '../pricing-results'
-import { money, READ_ONLY, ToolError, type AdminUrls } from '../results'
-import { defineTool } from '../tool'
+import {
+  CHANGE,
+  CREATE,
+  CREATE_ONCE,
+  money,
+  READ_ONLY,
+  ToolError,
+  type AdminUrls,
+} from '../results'
+import { defineTool, type ToolContext } from '../tool'
+import {
+  defineWriteTool,
+  parseInput,
+  refuseIfNeedsApproval,
+  unwrap,
+} from '../write'
 
 const statusInput = z
   .enum(['all', ...quoteStatuses])
@@ -40,6 +78,27 @@ const summary = (quote: QuoteRow, urls: AdminUrls) => ({
   respondedAt: quote.respondedAt,
   adminUrl: urls.record('quote', quote.id),
 })
+
+const adminNote = z
+  .string()
+  .optional()
+  .describe('A private note. The client does not see it.')
+
+const discount = z
+  .string()
+  .optional()
+  .describe('Major units as a decimal string, off the subtotal.')
+
+async function requireQuote({ db }: ToolContext, id: string) {
+  const quote = await getQuote(db, id)
+  if (!quote) throw new ToolError('Quote not found.')
+  return quote
+}
+
+async function written(context: ToolContext, id: string) {
+  const quote = await requireQuote(context, id)
+  return { target: id, result: { quote: summary(quote, context.urls) } }
+}
 
 export const quoteTools = [
   defineTool({
@@ -181,6 +240,182 @@ export const quoteTools = [
           unitPrice: money(decimalToMinor(item.unitPrice), quote.currency),
           taxable: item.taxable ?? true,
         })),
+      }
+    },
+  }),
+  defineWriteTool({
+    name: 'create_quote',
+    title: 'Create a quote',
+    description:
+      'Stores a new quote. Nothing is sent. With leadId, from list_leads, the lead is marked won, which also needs write on leads. Check list_quotes after an unclear failure, so the quote is not added twice.',
+    needs: { all: [['quotes', 'write']] },
+    annotations: CREATE,
+    inputSchema: z.strictObject({
+      name: z.string().describe("The contact's name."),
+      email: z.string().describe("The contact's email."),
+      items: lineItemsInput('The one-time items.'),
+      discount,
+      adminNote,
+      leadId: idInput('A lead that already has a client.').optional(),
+    }),
+    run: async (context, input) => {
+      if (
+        input.leadId &&
+        !hasPermission(context.caller.permissions, 'leads', 'write')
+      ) {
+        throw new ToolError('A quote for a lead needs write on leads.')
+      }
+      const values = parseInput(quoteCreateForLeadSchema, {
+        discount: '0',
+        adminNote: '',
+        ...input,
+        items: lineItemValues(input.items),
+      })
+      const { id } = unwrap(
+        await createQuote(context.db, values, context.now()),
+      )
+      return written(context, id)
+    },
+  }),
+  defineWriteTool({
+    name: 'update_quote',
+    title: 'Update a quote',
+    description:
+      "Changes the fields sent on a new, sent or expired quote. IDs come from list_quotes. items replaces every one-time item, so send all of them. get_quote shows the current lines, and each of their options becomes an item of its own. Recurring items stay as they are. Changing the items or discount of a sent or expired quote needs the owner's approval and is refused.",
+    needs: { all: [['quotes', 'write']] },
+    annotations: CHANGE,
+    inputSchema: z.strictObject({
+      id: idInput('The quote ID, not its number.'),
+      items: lineItemsInput('Every one-time item.').optional(),
+      discount,
+      adminNote,
+    }),
+    run: async (context, { id, items, ...input }) => {
+      const quote = await requireQuote(context, id)
+      const { breakdown } = quote
+      if (!breakdown) throw new ToolError('This quote has no items to edit.')
+      const current = toQuoteEditValues({ ...quote, breakdown })
+      const next = {
+        ...current,
+        ...input,
+        ...(items && { items: lineItemValues(items) }),
+      }
+      // A note alone leaves the lines as they are, even ones the editor
+      // could not save back, such as a quote with recurring items only.
+      if (items === undefined && input.discount === undefined) {
+        const note = parseInput(quoteEditSchema.shape.adminNote, next.adminNote)
+        unwrap(await saveQuoteNote(context.db, id, note))
+        return written(context, id)
+      }
+      const edit = parseInput(quoteEditSchema, next)
+      const before = {
+        items: quoteInvoiceItems(breakdown),
+        discount: breakdown.discountAmount,
+      }
+      refuseIfNeedsApproval(
+        approvalReason('update_quote', edit, {
+          ...before,
+          status: quote.status,
+        }),
+        context.urls.record('quote', id),
+      )
+      unwrap(
+        sameQuoteContent(edit, before)
+          ? await saveQuoteNote(context.db, id, edit.adminNote)
+          : await saveQuoteEdit(context.db, edit),
+      )
+      return written(context, id)
+    },
+  }),
+  defineWriteTool({
+    name: 'dismiss_quotes',
+    title: 'Dismiss quotes',
+    description:
+      'Dismisses new, sent, expired or declined quotes, which also closes their public links. Other quotes in the list are left alone. IDs come from list_quotes.',
+    needs: { all: [['quotes', 'write']] },
+    annotations: CHANGE,
+    inputSchema: z.strictObject({
+      ids: z.array(idInput('A quote ID.')).describe('1 to 100 quote IDs.'),
+    }),
+    run: async ({ db, urls }, input) => {
+      const { ids } = parseInput(bulkDismissSchema, input)
+      const dismissed = await dismissQuotes(db, ids)
+      if (dismissed.length === 0) {
+        throw new ToolError('None of these quotes can be dismissed.')
+      }
+      return {
+        target: dismissed.join(','),
+        result: {
+          dismissed: dismissed.map((id) => ({
+            id,
+            adminUrl: urls.record('quote', id),
+          })),
+        },
+      }
+    },
+  }),
+  defineWriteTool({
+    name: 'reopen_quote',
+    title: 'Reopen a quote',
+    description:
+      'Brings a dismissed quote back as new. IDs come from list_quotes with status dismissed.',
+    needs: { all: [['quotes', 'write']] },
+    annotations: CHANGE,
+    inputSchema: byId('The quote ID, not its number.'),
+    run: async (context, input) => {
+      unwrap(await reopenQuote(context.db, input.id))
+      return written(context, input.id)
+    },
+  }),
+  defineWriteTool({
+    name: 'convert_quote_to_invoice',
+    title: 'Turn a quote into an invoice',
+    description:
+      "Makes a draft invoice from a quote's one-time items, and a client for the contact if there is none. Nothing is sent. A quote that already has an invoice returns it. IDs come from list_quotes.",
+    needs: {
+      all: [
+        ['quotes', 'write'],
+        ['invoices', 'write'],
+        ['clients', 'write'],
+      ],
+    },
+    annotations: CREATE_ONCE,
+    inputSchema: z.strictObject({
+      id: idInput('The quote ID, not its number.'),
+      issueDate: z
+        .string()
+        .optional()
+        .describe('YYYY-MM-DD. Defaults to today in UTC.'),
+      advancePercent: z
+        .number()
+        .int()
+        .optional()
+        .describe('Whole percentage billed up front, 1 to 99.'),
+    }),
+    run: async ({ db, urls, now }, input) => {
+      const issueDate = parseInput(dateSchema.optional(), input.issueDate)
+      const values = parseInput(convertQuoteSchema, {
+        id: input.id,
+        today: issueDate ?? toIsoDate(now()),
+        advancePercent: input.advancePercent,
+      })
+      const { invoiceId, created } = unwrap(
+        await convertQuoteToInvoice(
+          db,
+          values.id,
+          values.today,
+          values.advancePercent,
+        ),
+      )
+      return {
+        target: created ? invoiceId : null,
+        result: {
+          created,
+          invoice: {
+            id: invoiceId,
+            adminUrl: urls.record('invoice', invoiceId),
+          },
+        },
       }
     },
   }),

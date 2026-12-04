@@ -23,8 +23,10 @@ export const adminUrls = (origin: string) => ({
   record: (kind: keyof typeof SECTIONS, id: string) =>
     `${origin}/admin/${SECTIONS[kind]}/${encodeURIComponent(id)}`,
   /** For records without a page of their own. */
-  page: (section: 'quotes' | 'services' | 'packages') =>
-    `${origin}/admin/${section}`,
+  page: (
+    section:
+      'quotes' | 'services' | 'packages' | 'invoices/new' | 'recurring/new',
+  ) => `${origin}/admin/${section}`,
   settings: `${origin}/admin/settings`,
 })
 
@@ -49,4 +51,27 @@ export const READ_ONLY: ToolAnnotations = {
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
+}
+
+const WRITE: ToolAnnotations = { readOnlyHint: false, openWorldHint: false }
+
+/** Adds a record. A retry adds another one. */
+export const CREATE: ToolAnnotations = {
+  ...WRITE,
+  destructiveHint: false,
+  idempotentHint: false,
+}
+
+/** Adds a record once. A retry returns the same one. */
+export const CREATE_ONCE: ToolAnnotations = {
+  ...WRITE,
+  destructiveHint: false,
+  idempotentHint: true,
+}
+
+/** Overwrites or changes the state of a record. */
+export const CHANGE: ToolAnnotations = {
+  ...WRITE,
+  destructiveHint: true,
+  idempotentHint: true,
 }

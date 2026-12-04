@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
-import { decimalToMinor, percentToBps } from './decimal'
+import {
+  bpsToPercent,
+  decimalToMinor,
+  minorToDecimal,
+  percentToBps,
+} from './decimal'
 import { calculatePrice, type PricingService } from './pricing'
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
@@ -192,6 +197,50 @@ export const invoiceSchema = z
 
 export type InvoiceFormValues = z.input<typeof invoiceSchema>
 export type InvoiceData = z.output<typeof invoiceSchema>
+
+/** A saved invoice as the values the form and `invoiceSchema` take. */
+export const toInvoiceFormValues = ({
+  invoice,
+  items,
+}: {
+  invoice: {
+    id: string
+    clientId: string
+    issueDate: string
+    dueDate: string
+    taxRateBps: number
+    discount: number
+    advanceBps: number | null
+    notes: string
+    paymentLink: string
+    displayCurrency: string | null
+    displayRate: number | null
+  }
+  items: {
+    description: string
+    quantity: number
+    unitPrice: number
+    taxable: boolean
+  }[]
+}): InvoiceFormValues => ({
+  id: invoice.id,
+  clientId: invoice.clientId,
+  issueDate: invoice.issueDate,
+  dueDate: invoice.dueDate,
+  taxRate: bpsToPercent(invoice.taxRateBps),
+  discount: minorToDecimal(invoice.discount),
+  advance: invoice.advanceBps ? bpsToPercent(invoice.advanceBps) : '',
+  notes: invoice.notes,
+  paymentLink: invoice.paymentLink,
+  displayCurrency: invoice.displayCurrency ?? '',
+  displayRate: invoice.displayRate === null ? '' : String(invoice.displayRate),
+  items: items.map((item) => ({
+    description: item.description,
+    quantity: String(item.quantity),
+    unitPrice: minorToDecimal(item.unitPrice),
+    taxable: item.taxable,
+  })),
+})
 
 export const emptyInvoiceItem: InvoiceFormValues['items'][number] = {
   description: '',

@@ -236,5 +236,5 @@ export const dismissQuotesAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => bulkDismissSchema.parse(input))
   .middleware([requireAdmin])
   .handler(async ({ data }) => ({
-    dismissed: await dismissQuotes(createDb(env.DB), data.ids),
+    dismissed: (await dismissQuotes(createDb(env.DB), data.ids)).length,
   }))

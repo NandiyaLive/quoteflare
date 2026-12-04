@@ -1,5 +1,5 @@
 import { DEFAULT_CURRENCY } from '#/lib/settings'
-import { asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import type { RecurringItem } from '#/db/schema'
@@ -183,4 +183,20 @@ export async function setScheduleActive(
     .where(eq(recurringSchedules.id, id))
     .returning({ id: recurringSchedules.id })
   return updated.length > 0
+}
+
+/** Whether the daily job emails this client's invoices. */
+export async function hasActiveAutoSend(db: Db, clientId: string) {
+  const rows = await db
+    .select({ id: recurringSchedules.id })
+    .from(recurringSchedules)
+    .where(
+      and(
+        eq(recurringSchedules.clientId, clientId),
+        eq(recurringSchedules.active, true),
+        eq(recurringSchedules.autoSend, true),
+      ),
+    )
+    .limit(1)
+  return rows.length > 0
 }

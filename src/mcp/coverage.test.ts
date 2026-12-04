@@ -7,7 +7,7 @@ import { TOOLS } from './server'
 // fails this test until it is added here.
 type Coverage =
   // `phase` means at least one of the tools arrives in that MCP phase.
-  { tools: string[]; phase?: 3 | 4 | 5 | 6 } | { without: string }
+  { tools: string[]; phase?: 5 | 6 } | { without: string }
 
 const SENDING = 'Tools do not send email. Sending happens in the admin.'
 const SETTINGS = 'Settings are managed only in the admin.'
@@ -24,10 +24,9 @@ const COVERAGE: Record<string, Coverage> = {
   // Clients
   getClients: { tools: ['list_clients'] },
   getClientDetail: { tools: ['get_client'] },
-  saveClientAction: { tools: ['create_client', 'update_client'], phase: 4 },
+  saveClientAction: { tools: ['create_client', 'update_client'] },
   setClientArchivedAction: {
     tools: ['archive_client', 'restore_client'],
-    phase: 4,
   },
 
   // Invoices
@@ -38,10 +37,9 @@ const COVERAGE: Record<string, Coverage> = {
   },
   saveInvoiceAction: {
     tools: ['create_invoice_draft', 'update_invoice_draft'],
-    phase: 4,
   },
-  changeInvoiceStatusAction: { tools: ['change_invoice_status'], phase: 4 },
-  setAdvancePaidAction: { tools: ['set_advance_paid'], phase: 4 },
+  changeInvoiceStatusAction: { tools: ['change_invoice_status'] },
+  setAdvancePaidAction: { tools: ['set_advance_paid'] },
   sendInvoiceEmailAction: { without: SENDING },
   getPublicInvoiceAction: { without: TOKEN },
 
@@ -51,11 +49,11 @@ const COVERAGE: Record<string, Coverage> = {
   getQuoteSchedulePrefillAction: {
     tools: ['preview_quote_schedule'],
   },
-  createQuoteAction: { tools: ['create_quote'], phase: 4 },
-  saveQuoteEditAction: { tools: ['update_quote'], phase: 4 },
-  dismissQuotesAction: { tools: ['dismiss_quotes'], phase: 4 },
-  setQuoteStatusAction: { tools: ['reopen_quote'], phase: 4 },
-  convertQuoteAction: { tools: ['convert_quote_to_invoice'], phase: 4 },
+  createQuoteAction: { tools: ['create_quote'] },
+  saveQuoteEditAction: { tools: ['update_quote'] },
+  dismissQuotesAction: { tools: ['dismiss_quotes'] },
+  setQuoteStatusAction: { tools: ['reopen_quote'] },
+  convertQuoteAction: { tools: ['convert_quote_to_invoice'] },
   sendQuoteAction: { without: SENDING },
   getQuoteConfig: { without: VISITOR },
   submitQuoteAction: { without: VISITOR },
@@ -72,11 +70,9 @@ const COVERAGE: Record<string, Coverage> = {
   },
   saveScheduleAction: {
     tools: ['create_recurring_schedule', 'update_recurring_schedule'],
-    phase: 4,
   },
   setScheduleActiveAction: {
     tools: ['pause_recurring_schedule', 'resume_recurring_schedule'],
-    phase: 4,
   },
 
   // Leads
@@ -84,10 +80,10 @@ const COVERAGE: Record<string, Coverage> = {
   getLeadDetail: { tools: ['get_lead'] },
   findLeadAction: { tools: ['find_lead'] },
   getLeadStats: { tools: ['get_lead_stats'] },
-  saveLeadAction: { tools: ['save_lead'], phase: 4 },
-  updateLeadDetailsAction: { tools: ['update_lead'], phase: 4 },
-  leadAction: { tools: ['apply_lead_action'], phase: 4 },
-  makeClientFromLeadAction: { tools: ['make_client_from_lead'], phase: 4 },
+  saveLeadAction: { tools: ['save_lead'] },
+  updateLeadDetailsAction: { tools: ['update_lead'] },
+  leadAction: { tools: ['apply_lead_action'] },
+  makeClientFromLeadAction: { tools: ['make_client_from_lead'] },
 
   // Services and packages
   getServices: { tools: ['list_services', 'get_service'] },
@@ -122,6 +118,9 @@ const COVERAGE: Record<string, Coverage> = {
 
   // Left without a tool
   getApiKeys: { without: KEYS },
+  getMcpWrites: {
+    without: 'The record of what keys changed is for the admin.',
+  },
   createApiKeyAction: { without: KEYS },
   updateApiKeyPermissionsAction: { without: KEYS },
   revokeApiKeyAction: { without: KEYS },

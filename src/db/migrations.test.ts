@@ -360,3 +360,23 @@ describe('api keys migration', () => {
     expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 })
+
+describe('mcp writes migration', () => {
+  it('creates the table and limits the caller kind', async () => {
+    await apply('0028_add_mcp_writes.sql')
+    const insert = (kind: string) =>
+      d1
+        .prepare(
+          "insert into mcp_writes (id, tool, caller_kind, caller_id, target_id) values (?, 'create_client', ?, 'k', 't')",
+        )
+        .bind(createId(), kind)
+        .run()
+    await insert('key')
+    await insert('access')
+    await expect(insert('cron')).rejects.toThrow()
+    const row = await d1
+      .prepare('select * from mcp_writes')
+      .first<Record<string, unknown>>()
+    expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})

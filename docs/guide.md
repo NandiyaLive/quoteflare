@@ -232,7 +232,7 @@ Setup for the webhook:
 
 ## MCP server
 
-The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and other agents can read your records through tools. It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work.
+The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and other agents can read and change your records through tools. It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work.
 
 ### Keys
 
@@ -277,13 +277,57 @@ claude mcp add --transport http quoteflare https://<your domain>/api/mcp --heade
 | `get_package`              | One package with the services it preselects                           | catalogue read                               |
 | `preview_calculator`       | The public calculator price for a selection or package                | catalogue read                               |
 
-All of them only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
+All of those only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
 
 Every `list_` tool takes `limit` (default 25, maximum 100) and `offset`, and returns `total`, the number of rows that match. Date filters are `YYYY-MM-DD` and include both ends. List rows leave out messages, notes, descriptions and line items. Read those with the `get_` tool. Clients have no creation date, so `list_clients` has no date filter.
 
 An invoice is overdue when it is marked `overdue`, or is `sent` and past its due date, as on the dashboard. `list_invoices` takes `overdue` and `minDaysOverdue`. "More than 30 days overdue" is `minDaysOverdue: 31`.
 
 No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
+
+### Tools that write
+
+| Tool                        | Does                                                   | The key needs                          |
+| --------------------------- | ------------------------------------------------------ | -------------------------------------- |
+| `create_client`             | Adds a client                                          | clients write                          |
+| `update_client`             | Changes the fields sent                                | clients write                          |
+| `archive_client`            | Archives a client                                      | clients write                          |
+| `restore_client`            | Restores a client                                      | clients write                          |
+| `create_invoice_draft`      | Makes a draft. Uses up an invoice number               | invoices write                         |
+| `update_invoice_draft`      | Changes the fields sent on a draft                     | invoices write                         |
+| `change_invoice_status`     | Marks an invoice paid or void                          | invoices write                         |
+| `set_advance_paid`          | Always refused until approvals exist                   | invoices write                         |
+| `create_quote`              | Adds a quote. With `leadId`, wins the lead             | quotes write, and leads write for that |
+| `update_quote`              | Changes the items, discount or note                    | quotes write                           |
+| `dismiss_quotes`            | Dismisses quotes                                       | quotes write                           |
+| `reopen_quote`              | Reopens a dismissed quote                              | quotes write                           |
+| `convert_quote_to_invoice`  | Makes a draft invoice, and the client if needed        | quotes, invoices and clients write     |
+| `create_recurring_schedule` | Adds a schedule. From a quote, may add the client      | recurring write, and clients for that  |
+| `update_recurring_schedule` | Changes the fields sent                                | recurring write                        |
+| `pause_recurring_schedule`  | Pauses a schedule                                      | recurring write                        |
+| `resume_recurring_schedule` | Resumes a schedule                                     | recurring write                        |
+| `save_lead`                 | Saves a profile. An existing one is returned unchanged | leads write                            |
+| `update_lead`               | Changes the name or note                               | leads write                            |
+| `apply_lead_action`         | Records a step, such as `replied`                      | leads write                            |
+| `make_client_from_lead`     | Makes a client from a lead that replied                | leads and clients write                |
+
+An update tool reads the record, applies the fields sent and saves it. A list of items replaces the whole list. Inputs for money are decimal strings in major units, such as `"1250.00"`.
+
+No tool sends email. Every successful change adds a row to `mcp_writes`, and the Integrations tab shows the last 20. A call that fails or changes nothing adds none. `dismiss_quotes` adds one row that lists every quote it dismissed. If the row cannot be saved, the tool still reports the change and the Worker logs the error.
+
+### Changes that are refused
+
+These could lead to an email to a client, or change how you are paid or how much a client is asked to pay. Nothing changes, and the answer gives the reason and the admin page where you can make the change.
+
+- Moving an invoice to `sent` or `overdue`, including from `paid`.
+- Creating or editing a recurring schedule with auto send on, or resuming one. Turning auto send off is allowed.
+- Restoring a client who has an active auto send schedule.
+- Changing a client's email address.
+- Changing the items or discount of a sent or expired quote. A change to the admin note alone is allowed.
+- Setting, changing or clearing an invoice's notes or payment link.
+- Every `set_advance_paid` call.
+
+`approvalReason` in `src/lib/mcp-approvals.ts` holds these rules.
 
 ### Checks on each request
 
@@ -298,7 +342,7 @@ No CORS headers are sent and replies are `Cache-Control: no-store`. A tool that 
 
 ### Adding a tool
 
-Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts` calls the tools over the real transport.
+Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. A tool that writes uses `defineWriteTool` from `src/mcp/write.ts`, which records the change. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts` and `src/mcp/write-tools.test.ts` call the tools over the real transport.
 
 ## Limits and error handling
 

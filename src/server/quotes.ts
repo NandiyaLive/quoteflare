@@ -206,6 +206,23 @@ export async function setQuoteStatus(
   return true
 }
 
+/**
+ * Brings a dismissed quote back as `new`. Other statuses stay as they are,
+ * so a sent link or a client's answer is never undone.
+ */
+export async function reopenQuote(
+  db: Db,
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const quote = await getQuote(db, id)
+  if (!quote) return { ok: false, error: 'Quote not found.' }
+  if (quote.status !== 'dismissed') {
+    return { ok: false, error: 'Only a dismissed quote can be reopened.' }
+  }
+  await setQuoteStatus(db, id, 'new')
+  return { ok: true }
+}
+
 export type ConvertQuoteResult =
   | { ok: true; invoiceId: string; created: boolean }
   | { ok: false; error: string }
@@ -563,26 +580,56 @@ export async function expireQuotes(db: Db, today: string): Promise<number> {
 
 export type SaveQuoteEditResult = { ok: true } | { ok: false; error: string }
 
+async function findEditableQuote(db: Db, id: string) {
+  const fail = (error: string) => ({ ok: false as const, error })
+  const quote = await getQuote(db, id)
+  if (!quote) return fail('Quote not found.')
+  if (!(EDITABLE_QUOTE_STATUSES as readonly string[]).includes(quote.status)) {
+    return fail(`A ${quote.status} quote cannot be edited.`)
+  }
+  if (await getQuoteInvoice(db, id)) {
+    return fail('This quote already has an invoice.')
+  }
+  const { breakdown } = quote
+  if (!breakdown) return fail('This quote has no items to edit.')
+  return { ok: true as const, quote, breakdown }
+}
+
+/** Changes the admin note only, so the priced lines stay exactly as they were. */
+export async function saveQuoteNote(
+  db: Db,
+  id: string,
+  adminNote: string,
+): Promise<SaveQuoteEditResult> {
+  const found = await findEditableQuote(db, id)
+  if (!found.ok) return found
+  await batch(db, [
+    db
+      .update(quotes)
+      .set({ adminNote })
+      .where(
+        and(
+          eq(quotes.id, id),
+          inArray(quotes.status, [...EDITABLE_QUOTE_STATUSES]),
+        ),
+      ),
+    logQuoteEvent(db, id, 'edited'),
+  ])
+  return { ok: true }
+}
+
 export async function saveQuoteEdit(
   db: Db,
   edit: QuoteEditInput,
 ): Promise<SaveQuoteEditResult> {
-  const quote = await getQuote(db, edit.id)
-  if (!quote) return { ok: false, error: 'Quote not found.' }
-  if (!(EDITABLE_QUOTE_STATUSES as readonly string[]).includes(quote.status)) {
-    return { ok: false, error: `A ${quote.status} quote cannot be edited.` }
-  }
-  if (await getQuoteInvoice(db, edit.id)) {
-    return { ok: false, error: 'This quote already has an invoice.' }
-  }
-  if (!quote.breakdown) {
-    return { ok: false, error: 'This quote has no items to edit.' }
-  }
+  const found = await findEditableQuote(db, edit.id)
+  if (!found.ok) return found
+  const { quote } = found
   const business = await db.query.settings.findFirst()
   const taxRateBps = quote.taxRateBps ?? business?.taxRateBps ?? 0
   const breakdown = repriceQuote(
     edit,
-    quote.breakdown.recurring.lines,
+    found.breakdown.recurring.lines,
     taxRateBps,
     createId,
   )
@@ -664,8 +711,8 @@ async function findRecentDuplicate(
 
 const DISMISSABLE_STATUSES = ['new', 'sent', 'expired', 'declined'] as const
 
-/** Dismisses the quotes that can be dismissed and returns how many were. */
-export async function dismissQuotes(db: Db, ids: string[]): Promise<number> {
+/** Dismisses the quotes that can be dismissed and returns their IDs. */
+export async function dismissQuotes(db: Db, ids: string[]): Promise<string[]> {
   const rows = await db
     .update(quotes)
     .set({ status: 'dismissed' })
@@ -684,5 +731,5 @@ export async function dismissQuotes(db: Db, ids: string[]): Promise<number> {
       })),
     )
   }
-  return rows.length
+  return rows.map((row) => row.id)
 }

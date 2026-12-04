@@ -2,11 +2,13 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import PageHeader from '@/components/common/page-header'
 import { getApiKeys } from '#/server/api-keys-actions'
+import { getMcpWrites } from '#/server/mcp-writes-actions'
 import { getPushPublicKey } from '#/server/push-actions'
 import { getInvoiceEmailTemplate, getSettings } from '#/server/settings-actions'
 import { ApiKeys } from './-components/api-keys'
 import { InvoiceEmailEditor } from './-components/invoice-email-editor'
 import { LogoUpload } from './-components/logo-upload'
+import { McpWrites } from './-components/mcp-writes'
 import { PushNotifications } from './-components/push-notifications'
 import { SettingsForm } from './-components/settings-form'
 
@@ -17,12 +19,13 @@ export const Route = createFileRoute('/admin/settings/')({
     emailTemplate: await getInvoiceEmailTemplate(),
     pushPublicKey: await getPushPublicKey(),
     apiKeys: await getApiKeys(),
+    mcpWrites: await getMcpWrites(),
   }),
   component: SettingsPage,
 })
 
 function SettingsPage() {
-  const { settings, emailTemplate, pushPublicKey, apiKeys } =
+  const { settings, emailTemplate, pushPublicKey, apiKeys, mcpWrites } =
     Route.useLoaderData()
   return (
     <>
@@ -64,8 +67,9 @@ function SettingsPage() {
           <SettingsForm initial={settings.values} section="leads" />
           <PushNotifications publicKey={pushPublicKey} />
         </TabsContent>
-        <TabsContent value="integrations">
+        <TabsContent value="integrations" className="flex flex-col gap-8">
           <ApiKeys apiKeys={apiKeys} />
+          <McpWrites writes={mcpWrites} />
         </TabsContent>
       </Tabs>
     </>

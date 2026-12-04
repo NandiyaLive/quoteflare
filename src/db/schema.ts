@@ -34,6 +34,8 @@ export const quoteStatuses = [
   'dismissed',
 ] as const
 export const quoteSources = ['calculator', 'admin'] as const
+// `access` is an Access login, which arrives with OAuth.
+export const mcpCallerKinds = ['key', 'access'] as const
 export const modifierTypes = ['flat', 'percent'] as const
 export const recurringIntervals = [
   'weekly',
@@ -119,6 +121,7 @@ export type QuoteEventType = (typeof quoteEventTypes)[number]
 export type InvoiceStatus = (typeof invoiceStatuses)[number]
 export type QuoteStatus = (typeof quoteStatuses)[number]
 export type QuoteSource = (typeof quoteSources)[number]
+export type McpCallerKind = (typeof mcpCallerKinds)[number]
 export type ModifierType = (typeof modifierTypes)[number]
 export type RecurringInterval = (typeof recurringIntervals)[number]
 export type PricingMode = (typeof pricingModes)[number]
@@ -624,3 +627,21 @@ export const apiKeys = sqliteTable('api_keys', {
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
 })
+
+// One row for each successful write made through MCP.
+export const mcpWrites = sqliteTable(
+  'mcp_writes',
+  {
+    id: id(),
+    tool: text('tool').notNull(),
+    callerKind: text('caller_kind', { enum: mcpCallerKinds }).notNull(),
+    callerId: text('caller_id').notNull(),
+    // The record that changed. Several IDs are joined with commas.
+    targetId: text('target_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('mcp_writes_caller_kind', inList('caller_kind', mcpCallerKinds)),
+    index('mcp_writes_created_idx').on(t.createdAt),
+  ],
+)

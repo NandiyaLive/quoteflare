@@ -26,6 +26,8 @@ import {
   respondToQuote,
   getQuote,
   listQuotes,
+  reopenQuote,
+  saveQuoteNote,
   setQuoteStatus,
   submitQuote,
 } from './quotes'
@@ -939,12 +941,12 @@ describe('dismissing quotes in bulk', () => {
       .set({ status: 'converted' })
       .where(eq(schema.quotes.id, ids[3]))
 
-    expect(await dismissQuotes(db, [...ids, 'missing'])).toBe(2)
+    expect(await dismissQuotes(db, [...ids, 'missing'])).toHaveLength(2)
     expect((await getQuote(db, ids[0]))?.status).toBe('dismissed')
     expect((await getQuote(db, ids[2]))?.status).toBe('accepted')
     expect((await getQuote(db, ids[3]))?.status).toBe('converted')
     expect((await listQuoteEvents(db, ids[0]))[0].type).toBe('dismissed')
-    expect(await dismissQuotes(db, ids)).toBe(0)
+    expect(await dismissQuotes(db, ids)).toEqual([])
   })
 })
 
@@ -992,5 +994,56 @@ describe('display currency on a submitted quote', () => {
     await approve()
     expect((await submitIn()).displayCurrency).toBeNull()
     expect((await submitIn('LKR')).displayCurrency).toBeNull()
+  })
+})
+
+describe('reopening and noting a quote', () => {
+  const written = async () => {
+    const result = await createQuote(db, {
+      name: 'Lee',
+      email: 'lee@example.com',
+      items: [
+        { description: 'Work', quantity: 1, unitPrice: 500, taxable: true },
+      ],
+      discount: 0,
+      adminNote: '',
+    })
+    if (!result.ok) throw new Error(result.error)
+    return result.id
+  }
+
+  it('reopens only a dismissed quote', async () => {
+    const id = await written()
+    for (const status of ['new', 'sent', 'accepted', 'converted'] as const) {
+      await db
+        .update(schema.quotes)
+        .set({ status })
+        .where(eq(schema.quotes.id, id))
+      expect((await reopenQuote(db, id)).ok).toBe(false)
+      expect((await getQuote(db, id))?.status).toBe(status)
+    }
+    await setQuoteStatus(db, await written(), 'dismissed')
+    await db
+      .update(schema.quotes)
+      .set({ status: 'dismissed' })
+      .where(eq(schema.quotes.id, id))
+    expect(await reopenQuote(db, id)).toEqual({ ok: true })
+    expect((await getQuote(db, id))?.status).toBe('new')
+  })
+
+  it('changes the note and leaves the priced lines', async () => {
+    const id = await written()
+    const before = await getQuote(db, id)
+    expect(await saveQuoteNote(db, id, 'Called')).toEqual({ ok: true })
+    const after = await getQuote(db, id)
+    expect(after).toEqual({ ...before, adminNote: 'Called' })
+    expect((await listQuoteEvents(db, id)).map((e) => e.type)).toContain(
+      'edited',
+    )
+    await db
+      .update(schema.quotes)
+      .set({ status: 'accepted' })
+      .where(eq(schema.quotes.id, id))
+    expect((await saveQuoteNote(db, id, 'x')).ok).toBe(false)
   })
 })

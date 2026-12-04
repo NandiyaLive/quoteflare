@@ -33,6 +33,7 @@ import {
   invoiceSchema,
   previewTotals,
   todayIso,
+  toInvoiceFormValues,
   type InvoiceFormValues,
 } from '#/lib/invoices'
 import type { InvoiceDetail } from '#/server/invoices'
@@ -68,30 +69,7 @@ const initialValues = (
       items: [{ ...emptyInvoiceItem }],
     }
   }
-  return {
-    id: invoice.invoice.id,
-    clientId: invoice.invoice.clientId,
-    issueDate: invoice.invoice.issueDate,
-    dueDate: invoice.invoice.dueDate,
-    taxRate: bpsToPercent(invoice.invoice.taxRateBps),
-    discount: minorToDecimal(invoice.invoice.discount),
-    advance: invoice.invoice.advanceBps
-      ? bpsToPercent(invoice.invoice.advanceBps)
-      : '',
-    notes: invoice.invoice.notes,
-    paymentLink: invoice.invoice.paymentLink,
-    displayCurrency: invoice.invoice.displayCurrency ?? '',
-    displayRate:
-      invoice.invoice.displayRate === null
-        ? ''
-        : String(invoice.invoice.displayRate),
-    items: invoice.items.map((item) => ({
-      description: item.description,
-      quantity: String(item.quantity),
-      unitPrice: minorToDecimal(item.unitPrice),
-      taxable: item.taxable,
-    })),
-  }
+  return toInvoiceFormValues(invoice)
 }
 
 export function InvoiceEditor({

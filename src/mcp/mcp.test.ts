@@ -228,6 +228,32 @@ const ALL_TOOLS = [
   'whoami',
 ]
 
+// What write on one area adds. convert_quote_to_invoice and
+// make_client_from_lead need two or more areas, so no single area lists them.
+const WRITE_TOOLS = {
+  clients: [
+    'archive_client',
+    'create_client',
+    'restore_client',
+    'update_client',
+  ],
+  invoices: [
+    'change_invoice_status',
+    'create_invoice_draft',
+    'set_advance_paid',
+    'update_invoice_draft',
+  ],
+  quotes: ['create_quote', 'dismiss_quotes', 'reopen_quote', 'update_quote'],
+  recurring: [
+    'create_recurring_schedule',
+    'pause_recurring_schedule',
+    'resume_recurring_schedule',
+    'update_recurring_schedule',
+  ],
+  leads: ['apply_lead_action', 'save_lead', 'update_lead'],
+  catalogue: [],
+} as const
+
 describe('access', () => {
   it('returns an uncached 401 for a missing, unknown or revoked key', async () => {
     const { id, key } = await newKey()
@@ -417,8 +443,9 @@ describe('permissions', () => {
   ] as const)('registers the tools for %s', async (area, tools) => {
     for (const level of ['read', 'write'] as const) {
       const client = await connect((await newKey(only({ [area]: level }))).key)
+      const writes = level === 'write' ? WRITE_TOOLS[area] : []
       expect(await toolNames(client)).toEqual(
-        ['get_defaults', 'whoami', ...tools].sort(),
+        ['get_defaults', 'whoami', ...tools, ...writes].sort(),
       )
     }
   })
@@ -434,6 +461,22 @@ describe('permissions', () => {
       client.callTool({ name: 'list_invoices', arguments: {} }),
     ).rejects.toThrow(/not found/)
   })
+
+  it.each([
+    [{ quotes: 'write', invoices: 'write' }, false, false],
+    [{ quotes: 'write', invoices: 'write', clients: 'write' }, true, false],
+    [{ leads: 'write' }, false, false],
+    [{ leads: 'write', clients: 'write' }, false, true],
+  ] as const)(
+    'needs every area for a tool that touches several: %o',
+    async (patch, convert, makeClient) => {
+      const names = await toolNames(
+        await connect((await newKey(only(patch))).key),
+      )
+      expect(names.includes('convert_quote_to_invoice')).toBe(convert)
+      expect(names.includes('make_client_from_lead')).toBe(makeClient)
+    },
+  )
 
   it('leaves out overview sections the key cannot read', async () => {
     const overview = async (patch: Partial<ApiPermissions>) => {
@@ -625,8 +668,12 @@ describe('tools', () => {
       get_service: { id: serviceId },
       get_package: { id: packageId },
     }
-    const names = await toolNames(c)
-    // A new tool joins this check by appearing in the list.
+    // A new read tool joins this check by appearing in the list. Write
+    // results are checked in write-tools.test.ts.
+    const names = (await c.listTools()).tools
+      .filter((tool) => tool.annotations?.readOnlyHint)
+      .map((tool) => tool.name)
+      .sort()
     expect(names).toEqual(ALL_TOOLS)
 
     let output = ''
