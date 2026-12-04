@@ -1,8 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import PageHeader from '@/components/common/page-header'
+import { getApiKeys } from '#/server/api-keys-actions'
 import { getPushPublicKey } from '#/server/push-actions'
 import { getInvoiceEmailTemplate, getSettings } from '#/server/settings-actions'
+import { ApiKeys } from './-components/api-keys'
 import { InvoiceEmailEditor } from './-components/invoice-email-editor'
 import { LogoUpload } from './-components/logo-upload'
 import { PushNotifications } from './-components/push-notifications'
@@ -14,12 +16,14 @@ export const Route = createFileRoute('/admin/settings/')({
     settings: await getSettings(),
     emailTemplate: await getInvoiceEmailTemplate(),
     pushPublicKey: await getPushPublicKey(),
+    apiKeys: await getApiKeys(),
   }),
   component: SettingsPage,
 })
 
 function SettingsPage() {
-  const { settings, emailTemplate, pushPublicKey } = Route.useLoaderData()
+  const { settings, emailTemplate, pushPublicKey, apiKeys } =
+    Route.useLoaderData()
   return (
     <>
       <PageHeader
@@ -35,7 +39,7 @@ function SettingsPage() {
           variant="line"
           className="w-full justify-start gap-4 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto"
         >
-          {['general', 'invoicing', 'leads'].map((value) => (
+          {['general', 'invoicing', 'leads', 'integrations'].map((value) => (
             <TabsTrigger
               key={value}
               value={value}
@@ -59,6 +63,9 @@ function SettingsPage() {
         <TabsContent value="leads" className="flex max-w-3xl flex-col gap-6">
           <SettingsForm initial={settings.values} section="leads" />
           <PushNotifications publicKey={pushPublicKey} />
+        </TabsContent>
+        <TabsContent value="integrations">
+          <ApiKeys apiKeys={apiKeys} />
         </TabsContent>
       </Tabs>
     </>

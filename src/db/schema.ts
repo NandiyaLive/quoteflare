@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { createId } from '#/lib/id'
+import type { ApiPermissions } from '#/lib/api-keys'
 import type { PricingBreakdown } from '#/lib/pricing'
 
 // Money is stored in minor units (cents). Tax rates and percentage price
@@ -606,4 +607,20 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   // `YYYY-MM-DD` in the lead time zone of the last digest sent to this device.
   lastPushedOn: text('last_pushed_on'),
   createdAt: createdAt(),
+})
+
+// Keys for the MCP server. The key itself is never stored.
+export const apiKeys = sqliteTable('api_keys', {
+  id: id(),
+  name: text('name').notNull(),
+  // Hex SHA-256 of the whole key.
+  keyHash: text('key_hash').notNull().unique(),
+  // The first characters of the key, to tell keys apart in the admin.
+  prefix: text('prefix').notNull(),
+  permissions: text('permissions', { mode: 'json' })
+    .$type<ApiPermissions>()
+    .notNull(),
+  createdAt: createdAt(),
+  lastUsedAt: text('last_used_at'),
+  revokedAt: text('revoked_at'),
 })

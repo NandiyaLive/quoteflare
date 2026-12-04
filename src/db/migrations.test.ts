@@ -340,3 +340,23 @@ describe('push subscriptions migration', () => {
     expect(row).toMatchObject({ user_agent: '', last_pushed_on: null })
   })
 })
+
+describe('api keys migration', () => {
+  it('creates the table with a unique key hash', async () => {
+    await apply('0027_add_api_keys.sql')
+    const insert = (hash: string) =>
+      d1
+        .prepare(
+          "insert into api_keys (id, name, key_hash, prefix, permissions) values (?, 'Laptop', ?, 'qf_abcdefgh', '{}')",
+        )
+        .bind(createId(), hash)
+        .run()
+    await insert('hash-a')
+    await expect(insert('hash-a')).rejects.toThrow()
+    const row = await d1
+      .prepare('select * from api_keys')
+      .first<Record<string, unknown>>()
+    expect(row).toMatchObject({ last_used_at: null, revoked_at: null })
+    expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})
