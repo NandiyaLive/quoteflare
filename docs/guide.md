@@ -232,7 +232,7 @@ Setup for the webhook:
 
 ## MCP server
 
-The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and other agents can read and change your records through tools. It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work.
+The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and other agents can read and change your records through tools. It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work. The server lists its icons in `serverInfo.icons`. Claude does not read them as of December 2026 ([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152)) and shows the favicon of the root domain instead.
 
 ### Keys
 

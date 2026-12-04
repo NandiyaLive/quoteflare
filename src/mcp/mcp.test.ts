@@ -357,6 +357,14 @@ describe('protocol', () => {
     expect((await call(client, 'list_invoices')).data.invoices).toHaveLength(1)
   })
 
+  it('names its icons on the app origin', async () => {
+    const client = await connect((await newKey()).key)
+    expect(client.getServerVersion()?.icons?.map((icon) => icon.src)).toEqual([
+      `${ORIGIN}/favicon.svg`,
+      `${ORIGIN}/icon-192.png`,
+    ])
+  })
+
   it('serves a 2025-06-18 request', async () => {
     const { key } = await newKey()
     const init = await message(

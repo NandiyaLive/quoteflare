@@ -52,7 +52,22 @@ type Options = {
  */
 export function createQuoteflareMcp({ origin, ...options }: Options) {
   const server = new McpServer(
-    { name: 'quoteflare', version: pkg.version },
+    {
+      name: 'quoteflare',
+      version: pkg.version,
+      icons: [
+        {
+          src: `${origin}/favicon.svg`,
+          mimeType: 'image/svg+xml',
+          sizes: ['any'],
+        },
+        {
+          src: `${origin}/icon-192.png`,
+          mimeType: 'image/png',
+          sizes: ['192x192'],
+        },
+      ],
+    },
     { instructions: INSTRUCTIONS },
   )
   const context: ToolContext = { ...options, urls: adminUrls(origin) }
