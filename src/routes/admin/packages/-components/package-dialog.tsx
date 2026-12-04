@@ -24,8 +24,10 @@ import {
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  emptyPackage,
   MAX_ITEMS_PER_PACKAGE,
   packageSchema,
+  toPackageFormValues,
   type PackageFormValues,
 } from '#/lib/packages'
 import type { PackageCategoryRow, PackageRow } from '#/server/packages'
@@ -42,27 +44,6 @@ export type ServiceChoice = {
 }
 
 const NONE = 'none'
-
-const emptyValues: PackageFormValues = {
-  name: '',
-  description: '',
-  categoryId: '',
-  isPrivate: false,
-  items: [],
-}
-
-const toFormValues = (pkg: PackageRow): PackageFormValues => ({
-  id: pkg.id,
-  name: pkg.name,
-  description: pkg.description,
-  categoryId: pkg.categoryId ?? '',
-  isPrivate: pkg.isPrivate,
-  items: pkg.items.map((i) => ({
-    serviceId: i.serviceId,
-    quantity: String(i.quantity),
-    optionIds: i.optionIds,
-  })),
-})
 
 export function PackageDialog({
   editing,
@@ -81,7 +62,9 @@ export function PackageDialog({
         {editing !== null && (
           <PackageForm
             key={editing === 'new' ? 'new' : editing.id}
-            initial={editing === 'new' ? emptyValues : toFormValues(editing)}
+            initial={
+              editing === 'new' ? emptyPackage : toPackageFormValues(editing)
+            }
             categories={categories}
             services={services}
             onDone={onClose}

@@ -816,7 +816,7 @@ describe('write records', () => {
     const tools = (await client.listTools()).tools.filter(
       (tool) => !tool.annotations?.readOnlyHint,
     )
-    expect(tools).toHaveLength(21)
+    expect(tools).toHaveLength(32)
     for (const { name, annotations, inputSchema } of tools) {
       expect(inputSchema.additionalProperties).toBe(false)
       expect(annotations?.openWorldHint).toBe(false)

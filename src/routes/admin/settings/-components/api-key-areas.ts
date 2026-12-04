@@ -23,7 +23,7 @@ export const areaDetails: Record<ApiArea, { label: string; help: string }> = {
   },
   catalogue: {
     label: 'Catalogue',
-    help: 'Services and packages. Write adds editing them, categories, the logo and import.',
+    help: 'Services and packages. Write adds editing them, categories and import.',
   },
 }
 

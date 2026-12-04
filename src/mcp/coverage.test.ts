@@ -7,7 +7,7 @@ import { TOOLS } from './server'
 // fails this test until it is added here.
 type Coverage =
   // `phase` means at least one of the tools arrives in that MCP phase.
-  { tools: string[]; phase?: 5 | 6 } | { without: string }
+  { tools: string[]; phase?: 6 } | { without: string }
 
 const SENDING = 'Tools do not send email. Sending happens in the admin.'
 const SETTINGS = 'Settings are managed only in the admin.'
@@ -91,30 +91,27 @@ const COVERAGE: Record<string, Coverage> = {
   getCalculatorCatalog: { tools: ['preview_calculator'] },
   saveServiceAction: {
     tools: ['create_service', 'update_service'],
-    phase: 5,
   },
-  setServiceActiveAction: { tools: ['set_service_active'], phase: 5 },
-  reorderServicesAction: { tools: ['reorder_services'], phase: 5 },
-  saveCategoriesAction: { tools: ['save_service_categories'], phase: 5 },
+  setServiceActiveAction: { tools: ['set_service_active'] },
+  reorderServicesAction: { tools: ['reorder_services'] },
+  saveCategoriesAction: { tools: ['save_service_categories'] },
   savePackageAction: {
     tools: ['create_package', 'update_package'],
-    phase: 5,
   },
-  setPackageActiveAction: { tools: ['set_package_active'], phase: 5 },
-  reorderPackagesAction: { tools: ['reorder_packages'], phase: 5 },
+  setPackageActiveAction: { tools: ['set_package_active'] },
+  reorderPackagesAction: { tools: ['reorder_packages'] },
   savePackageCategoriesAction: {
     tools: ['save_package_categories'],
-    phase: 5,
   },
 
-  // Settings stay in the admin. The logo counts as part of the catalogue.
+  // Settings, including the logo, stay in the admin.
   getSettings: { without: SETTINGS },
   getBranding: { without: SETTINGS },
   getInvoiceEmailTemplate: { without: SETTINGS },
   previewInvoiceEmail: { without: SETTINGS },
   updateSettings: { without: SETTINGS },
   updateInvoiceEmailTemplate: { without: SETTINGS },
-  uploadLogo: { tools: ['upload_logo'], phase: 5 },
+  uploadLogo: { without: SETTINGS },
 
   // Left without a tool
   getApiKeys: { without: KEYS },
@@ -128,6 +125,12 @@ const COVERAGE: Record<string, Coverage> = {
   savePushSubscription: { without: PUSH },
   removePushSubscription: { without: PUSH },
 }
+
+// Tools for something the admin has no server function for.
+const WITHOUT_FUNCTION = [
+  // Calls importServices, as scripts/import-services.ts does.
+  'import_catalog',
+]
 
 const src = join(import.meta.dirname, '..')
 
@@ -168,11 +171,12 @@ describe('tool coverage', () => {
 
   it('registers no tool twice or without a mapping', () => {
     expect(registered.size).toBe(TOOLS.length)
-    const mapped = new Set(
-      Object.values(COVERAGE).flatMap((entry) =>
+    const mapped = new Set([
+      ...WITHOUT_FUNCTION,
+      ...Object.values(COVERAGE).flatMap((entry) =>
         'tools' in entry ? entry.tools : [],
       ),
-    )
+    ])
     expect([...registered].filter((tool) => !mapped.has(tool))).toEqual([])
   })
 })

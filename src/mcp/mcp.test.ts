@@ -251,7 +251,19 @@ const WRITE_TOOLS = {
     'update_recurring_schedule',
   ],
   leads: ['apply_lead_action', 'save_lead', 'update_lead'],
-  catalogue: [],
+  catalogue: [
+    'create_package',
+    'create_service',
+    'import_catalog',
+    'reorder_packages',
+    'reorder_services',
+    'save_package_categories',
+    'save_service_categories',
+    'set_package_active',
+    'set_service_active',
+    'update_package',
+    'update_service',
+  ],
 } as const
 
 describe('access', () => {
@@ -320,7 +332,7 @@ describe('access', () => {
     expect((await rpc(null, '', {}, { body })).status).toBe(401)
   })
 
-  it('accepts a body the size of a base64 logo', async () => {
+  it('accepts a large body under the limit', async () => {
     const { key } = await newKey()
     const response = await rpc(key, 'tools/list', {
       pad: 'x'.repeat(Math.ceil((1024 * 1024 * 4) / 3)),

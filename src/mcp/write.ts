@@ -60,10 +60,21 @@ export function parseInput<Schema extends z.ZodType>(
   )
 }
 
-/** The value of a successful domain result, or its error for the model. */
+/** The value of a successful domain result, or its errors for the model. */
 export function unwrap<Result extends { ok: boolean }>(result: Result) {
   if (result.ok) return result as Extract<Result, { ok: true }>
-  throw new ToolError((result as unknown as { error: string }).error)
+  const failure = result as unknown as {
+    error?: string
+    errors?: Record<string, string>
+  }
+  throw new ToolError(
+    failure.error ??
+      Object.entries(failure.errors ?? {})
+        .map(([field, message]) =>
+          field === 'form' ? message : `${field}: ${message}`,
+        )
+        .join('; '),
+  )
 }
 
 /** Until approvals exist, a write that needs one is refused. */

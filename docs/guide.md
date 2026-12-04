@@ -283,7 +283,7 @@ Every `list_` tool takes `limit` (default 25, maximum 100) and `offset`, and ret
 
 An invoice is overdue when it is marked `overdue`, or is `sent` and past its due date, as on the dashboard. `list_invoices` takes `overdue` and `minDaysOverdue`. "More than 30 days overdue" is `minDaysOverdue: 31`.
 
-No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
+No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings, including the logo, have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
 
 ### Tools that write
 
@@ -310,10 +310,29 @@ No result contains a public link token, a key hash, push subscription keys, the 
 | `update_lead`               | Changes the name or note                               | leads write                            |
 | `apply_lead_action`         | Records a step, such as `replied`                      | leads write                            |
 | `make_client_from_lead`     | Makes a client from a lead that replied                | leads and clients write                |
+| `create_service`            | Adds a service                                         | catalogue write                        |
+| `update_service`            | Changes the fields sent                                | catalogue write                        |
+| `set_service_active`        | Archives or restores a service                         | catalogue write                        |
+| `reorder_services`          | Changes the calculator order                           | catalogue write                        |
+| `save_service_categories`   | Replaces the list of service categories                | catalogue write                        |
+| `create_package`            | Adds a package                                         | catalogue write                        |
+| `update_package`            | Changes the fields sent                                | catalogue write                        |
+| `set_package_active`        | Archives or restores a package                         | catalogue write                        |
+| `reorder_packages`          | Changes the calculator order                           | catalogue write                        |
+| `save_package_categories`   | Replaces the list of package categories                | catalogue write                        |
+| `import_catalog`            | Adds many services and packages. Dry run by default    | catalogue write                        |
 
 An update tool reads the record, applies the fields sent and saves it. A list of items replaces the whole list. Inputs for money are decimal strings in major units, such as `"1250.00"`.
 
-No tool sends email. Every successful change adds a row to `mcp_writes`, and the Integrations tab shows the last 20. A call that fails or changes nothing adds none. `dismiss_quotes` adds one row that lists every quote it dismissed. If the row cannot be saved, the tool still reports the change and the Worker logs the error.
+Catalogue changes run at once, without approval, and the public calculator shows them.
+
+`update_service` keeps the option groups, options and required services that are not sent. A list that is sent replaces the saved one, so send every entry to keep with its `id`. An option left out, or sent without its `id`, is retired, and packages that chose it lose it. If only the groups are sent, the options follow a renamed group and lose a removed one.
+
+The two category tools replace the whole list, as the admin dialogs do. Include every category to keep, with its `id`. A category that still has services or packages cannot be removed.
+
+`import_catalog` takes the same content as the file for `bun run services:import`, with prices and option values as strings. It only reports unless `dryRun` is false. A service or package whose name exists is skipped.
+
+No tool sends email. Every successful change adds a row to `mcp_writes`, and the Integrations tab shows the last 20. A call that fails or changes nothing adds none. `dismiss_quotes`, the reorder tools, the category tools and `import_catalog` add one row that lists the records they touched. A dry run adds none. If the row cannot be saved, the tool still reports the change and the Worker logs the error.
 
 ### Changes that are refused
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { issuePath, serviceSchema } from './services'
+import { issuePath, regroupOptions, serviceSchema } from './services'
 
 const base = {
   name: 'Web development',
@@ -249,5 +249,44 @@ describe('serviceSchema other fields', () => {
     expect(errorPaths({ ...base, id: 'me', requires: ['me'] })).toEqual([
       'requires',
     ])
+  })
+})
+
+describe('regroupOptions', () => {
+  const option = (name: string, group: string) => ({
+    name,
+    modifierType: 'flat' as const,
+    modifierValue: '1.00',
+    group,
+  })
+  const group = (name: string, id?: string) => ({
+    ...(id && { id }),
+    name,
+    selection: 'single' as const,
+    required: false,
+  })
+  const current = {
+    groups: [group('Size', 'a'), group('Speed', 'b')],
+    options: [
+      option('Large', 'size'),
+      option('Fast', 'Speed'),
+      option('Gift', ''),
+    ],
+  }
+  const groupsAfter = (groups: ReturnType<typeof group>[]) =>
+    regroupOptions(current, groups).map((o) => o.group)
+
+  it('follows a renamed group by its ID', () => {
+    expect(
+      groupsAfter([group('Dimensions', 'a'), group('Speed', 'b')]),
+    ).toEqual(['Dimensions', 'Speed', ''])
+  })
+
+  it('ungroups the options of a removed group', () => {
+    expect(groupsAfter([group('Size', 'a')])).toEqual(['Size', '', ''])
+  })
+
+  it('matches by name when a group is sent without its ID', () => {
+    expect(groupsAfter([group('SIZE')])).toEqual(['SIZE', '', ''])
   })
 })

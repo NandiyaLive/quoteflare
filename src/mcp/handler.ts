@@ -4,7 +4,7 @@ import { LOCAL_HOSTS } from '#/server/access'
 import { authenticateApiKey } from '#/server/api-keys'
 import { createQuoteflareMcp } from './server'
 
-// A 1 MB logo is about 1.4 MB as base64.
+// Room for a large import_catalog call.
 export const MCP_MAX_BODY_BYTES = 1.5 * 1024 * 1024
 
 const parseUrl = (value: string) => {
