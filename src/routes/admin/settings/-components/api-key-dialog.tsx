@@ -14,13 +14,9 @@ import {
 } from '@/components/ui/dialog'
 import {
   Field,
-  FieldContent,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
@@ -29,15 +25,11 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { cn } from '@/lib/utils'
 import { callAction, toastFormErrors } from '#/lib/action-errors'
 import {
-  API_AREAS,
-  API_LEVELS,
   createApiKeySchema,
   noPermissions,
-  readAllButSettings,
-  type ApiLevel,
   type CreateApiKeyValues,
 } from '#/lib/api-keys'
 import type { ApiKeyRow } from '#/server/api-keys'
@@ -45,7 +37,7 @@ import {
   createApiKeyAction,
   updateApiKeyPermissionsAction,
 } from '#/server/api-keys-actions'
-import { areaDetails, levelLabels } from './api-key-areas'
+import { ApiKeyPermissions } from './api-key-permissions'
 
 export function ApiKeyDialog({
   open,
@@ -71,7 +63,12 @@ export function ApiKeyDialog({
       // A stray click outside must not discard a key that is shown only once.
       disablePointerDismissal={createdKey !== null}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className={cn(
+          'flex max-h-[calc(100dvh-2rem)] flex-col',
+          createdKey ? 'sm:max-w-md' : 'sm:max-w-3xl',
+        )}
+      >
         {open &&
           (createdKey ? (
             <CreatedKey value={createdKey} onDone={close} />
@@ -186,7 +183,7 @@ function ApiKeyForm({
   return (
     <form
       noValidate
-      className="flex flex-col gap-4"
+      className="flex min-h-0 flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         void form.handleSubmit()
@@ -202,7 +199,7 @@ function ApiKeyForm({
             : 'Give the key only what its task needs. Write includes read.'}
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup>
+      <FieldGroup className="-mx-4 min-h-0 w-auto overflow-y-auto px-4 py-1">
         {!apiKey && (
           <form.Field name="name">
             {(field) => {
@@ -229,53 +226,14 @@ function ApiKeyForm({
             }}
           </form.Field>
         )}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start"
-          onClick={() =>
-            form.setFieldValue('permissions', { ...readAllButSettings })
-          }
-        >
-          Read everything except settings
-        </Button>
-        {API_AREAS.map((area) => (
-          <form.Field key={area} name={`permissions.${area}`}>
-            {(field) => (
-              <FieldSet className="gap-2">
-                <FieldContent>
-                  <FieldLegend variant="label" className="mb-0">
-                    {areaDetails[area].label}
-                  </FieldLegend>
-                  <FieldDescription>{areaDetails[area].help}</FieldDescription>
-                </FieldContent>
-                <RadioGroup
-                  aria-label={areaDetails[area].label}
-                  className="flex gap-6"
-                  value={field.state.value}
-                  onValueChange={(next) => field.handleChange(next as ApiLevel)}
-                >
-                  {API_LEVELS.map((level) => (
-                    <Field
-                      key={level}
-                      orientation="horizontal"
-                      className="w-auto"
-                    >
-                      <RadioGroupItem
-                        id={`api-key-${area}-${level}`}
-                        value={level}
-                      />
-                      <FieldLabel htmlFor={`api-key-${area}-${level}`}>
-                        {levelLabels[level]}
-                      </FieldLabel>
-                    </Field>
-                  ))}
-                </RadioGroup>
-              </FieldSet>
-            )}
-          </form.Field>
-        ))}
+        <form.Field name="permissions">
+          {(field) => (
+            <ApiKeyPermissions
+              value={field.state.value}
+              onChange={field.handleChange}
+            />
+          )}
+        </form.Field>
       </FieldGroup>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>
