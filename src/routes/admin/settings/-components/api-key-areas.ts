@@ -25,10 +25,6 @@ export const areaDetails: Record<ApiArea, { label: string; help: string }> = {
     label: 'Catalogue',
     help: 'Services and packages. Write adds editing them, categories, the logo and import.',
   },
-  settings: {
-    label: 'Settings',
-    help: 'Read includes bank details. Changes always need your approval.',
-  },
 }
 
 export const levelLabels: Record<ApiLevel, string> = {

@@ -1,5 +1,5 @@
 import { data } from 'currency-codes'
-import { formatMinor } from './decimal'
+import { currencyFormat, formatMinor } from './decimal'
 
 export type CurrencyOption = { code: string; name: string }
 
@@ -18,9 +18,7 @@ export const convertMinor = (minor: number, rate: number, to: string) =>
   Math.round((minor / 100) * rate * 10 ** digitsOf(to))
 
 export const formatConverted = (minor: number, currency: string) =>
-  new Intl.NumberFormat('en', { style: 'currency', currency }).format(
-    minor / 10 ** digitsOf(currency),
-  )
+  currencyFormat(currency).format(minor / 10 ** digitsOf(currency))
 
 /** Currency a customer views amounts in and the rate from the base currency. */
 export type DisplayCurrency = { currency: string; rate: number }

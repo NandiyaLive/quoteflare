@@ -6,14 +6,14 @@ import {
   API_AREAS,
   API_LEVELS,
   noPermissions,
-  readAllButSettings,
+  readEverything,
   type ApiPermissions,
 } from '#/lib/api-keys'
 import { areaDetails, levelLabels } from './api-key-areas'
 
 const presets = [
   { label: 'No access', value: noPermissions },
-  { label: 'Read all but settings', value: readAllButSettings },
+  { label: 'Read everything', value: readEverything },
 ]
 
 const matches = (a: ApiPermissions, b: ApiPermissions) =>

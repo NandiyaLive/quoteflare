@@ -10,6 +10,7 @@ type Coverage =
   { tools: string[]; phase?: 3 | 4 | 5 | 6 } | { without: string }
 
 const SENDING = 'Tools do not send email. Sending happens in the admin.'
+const SETTINGS = 'Settings are managed only in the admin.'
 const KEYS = 'A key could give itself more permissions.'
 const VISITOR = "The visitor's form, guarded by Turnstile."
 const TOKEN = 'Takes the secret link token.'
@@ -112,20 +113,14 @@ const COVERAGE: Record<string, Coverage> = {
     phase: 5,
   },
 
-  // Settings
-  getSettings: { tools: ['get_settings'], phase: 5 },
-  getBranding: { tools: ['get_settings'], phase: 5 },
-  getInvoiceEmailTemplate: {
-    tools: ['get_invoice_email_template'],
-    phase: 5,
-  },
-  previewInvoiceEmail: { tools: ['preview_invoice_email'], phase: 5 },
+  // Settings stay in the admin. The logo counts as part of the catalogue.
+  getSettings: { without: SETTINGS },
+  getBranding: { without: SETTINGS },
+  getInvoiceEmailTemplate: { without: SETTINGS },
+  previewInvoiceEmail: { without: SETTINGS },
+  updateSettings: { without: SETTINGS },
+  updateInvoiceEmailTemplate: { without: SETTINGS },
   uploadLogo: { tools: ['upload_logo'], phase: 5 },
-  updateSettings: { tools: ['update_settings'], phase: 6 },
-  updateInvoiceEmailTemplate: {
-    tools: ['update_invoice_email_template'],
-    phase: 6,
-  },
 
   // Left without a tool
   getApiKeys: { without: KEYS },

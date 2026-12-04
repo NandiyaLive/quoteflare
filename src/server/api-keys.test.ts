@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { hashApiKey, noPermissions, readAllButSettings } from '#/lib/api-keys'
+import { hashApiKey, noPermissions, readEverything } from '#/lib/api-keys'
 import { isCuid } from '#/lib/id'
 import {
   authenticateApiKey,
@@ -54,14 +54,14 @@ describe('storing keys', () => {
   })
 
   it('lists keys without the hash', async () => {
-    const { id, key } = await create(readAllButSettings)
+    const { id, key } = await create(readEverything)
     const rows = await listApiKeys(db)
     expect(rows).toEqual([
       {
         id,
         name: 'Laptop',
         prefix: key.slice(0, 11),
-        permissions: readAllButSettings,
+        permissions: readEverything,
         createdAt: expect.any(String),
         lastUsedAt: null,
         revokedAt: null,
@@ -72,10 +72,10 @@ describe('storing keys', () => {
 
 describe('authenticating', () => {
   it('returns the id, name and permissions only', async () => {
-    const { id, key } = await create(readAllButSettings)
+    const { id, key } = await create(readEverything)
     expect(
       await authenticateApiKey(db, `Bearer ${key}`, at('10:00:00')),
-    ).toEqual({ id, name: 'Laptop', permissions: readAllButSettings })
+    ).toEqual({ id, name: 'Laptop', permissions: readEverything })
   })
 
   it('returns null for a missing, malformed or unknown key', async () => {
@@ -102,7 +102,7 @@ describe('authenticating', () => {
   })
 
   it('grants nothing when the stored permissions do not validate', async () => {
-    const { key } = await create(readAllButSettings)
+    const { key } = await create(readEverything)
     await d1.prepare(`update api_keys set permissions = '{"clients":1}'`).run()
     const caller = await authenticateApiKey(db, `Bearer ${key}`, at('10:00:00'))
     expect(caller?.permissions).toEqual(noPermissions)
@@ -112,9 +112,9 @@ describe('authenticating', () => {
 describe('editing permissions', () => {
   it('applies from the next request', async () => {
     const { id, key } = await create()
-    expect(await updateApiKeyPermissions(db, id, readAllButSettings)).toBe(true)
+    expect(await updateApiKeyPermissions(db, id, readEverything)).toBe(true)
     const caller = await authenticateApiKey(db, `Bearer ${key}`, at('10:00:00'))
-    expect(caller?.permissions).toEqual(readAllButSettings)
+    expect(caller?.permissions).toEqual(readEverything)
   })
 
   it('returns false for an unknown key', async () => {
@@ -144,9 +144,7 @@ describe('revoking', () => {
     const { id } = await create()
     await revokeApiKey(db, id, at('10:00:00'))
     expect(await revokeApiKey(db, id, at('11:00:00'))).toBe(false)
-    expect(await updateApiKeyPermissions(db, id, readAllButSettings)).toBe(
-      false,
-    )
+    expect(await updateApiKeyPermissions(db, id, readEverything)).toBe(false)
     expect((await listApiKeys(db))[0]).toMatchObject({
       permissions: noPermissions,
       revokedAt: '2026-12-04T10:00:00.000Z',

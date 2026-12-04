@@ -8,7 +8,6 @@ export const API_AREAS = [
   'recurring',
   'leads',
   'catalogue',
-  'settings',
 ] as const
 
 export const API_LEVELS = ['none', 'read', 'write'] as const
@@ -25,7 +24,6 @@ export const apiPermissionsSchema = z.strictObject({
   recurring: level,
   leads: level,
   catalogue: level,
-  settings: level,
 } satisfies Record<ApiArea, typeof level>)
 
 export type ApiPermissions = z.infer<typeof apiPermissionsSchema>
@@ -37,22 +35,28 @@ export const noPermissions: ApiPermissions = {
   recurring: 'none',
   leads: 'none',
   catalogue: 'none',
-  settings: 'none',
 }
 
-export const readAllButSettings: ApiPermissions = {
+export const readEverything: ApiPermissions = {
   clients: 'read',
   invoices: 'read',
   quotes: 'read',
   recurring: 'read',
   leads: 'read',
   catalogue: 'read',
-  settings: 'none',
+}
+
+// Keys stored before settings left MCP still carry a `settings` level.
+const withoutRetiredAreas = (value: unknown) => {
+  if (typeof value !== 'object' || value === null) return value
+  const areas: Record<string, unknown> = { ...value }
+  delete areas.settings
+  return areas
 }
 
 /** Reads stored permissions. Anything that does not validate grants nothing. */
 export function parsePermissions(value: unknown): ApiPermissions {
-  const parsed = apiPermissionsSchema.safeParse(value)
+  const parsed = apiPermissionsSchema.safeParse(withoutRetiredAreas(value))
   return parsed.success ? parsed.data : { ...noPermissions }
 }
 

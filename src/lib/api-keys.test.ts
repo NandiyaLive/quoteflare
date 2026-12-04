@@ -11,7 +11,7 @@ import {
   noPermissions,
   parseBearerKey,
   parsePermissions,
-  readAllButSettings,
+  readEverything,
 } from './api-keys'
 
 describe('generating keys', () => {
@@ -83,17 +83,22 @@ describe('permissions', () => {
     expect(hasPermission(permissions, 'quotes', 'read')).toBe(false)
   })
 
-  it('reads everything except settings in the preset', () => {
+  it('reads every area in the preset', () => {
     for (const area of API_AREAS) {
-      expect(readAllButSettings[area]).toBe(
-        area === 'settings' ? 'none' : 'read',
-      )
+      expect(readEverything[area]).toBe('read')
     }
+  })
+
+  it('has no settings area, and ignores one stored earlier', () => {
+    expect(API_AREAS).not.toContain('settings')
+    const stored = { ...readEverything, settings: 'write' }
+    expect(parsePermissions(stored)).toEqual(readEverything)
+    expect(apiPermissionsSchema.safeParse(stored).success).toBe(false)
   })
 
   it('requires every area and rejects unknown ones and levels', () => {
     const missing: Record<string, string> = { ...noPermissions }
-    delete missing.settings
+    delete missing.catalogue
     for (const value of [
       missing,
       { ...noPermissions, approvals: 'read' },
@@ -102,7 +107,7 @@ describe('permissions', () => {
       expect(apiPermissionsSchema.safeParse(value).success).toBe(false)
       expect(parsePermissions(value)).toEqual(noPermissions)
     }
-    expect(parsePermissions(readAllButSettings)).toEqual(readAllButSettings)
+    expect(parsePermissions(readEverything)).toEqual(readEverything)
     expect(parsePermissions(null)).toEqual(noPermissions)
   })
 

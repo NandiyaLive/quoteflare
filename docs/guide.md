@@ -236,7 +236,7 @@ The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and o
 
 ### Keys
 
-Create a key in `/admin/settings` on the Integrations tab. The key is shown once, and the database keeps only its hash and prefix. Each area (clients, invoices, quotes, recurring, leads, catalogue, settings) is set to none, read or write, and write includes read. A change to a key's levels, or revoking it, applies from its next request. A key lists only the tools its levels allow.
+Create a key in `/admin/settings` on the Integrations tab. The key is shown once, and the database keeps only its hash and prefix. Each area (clients, invoices, quotes, recurring, leads, catalogue) is set to none, read or write, and write includes read. A change to a key's levels, or revoking it, applies from its next request. A key lists only the tools its levels allow.
 
 A client that reads a record sends it to its model provider. That includes client names, emails, addresses and amounts, and the text people typed into the public calculator.
 
@@ -262,7 +262,7 @@ claude mcp add --transport http quoteflare https://<your domain>/api/mcp --heade
 | `get_invoice`   | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
 | `list_quotes`   | Quotes, with an optional `status`                                     | quotes read                                  |
 
-All of them only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. No result contains a public link token, a key hash, push subscription keys, the bank fields or the payment instructions.
+All of them only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. No result contains a public link token, a key hash, push subscription keys, the bank fields or the payment instructions. Settings have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
 
 `get_overview` counts a `sent` invoice past its due date as overdue, as the dashboard does.
 

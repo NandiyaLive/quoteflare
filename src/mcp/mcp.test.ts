@@ -16,7 +16,7 @@ import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import {
   noPermissions,
-  readAllButSettings,
+  readEverything,
   type ApiPermissions,
 } from '#/lib/api-keys'
 import { createId, createPublicToken } from '#/lib/id'
@@ -188,7 +188,7 @@ async function message(response: Response) {
   return JSON.parse(data) as { result: Record<string, unknown> }
 }
 
-const newKey = (permissions: ApiPermissions = readAllButSettings) =>
+const newKey = (permissions: ApiPermissions = readEverything) =>
   createApiKey(db, { name: 'Test', permissions })
 
 async function connect(key: string, pin?: string) {
@@ -392,7 +392,6 @@ describe('permissions', () => {
     ['recurring', ['get_overview']],
     ['leads', ['get_overview']],
     ['catalogue', []],
-    ['settings', []],
   ] as const)('registers the tools for %s', async (area, tools) => {
     for (const level of ['read', 'write'] as const) {
       const client = await connect((await newKey(only({ [area]: level }))).key)
@@ -406,7 +405,7 @@ describe('permissions', () => {
     const { id, key } = await newKey(noPermissions)
     const client = await connect(key)
     expect(await toolNames(client)).toEqual(['get_defaults', 'whoami'])
-    await updateApiKeyPermissions(db, id, readAllButSettings)
+    await updateApiKeyPermissions(db, id, readEverything)
     expect(await toolNames(client)).toEqual(ALL_TOOLS)
     await updateApiKeyPermissions(db, id, noPermissions)
     await expect(
@@ -451,7 +450,7 @@ describe('tools', () => {
     const { data } = await call(await connect(key), 'whoami')
     expect(data).toEqual({
       key: { id, name: 'Test', adminUrl: `${ORIGIN}/admin/settings` },
-      permissions: readAllButSettings,
+      permissions: readEverything,
     })
   })
 
@@ -569,7 +568,6 @@ describe('tools', () => {
       recurring: 'write',
       leads: 'write',
       catalogue: 'write',
-      settings: 'write',
     })
     const c = await connect(key)
     const [row] = await db.select().from(schema.apiKeys)

@@ -13,7 +13,17 @@ export const decimalToMinor = (value: string) => {
 export const minorToDecimal = (minor: number) =>
   `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, '0')}`
 
+const currencyFormats = new Map<string, Intl.NumberFormat>()
+
+/** Building a formatter costs far more than using one, so each is kept. */
+export function currencyFormat(currency: string) {
+  let format = currencyFormats.get(currency)
+  if (!format) {
+    format = new Intl.NumberFormat('en', { style: 'currency', currency })
+    currencyFormats.set(currency, format)
+  }
+  return format
+}
+
 export const formatMinor = (minor: number, currency: string) =>
-  new Intl.NumberFormat('en', { style: 'currency', currency }).format(
-    minor / 100,
-  )
+  currencyFormat(currency).format(minor / 100)
