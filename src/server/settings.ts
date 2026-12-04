@@ -12,7 +12,7 @@ import { bpsToPercent } from '#/lib/decimal'
 import { createId } from '#/lib/id'
 import { isSafeSvg } from '#/lib/svg'
 import { withDefaults, type InvoiceEmailTemplate } from '#/lib/email-template'
-import { refreshRates } from './exchange-rates'
+import { getRates, refreshRates } from './exchange-rates'
 
 const { settings } = schema
 
@@ -74,6 +74,20 @@ export async function loadSettings(db: Db) {
     leadFollowUpTemplate: row.leadFollowUpTemplate,
   }
   return { values, logoKey: row.logoKey }
+}
+
+/** What a new invoice starts from. */
+export async function loadInvoiceDefaults(db: Db, fetcher?: typeof fetch) {
+  const row = await db.query.settings.findFirst()
+  const currency = row?.currency ?? DEFAULT_CURRENCY
+  const approvedCurrencies = row?.approvedCurrencies ?? []
+  return {
+    currency,
+    approvedCurrencies,
+    rates: await getRates(db, currency, approvedCurrencies, fetcher),
+    taxRateBps: row?.taxRateBps ?? 0,
+    paymentTermDays: row?.paymentTermDays ?? 14,
+  }
 }
 
 /** Public-safe subset of the settings, for pages anyone can open. */

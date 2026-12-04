@@ -1,5 +1,4 @@
 import { fieldErrors, dottedPath } from '#/lib/field-errors'
-import { DEFAULT_CURRENCY } from '#/lib/settings'
 import { createServerFn } from '@tanstack/react-start'
 import { env } from 'cloudflare:workers'
 import { getRequest, getRequestUrl } from '@tanstack/react-start/server'
@@ -12,9 +11,12 @@ import {
 } from '#/lib/invoices'
 import { requireAdmin } from './admin-middleware'
 import { listActiveClients } from './clients'
-import { getRates } from './exchange-rates'
 import { sendInvoiceEmail } from './invoice-email'
-import { isRateLimited, tooManyRequests } from './rate-limit'
+import {
+  isInvoiceLinkRequest,
+  isRateLimited,
+  tooManyRequests,
+} from './rate-limit'
 import {
   changeInvoiceStatus,
   createInvoice,
@@ -25,6 +27,7 @@ import {
   updateInvoice,
 } from './invoices'
 import { listServices } from './services'
+import { loadInvoiceDefaults } from './settings'
 
 export type SaveInvoiceActionResult =
   | { ok: true; id: string; number: string }
@@ -43,12 +46,11 @@ export const getInvoiceFormContext = createServerFn()
   .middleware([requireAdmin])
   .handler(async () => {
     const db = createDb(env.DB)
-    const [clients, services, settings] = await Promise.all([
+    const [clients, services, defaults] = await Promise.all([
       listActiveClients(db),
       listServices(db, 'active'),
-      db.query.settings.findFirst(),
+      loadInvoiceDefaults(db),
     ])
-    const currency = settings?.currency ?? DEFAULT_CURRENCY
     return {
       clients: clients.map((c) => ({
         id: c.id,
@@ -63,11 +65,7 @@ export const getInvoiceFormContext = createServerFn()
         minQuantity: s.minQuantity,
         taxable: s.taxable,
       })),
-      currency,
-      approvedCurrencies: settings?.approvedCurrencies ?? [],
-      rates: await getRates(db, currency, settings?.approvedCurrencies ?? []),
-      taxRateBps: settings?.taxRateBps ?? 0,
-      paymentTermDays: settings?.paymentTermDays ?? 14,
+      ...defaults,
     }
   })
 
@@ -122,7 +120,7 @@ export const getPublicInvoiceAction = createServerFn()
     // through the server function endpoint, so only those calls count here.
     const request = getRequest()
     if (
-      !new URL(request.url).pathname.startsWith('/i/') &&
+      !isInvoiceLinkRequest(request) &&
       (await isRateLimited(env.INVOICE_LIMITER, request))
     ) {
       throw tooManyRequests()

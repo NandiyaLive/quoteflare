@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { createDb } from '#/db'
+import { handleMcp } from '#/mcp/handler'
 import { MAX_PUBLIC_BODY_BYTES, quoteRequestSchema } from '#/lib/quotes'
 import { loadCalculatorCatalog } from '#/server/calculator'
 import { sendQuoteEmails } from '#/server/quote-email'
@@ -40,6 +41,9 @@ export function createApi({ fetcher = fetch }: Deps = {}) {
   })
   app.use('/public/*', tooLarge)
   app.use('/webhooks/*', tooLarge)
+
+  // Checks its own Host, Origin, key and body size. No CORS.
+  app.all('/mcp', (c) => handleMcp(c.req.raw, c.env, { fetcher }))
 
   app.post('/webhooks/resend', async (c) => {
     const body = await c.req.text()

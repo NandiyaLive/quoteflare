@@ -12,7 +12,7 @@ export type AccessConfig = {
 
 export type AdminIdentity = { email: string }
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+export const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 const keySets = new Map<string, JWTVerifyGetKey>()
 

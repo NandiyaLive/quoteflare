@@ -22,7 +22,11 @@ import {
 import { toIsoDate } from '#/lib/invoices'
 import { z } from 'zod'
 import { requireAdmin } from './admin-middleware'
-import { isRateLimited, tooManyRequests } from './rate-limit'
+import {
+  isInvoiceLinkRequest,
+  isRateLimited,
+  tooManyRequests,
+} from './rate-limit'
 import {
   convertQuoteToInvoice,
   createQuote,
@@ -179,7 +183,7 @@ export const sendQuoteAction = createServerFn({ method: 'POST' })
 const limitPublicCall = async () => {
   const request = getRequest()
   if (
-    !new URL(request.url).pathname.startsWith('/q/') &&
+    !isInvoiceLinkRequest(request) &&
     (await isRateLimited(env.INVOICE_LIMITER, request))
   ) {
     throw tooManyRequests()

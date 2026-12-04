@@ -230,6 +230,57 @@ Setup for the webhook:
 - Copy its signing secret (starts with `whsec_`) and store it with `bunx wrangler secret put RESEND_WEBHOOK_SECRET`. Locally put it in `.dev.vars`.
 - `/api/*` is not behind Cloudflare Access, so keep it off any Access policy that covers the whole domain.
 
+## MCP server
+
+The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and other agents can read your records through tools. It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work.
+
+### Keys
+
+Create a key in `/admin/settings` on the Integrations tab. The key is shown once, and the database keeps only its hash and prefix. Each area (clients, invoices, quotes, recurring, leads, catalogue, settings) is set to none, read or write, and write includes read. A change to a key's levels, or revoking it, applies from its next request. A key lists only the tools its levels allow.
+
+A client that reads a record sends it to its model provider. That includes client names, emails, addresses and amounts, and the text people typed into the public calculator.
+
+### Connecting Claude Code
+
+```bash
+claude mcp add --transport http quoteflare https://<your domain>/api/mcp --header "Authorization: Bearer <your key>"
+```
+
+`claude mcp list` should then report the server as connected. Locally, use `http://localhost:3000/api/mcp` with a key made on the dev server.
+
+`APP_ORIGIN` must be set on a deployed Worker. Without it, the endpoint accepts only loopback requests.
+
+### Tools
+
+| Tool            | Returns                                                               | The key needs                                |
+| --------------- | --------------------------------------------------------------------- | -------------------------------------------- |
+| `whoami`        | The key's name and levels                                             | any key                                      |
+| `get_defaults`  | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
+| `get_overview`  | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
+| `list_clients`  | Clients, with optional `query` and `status`                           | clients read                                 |
+| `list_invoices` | Every invoice with its total                                          | invoices read                                |
+| `get_invoice`   | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
+| `list_quotes`   | Quotes, with an optional `status`                                     | quotes read                                  |
+
+All of them only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. No result contains a public link token, a key hash, push subscription keys, the bank fields or the payment instructions.
+
+`get_overview` counts a `sent` invoice past its due date as overdue, as the dashboard does.
+
+### Checks on each request
+
+The endpoint checks these in order:
+
+1. `src/server.ts` allows 60 requests a minute per IP (`API_LIMITER`), then answers 429.
+2. `Host` must be the host of `APP_ORIGIN`, and `Origin`, when a client sends one, must be its origin. Loopback names pass only when the request URL is itself loopback. Otherwise the answer is 403.
+3. The bearer key must exist and not be revoked, or the answer is 401.
+4. A body over 1.5 MB gets a 413.
+
+No CORS headers are sent and replies are `Cache-Control: no-store`. A tool that fails unexpectedly returns "Something went wrong." and the error is logged without the request headers.
+
+### Adding a tool
+
+Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts` calls the tools over the real transport.
+
 ## Limits and error handling
 
 - Public inputs reject unknown fields. The quote request schema is strict, so a `total` or any other extra key returns a 400.

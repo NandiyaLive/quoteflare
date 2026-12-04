@@ -2,7 +2,13 @@ import handler from '@tanstack/react-start/server-entry'
 import { createApi } from '#/api/app'
 import { runDailyJobs } from '#/jobs/daily'
 import { ROBOTS_TXT } from '#/lib/robots'
-import { isRateLimited, tooManyRequests } from '#/server/rate-limit'
+import {
+  isInvoiceLinkRequest,
+  isMcpRequest,
+  isQuoteRequest,
+  isRateLimited,
+  tooManyRequests,
+} from '#/server/rate-limit'
 
 const api = createApi()
 
@@ -58,15 +64,21 @@ export default {
       })
     }
     if (
-      request.method === 'POST' &&
-      pathname === '/api/public/quote' &&
+      isQuoteRequest(request) &&
       (await isRateLimited(env.QUOTE_LIMITER, request))
     ) {
       return withSecurityHeaders(tooManyRequests())
     }
     if (
-      (pathname.startsWith('/i/') || pathname.startsWith('/q/')) &&
+      isInvoiceLinkRequest(request) &&
       (await isRateLimited(env.INVOICE_LIMITER, request))
+    ) {
+      return withSecurityHeaders(tooManyRequests())
+    }
+    // Before authentication, so guessing keys is limited too.
+    if (
+      isMcpRequest(request) &&
+      (await isRateLimited(env.API_LIMITER, request))
     ) {
       return withSecurityHeaders(tooManyRequests())
     }
