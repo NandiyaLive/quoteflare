@@ -22,7 +22,7 @@ export function McpWrites({ writes }: { writes: McpWriteRow[] }) {
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 className="font-semibold">Recent changes by keys</h2>
+        <h2 className="font-semibold">Recent changes by agents</h2>
         <p className="text-sm text-muted-foreground">
           The last 20 changes that agents made. Times are UTC.
         </p>
@@ -34,7 +34,7 @@ export function McpWrites({ writes }: { writes: McpWriteRow[] }) {
           <TableHeader>
             <TableRow>
               <TableHead>When</TableHead>
-              <TableHead>Key</TableHead>
+              <TableHead>Caller</TableHead>
               <TableHead>Tool</TableHead>
               <TableHead>Record ID</TableHead>
             </TableRow>

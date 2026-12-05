@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { createDb } from '#/db'
 import { executeApproved } from '#/mcp/execute-approval'
 import { requireAdmin } from './admin-middleware'
+import { mcpCallerName } from './mcp-writes'
 import {
   approveApproval,
   countPendingApprovals,
@@ -40,7 +41,11 @@ const forAdmin = (row: ApprovalRow) => ({
   id: row.id,
   tool: row.tool,
   callerKind: row.callerKind,
-  callerName: row.callerName,
+  callerName: mcpCallerName({
+    callerKind: row.callerKind,
+    callerId: row.callerId,
+    keyName: row.callerName,
+  }),
   reason: row.reason,
   summary: row.summary,
   status: row.status,

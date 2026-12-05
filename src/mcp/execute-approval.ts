@@ -4,13 +4,14 @@ import type { ApprovalOutcome, ApprovedRequest } from '#/server/mcp-approvals'
 import { PendingApproval } from './approval'
 import { adminUrls, ToolError } from './results'
 import { TOOLS } from './server'
-import { isAllowed, type ToolContext } from './tool'
+import { accessCaller, isAllowed, keyCaller, type ToolContext } from './tool'
 
 type Options = { origin: string; fetcher: typeof fetch; now: () => Date }
 
 /**
- * Runs an approved request through the tool that stored it, as the key that
- * asked. The key must still exist and hold the permissions the tool needs.
+ * Runs an approved request through the tool that stored it, as the caller
+ * that asked. A key must still exist and hold the permissions the tool needs.
+ * An Access login always has them.
  */
 export async function executeApproved(
   db: Db,
@@ -19,10 +20,14 @@ export async function executeApproved(
 ): Promise<ApprovalOutcome> {
   const tool = TOOLS.find((candidate) => candidate.name === request.tool)
   if (!tool) return { ok: false, error: `${request.tool} no longer exists.` }
-  const caller =
+  const key =
     request.callerKind === 'key'
       ? await findApiKeyCaller(db, request.callerId)
       : null
+  const caller =
+    request.callerKind === 'access'
+      ? accessCaller(request.callerId)
+      : key && keyCaller(key)
   if (!caller) {
     return { ok: false, error: 'The key that asked was revoked.' }
   }

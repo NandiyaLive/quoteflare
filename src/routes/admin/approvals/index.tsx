@@ -74,9 +74,9 @@ function ApprovalsPage() {
         id: 'key',
         accessorFn: (row) => row.callerName ?? row.callerKind,
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Key" />
+          <DataTableColumnHeader column={column} label="Asked by" />
         ),
-        meta: { label: 'Key' },
+        meta: { label: 'Asked by' },
       },
       {
         id: 'createdAt',

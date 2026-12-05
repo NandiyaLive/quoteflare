@@ -80,7 +80,7 @@ function ApprovalPage() {
       approve
         ? {
             title: 'Approve this change?',
-            description: `${summary.title}. It runs now, as the key "${approval.callerName ?? approval.callerKind}". Nothing is emailed by this step.`,
+            description: `${summary.title}. It runs now, as ${approval.callerKind === 'access' ? 'your Access login' : `the key "${approval.callerName ?? approval.callerKind}"`}. Nothing is emailed by this step.`,
             confirmLabel: 'Approve',
             destructive: false,
           }

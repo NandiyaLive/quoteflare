@@ -21,11 +21,18 @@ export const tooManyRequests = () =>
   })
 
 /**
- * Matches the path as the API router reads it, so a percent-encoded spelling
- * cannot skip the limit.
+ * Either MCP endpoint, `/api/mcp` (keys) or `/mcp` (Access OAuth). Matches
+ * the path as the API router reads it, so a percent-encoded spelling cannot
+ * skip the limit.
  */
-export const isMcpRequest = (request: Request) =>
-  getPath(request) === '/api/mcp'
+export const isMcpRequest = (request: Request) => {
+  const path = getPath(request)
+  return path === '/api/mcp' || path === '/mcp'
+}
+
+/** The OAuth endpoint, which `src/server.ts` serves ahead of the pages. */
+export const isAccessMcpRequest = (request: Request) =>
+  getPath(request) === '/mcp'
 
 /** Matches the path as the API router reads it, like isMcpRequest. */
 export const isQuoteRequest = (request: Request) =>

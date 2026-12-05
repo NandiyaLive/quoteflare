@@ -539,7 +539,12 @@ describe('tools', () => {
     const { id, key } = await newKey()
     const { data } = await call(await connect(key), 'whoami')
     expect(data).toEqual({
-      key: { id, name: 'Test', adminUrl: `${ORIGIN}/admin/settings` },
+      key: {
+        kind: 'key',
+        id,
+        name: 'Test',
+        adminUrl: `${ORIGIN}/admin/settings`,
+      },
       permissions: readEverything,
     })
   })

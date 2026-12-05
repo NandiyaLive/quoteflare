@@ -53,8 +53,19 @@ export async function authenticateAdmin(
   ) {
     return { email: config.devEmail }
   }
+  return verifyAccessToken(accessToken(request), config, getKey)
+}
 
-  const token = accessToken(request)
+/**
+ * The identity in an Access JWT, or null. It must be signed by the team's
+ * keys, issued by the team and meant for `config.audience`. Takes no cookie
+ * and no dev identity, so a caller that reads only the header can use it.
+ */
+export async function verifyAccessToken(
+  token: string | null,
+  config: Pick<AccessConfig, 'teamDomain' | 'audience'>,
+  getKey?: JWTVerifyGetKey,
+): Promise<AdminIdentity | null> {
   if (!token || !config.teamDomain || !config.audience) return null
 
   try {

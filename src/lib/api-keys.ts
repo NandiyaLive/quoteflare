@@ -46,6 +46,15 @@ export const readEverything: ApiPermissions = {
   catalogue: 'read',
 }
 
+export const writeEverything: ApiPermissions = {
+  clients: 'write',
+  invoices: 'write',
+  quotes: 'write',
+  recurring: 'write',
+  leads: 'write',
+  catalogue: 'write',
+}
+
 // Keys stored before settings left MCP still carry a `settings` level.
 const withoutRetiredAreas = (value: unknown) => {
   if (typeof value !== 'object' || value === null) return value

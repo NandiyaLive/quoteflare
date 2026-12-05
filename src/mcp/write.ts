@@ -30,7 +30,7 @@ export function defineWriteTool<Schema extends z.ZodObject>({
           context.db,
           {
             tool: tool.name,
-            callerKind: 'key',
+            callerKind: context.caller.kind,
             callerId: context.caller.id,
             targetId: target,
           },

@@ -29,14 +29,26 @@ export async function recordMcpWrite(db: Db, write: McpWrite, now: Date) {
   }
 }
 
-/** The newest writes, with the name of the key that made each. */
-export function listMcpWrites(db: Db, limit = 20) {
-  return db
+/**
+ * How the admin names a caller: the key's name, or the email of an Access
+ * login, whose ID is that email.
+ */
+export const mcpCallerName = (row: {
+  callerKind: McpCallerKind
+  callerId: string
+  keyName: string | null
+}) =>
+  row.callerKind === 'access' ? `Access login (${row.callerId})` : row.keyName
+
+/** The newest writes, with the name of the caller that made each. */
+export async function listMcpWrites(db: Db, limit = 20) {
+  const rows = await db
     .select({
       id: mcpWrites.id,
       tool: mcpWrites.tool,
       callerKind: mcpWrites.callerKind,
-      callerName: apiKeys.name,
+      callerId: mcpWrites.callerId,
+      keyName: apiKeys.name,
       targetId: mcpWrites.targetId,
       createdAt: mcpWrites.createdAt,
     })
@@ -44,6 +56,14 @@ export function listMcpWrites(db: Db, limit = 20) {
     .leftJoin(apiKeys, eq(apiKeys.id, mcpWrites.callerId))
     .orderBy(desc(mcpWrites.createdAt), desc(mcpWrites.id))
     .limit(limit)
+  return rows.map(({ callerId, keyName, ...row }) => ({
+    ...row,
+    callerName: mcpCallerName({
+      callerKind: row.callerKind,
+      callerId,
+      keyName,
+    }),
+  }))
 }
 
 export type McpWriteRow = Awaited<ReturnType<typeof listMcpWrites>>[number]

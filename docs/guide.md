@@ -65,6 +65,7 @@ Configuration:
 
 - `ACCESS_TEAM_DOMAIN` is a plain var in your wrangler config.
 - `ACCESS_AUD` is the Access application's audience tag. Set it with `bunx wrangler secret put ACCESS_AUD`.
+- `ACCESS_MCP_AUD` is optional. It is the audience tag of the separate `/mcp` application for OAuth clients (see Connecting with OAuth).
 - `ACCESS_DEV_EMAIL` is for local development only. Copy `.dev.vars.example` to `.dev.vars` and `/admin` accepts that identity, but only when the request host is `localhost`, `127.0.0.1` or `[::1]`. Never set it in production.
 
 The Access application covers `<your domain>/admin/*` with a single Allow policy for your email and the One-time PIN login method. The Worker is attached to that hostname through `routes` in your wrangler config.
@@ -87,7 +88,7 @@ One-time setup, in order:
    bunx wrangler secret list
    ```
 
-   `secret list` must show all four names exactly. A misspelled name is silently ignored by the Worker.
+   `secret list` must show all four names exactly. A misspelled name is silently ignored by the Worker. `ACCESS_MCP_AUD` is a fifth, optional secret for OAuth clients on `/mcp` (see Connecting with OAuth).
 
 4. Add a `[vars]` block to `wrangler.production.toml` with `ACCESS_TEAM_DOMAIN`, `TURNSTILE_SITE_KEY`, `EMAIL_FROM`, `APP_ORIGIN` and `ALLOWED_ORIGINS`.
 5. Create the Access application for `/admin/*` with one Allow policy for your email, register the Resend webhook, and verify the sending domain in Resend (see the sections above).
@@ -232,7 +233,7 @@ Setup for the webhook:
 
 ## MCP server
 
-The Worker serves the Model Context Protocol at `/api/mcp`, so Claude Code and other agents can read and change your records through tools. It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work. The server lists its icons in `serverInfo.icons`. Claude does not read them as of December 2026 ([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152)) and shows the favicon of the root domain instead.
+The Worker serves the Model Context Protocol at two paths, so Claude Code and other agents can read and change your records through tools. `/api/mcp` takes an API key in a bearer header. `/mcp` is for clients that only sign in with OAuth, such as ChatGPT, and goes through Cloudflare Access (see Connecting with OAuth). It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work. The server lists its icons in `serverInfo.icons`. Claude does not read them as of December 2026 ([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152)) and shows the favicon of the root domain instead.
 
 ### Keys
 
@@ -250,11 +251,28 @@ claude mcp add --transport http quoteflare https://<your domain>/api/mcp --heade
 
 `APP_ORIGIN` must be set on a deployed Worker. Without it, the endpoint accepts only loopback requests.
 
+Cursor takes the same URL with the header under `headers` in `mcp.json`. Claude Desktop and claude.ai take it as a custom connector, with an `Authorization` request header whose value starts with `Bearer `.
+
+### Connecting with OAuth
+
+`/mcp` serves clients that cannot send a header and sign in with OAuth instead. Cloudflare Access Managed OAuth runs the sign-in. After it, Access forwards each request to the Worker with a JWT in `Cf-Access-Jwt-Assertion`. The Worker checks that JWT against `ACCESS_MCP_AUD`, the audience tag of a separate Access application for `/mcp`. It reads only that header. The `CF_Authorization` cookie does not count on `/mcp`, and neither does a token for the `/admin` application. Without `ACCESS_MCP_AUD` the Worker answers `/mcp` with a 404.
+
+A signed-in caller acts as you, with write on every area. It has no key, so `whoami` reports `"kind": "access"` and your email, and `mcp_writes` and `/admin/approvals` name it as "Access login (<your email>)". Changes still wait for approval as they do for a key.
+
+Setup, once:
+
+1. In Zero Trust, create a self-hosted Access application for `<your domain>/mcp`, separate from the `/admin` one, with one Allow policy for your email.
+2. In its Additional settings, turn on Managed OAuth. Set the access token lifetime to 15 minutes and the grant session to 2 weeks. Allow localhost and loopback clients, and add the callback URI of each hosted client, copied exactly from that client's setup screen.
+3. Copy the application's audience tag and store it with `bunx wrangler secret put ACCESS_MCP_AUD`, then deploy.
+4. Add `https://<your domain>/mcp` as a connector in the client and sign in with the Access one-time PIN.
+
+The client needs RFC 8707 support, because it must send the `resource` parameter. ChatGPT does. `/api/mcp` is unaffected, so keep it off the `/mcp` application and off any policy that covers the whole domain.
+
 ### Tools
 
 | Tool                       | Returns                                                               | The key needs                                |
 | -------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
-| `whoami`                   | The key's name and levels                                             | any key                                      |
+| `whoami`                   | The key or Access login, and its levels                               | any key                                      |
 | `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
 | `get_overview`             | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
 | `list_clients`             | Clients, with `query` and `status`                                    | clients read                                 |
@@ -362,18 +380,21 @@ A request runs at most once. Approving claims it with a conditional update from 
 
 ### Checks on each request
 
-The endpoint checks these in order:
+Both endpoints check these in order:
 
-1. `src/server.ts` allows 60 requests a minute per IP (`API_LIMITER`), then answers 429.
-2. `Host` must be the host of `APP_ORIGIN`, and `Origin`, when a client sends one, must be its origin. Loopback names pass only when the request URL is itself loopback. Otherwise the answer is 403.
-3. The bearer key must exist and not be revoked, or the answer is 401.
-4. A body over 1.5 MB gets a 413.
+1. `src/server.ts` allows 60 requests a minute per IP (`API_LIMITER`), then answers 429. The two paths share the limit.
+2. On `/mcp` only, a Worker without `ACCESS_MCP_AUD` answers 404.
+3. `Host` must be the host of `APP_ORIGIN`, and `Origin`, when a client sends one, must be its origin. Loopback names pass only when the request URL is itself loopback. Otherwise the answer is 403.
+4. On `/api/mcp`, the bearer key must exist and not be revoked. On `/mcp`, the `Cf-Access-Jwt-Assertion` header must hold a valid Access JWT for `ACCESS_MCP_AUD`. Otherwise the answer is 401.
+5. A body over 1.5 MB gets a 413.
+
+`src/mcp/handler.ts` holds both handlers. `src/server.ts` routes `/mcp` to `handleAccessMcp` before the TanStack Start app, and `/api/mcp` reaches `handleMcp` through the Hono app.
 
 No CORS headers are sent and replies are `Cache-Control: no-store`. A tool that fails unexpectedly returns "Something went wrong." and the error is logged without the request headers.
 
 ### Adding a tool
 
-Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. A tool that writes uses `defineWriteTool` from `src/mcp/write.ts`, which records the change. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts`, `src/mcp/write-tools.test.ts` and `src/mcp/approvals.test.ts` call the tools over the real transport.
+Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. A tool that writes uses `defineWriteTool` from `src/mcp/write.ts`, which records the change. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts`, `src/mcp/write-tools.test.ts` and `src/mcp/approvals.test.ts` call the tools over the real transport, and `src/mcp/access-mcp.test.ts` does the same for `/mcp` with locally signed Access JWTs.
 
 A write that can need approval calls `requireApproval` from `src/mcp/approval.ts` before it writes, on every path, with the reason from `approvalReason` (or null), the records it read and a summary for the owner. With a reason, the call becomes a request. When the owner approves, the tool runs again and the same call checks the records. `src/mcp/no-email.test.ts` follows the imports from the MCP code and fails if any module reached calls `sendInvoiceEmail` or `sendQuoteToClient`.
 

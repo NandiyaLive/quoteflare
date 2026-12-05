@@ -1,18 +1,36 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { Db } from '#/db'
+import type { McpCallerKind } from '#/db/schema'
 import {
   hasPermission,
+  writeEverything,
   type ApiArea,
   type ApiLevel,
   type ApiPermissions,
 } from '#/lib/api-keys'
-import type { authenticateApiKey } from '#/server/api-keys'
 import type { AdminUrls } from './results'
 
-export type McpCaller = NonNullable<
-  Awaited<ReturnType<typeof authenticateApiKey>>
->
+/** Who is calling: an API key on `/api/mcp`, or an Access login on `/mcp`. */
+export type McpCaller = {
+  kind: McpCallerKind
+  /** The key's ID, or the email of the Access login. */
+  id: string
+  name: string
+  permissions: ApiPermissions
+}
+
+type KeyRow = { id: string; name: string; permissions: ApiPermissions }
+
+export const keyCaller = (key: KeyRow): McpCaller => ({ kind: 'key', ...key })
+
+/** An Access login is the owner, so it has write on every area. */
+export const accessCaller = (email: string): McpCaller => ({
+  kind: 'access',
+  id: email,
+  name: `Access login (${email})`,
+  permissions: { ...writeEverything },
+})
 
 export type ToolContext = {
   db: Db

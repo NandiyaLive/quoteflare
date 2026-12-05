@@ -2,7 +2,9 @@ import handler from '@tanstack/react-start/server-entry'
 import { createApi } from '#/api/app'
 import { runDailyJobs } from '#/jobs/daily'
 import { ROBOTS_TXT } from '#/lib/robots'
+import { handleAccessMcp } from '#/mcp/handler'
 import {
+  isAccessMcpRequest,
   isInvoiceLinkRequest,
   isMcpRequest,
   isQuoteRequest,
@@ -84,6 +86,16 @@ export default {
     }
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       return withSecurityHeaders(await api.fetch(request, env, ctx))
+    }
+    // OAuth clients, signed in by Access. Ahead of the pages, which would
+    // otherwise answer with a 404 page.
+    if (isAccessMcpRequest(request)) {
+      try {
+        return withSecurityHeaders(await handleAccessMcp(request, env))
+      } catch (error) {
+        console.error('mcp request failed', error)
+        return withSecurityHeaders(serverError())
+      }
     }
     try {
       return withSecurityHeaders(await handler.fetch(request))

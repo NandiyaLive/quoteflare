@@ -11,12 +11,17 @@ export const overviewTools = [
     name: 'whoami',
     title: 'Who am I',
     description:
-      'The API key in use and what it may do in each area: none, read or write. Use it to explain why a tool is missing.',
+      'The API key or Access login in use (kind "key" or "access") and what it may do in each area: none, read or write. An Access login has write everywhere. Use it to explain why a tool is missing.',
     needs: { all: [] },
     annotations: READ_ONLY,
     inputSchema: noInput,
     run: async ({ caller, urls }) => ({
-      key: { id: caller.id, name: caller.name, adminUrl: urls.settings },
+      key: {
+        kind: caller.kind,
+        id: caller.id,
+        name: caller.name,
+        adminUrl: urls.settings,
+      },
       permissions: caller.permissions,
     }),
   }),

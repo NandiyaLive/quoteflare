@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  isAccessMcpRequest,
   isInvoiceLinkRequest,
   isMcpRequest,
   isQuoteRequest,
@@ -57,9 +58,30 @@ describe('isMcpRequest', () => {
     expect(at('/api/%6Dcp')).toBe(true)
   })
 
+  it('matches the OAuth endpoint too', () => {
+    expect(at('/mcp')).toBe(true)
+    expect(at('/%6Dcp?x=1')).toBe(true)
+  })
+
   it('leaves other paths alone', () => {
     expect(at('/api/mcp-other')).toBe(false)
     expect(at('/api/public/quote')).toBe(false)
+    expect(at('/mcp/other')).toBe(false)
+    expect(at('/admin')).toBe(false)
+  })
+})
+
+describe('isAccessMcpRequest', () => {
+  const at = (path: string) =>
+    isAccessMcpRequest(new Request(`https://example.test${path}`))
+
+  it('matches only /mcp, however it is spelled', () => {
+    expect(at('/mcp')).toBe(true)
+    expect(at('/mcp?x=1')).toBe(true)
+    expect(at('/%6Dcp')).toBe(true)
+    expect(at('/api/mcp')).toBe(false)
+    expect(at('/mcp/other')).toBe(false)
+    expect(at('/mcpx')).toBe(false)
   })
 })
 

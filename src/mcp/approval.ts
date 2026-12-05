@@ -52,7 +52,7 @@ export async function requireApproval(context: ToolContext, gate: Gate) {
     {
       tool: context.call.tool,
       input: context.call.input,
-      callerKind: 'key',
+      callerKind: context.caller.kind,
       callerId: context.caller.id,
       reason: gate.reason,
       summary: await gate.summary(),
