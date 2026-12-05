@@ -36,6 +36,14 @@ export const quoteStatuses = [
 export const quoteSources = ['calculator', 'admin'] as const
 // `access` is an Access login, which arrives with OAuth.
 export const mcpCallerKinds = ['key', 'access'] as const
+export const mcpApprovalStatuses = [
+  'pending',
+  'executing',
+  'done',
+  'failed',
+  'rejected',
+  'expired',
+] as const
 export const modifierTypes = ['flat', 'percent'] as const
 export const recurringIntervals = [
   'weekly',
@@ -122,6 +130,15 @@ export type InvoiceStatus = (typeof invoiceStatuses)[number]
 export type QuoteStatus = (typeof quoteStatuses)[number]
 export type QuoteSource = (typeof quoteSources)[number]
 export type McpCallerKind = (typeof mcpCallerKinds)[number]
+export type McpApprovalStatus = (typeof mcpApprovalStatuses)[number]
+
+/** What the owner reads before approving: the change in plain words. */
+export type McpApprovalSummary = {
+  title: string
+  client: string | null
+  amount: string | null
+  changes: { field: string; from: string; to: string }[]
+}
 export type ModifierType = (typeof modifierTypes)[number]
 export type RecurringInterval = (typeof recurringIntervals)[number]
 export type PricingMode = (typeof pricingModes)[number]
@@ -643,5 +660,40 @@ export const mcpWrites = sqliteTable(
   (t) => [
     check('mcp_writes_caller_kind', inList('caller_kind', mcpCallerKinds)),
     index('mcp_writes_created_idx').on(t.createdAt),
+  ],
+)
+
+// A write that waits for the owner. `input` is what the tool was sent, and
+// approving runs it through the same tool.
+export const mcpApprovals = sqliteTable(
+  'mcp_approvals',
+  {
+    id: id(),
+    tool: text('tool').notNull(),
+    input: text('input', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    callerKind: text('caller_kind', { enum: mcpCallerKinds }).notNull(),
+    callerId: text('caller_id').notNull(),
+    reason: text('reason').notNull(),
+    summary: text('summary', { mode: 'json' })
+      .$type<McpApprovalSummary>()
+      .notNull(),
+    // Hex SHA-256 of the records the request touches, when it was made.
+    fingerprint: text('fingerprint').notNull(),
+    status: text('status', { enum: mcpApprovalStatuses })
+      .notNull()
+      .default('pending'),
+    // The tool's result once it ran, or why it failed.
+    result: text('result', { mode: 'json' }).$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+    expiresAt: text('expires_at').notNull(),
+    decidedAt: text('decided_at'),
+  },
+  (t) => [
+    check('mcp_approvals_caller_kind', inList('caller_kind', mcpCallerKinds)),
+    check('mcp_approvals_status', inList('status', mcpApprovalStatuses)),
+    index('mcp_approvals_status_idx').on(t.status),
+    index('mcp_approvals_caller_idx').on(t.callerId, t.createdAt),
   ],
 )

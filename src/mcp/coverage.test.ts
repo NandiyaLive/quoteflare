@@ -5,9 +5,7 @@ import { TOOLS } from './server'
 
 // Every admin operation has a tool, or a reason not to. A new server function
 // fails this test until it is added here.
-type Coverage =
-  // `phase` means at least one of the tools arrives in that MCP phase.
-  { tools: string[]; phase?: 6 } | { without: string }
+type Coverage = { tools: string[] } | { without: string }
 
 const SENDING = 'Tools do not send email. Sending happens in the admin.'
 const SETTINGS = 'Settings are managed only in the admin.'
@@ -104,6 +102,13 @@ const COVERAGE: Record<string, Coverage> = {
     tools: ['save_package_categories'],
   },
 
+  // Approvals
+  getApprovals: { tools: ['list_approvals'] },
+  getApprovalDetail: { tools: ['get_approval'] },
+  getPendingApprovalCount: { tools: ['list_approvals'] },
+  approveApprovalAction: { without: 'Approval has to come from the owner.' },
+  rejectApprovalAction: { without: 'Approval has to come from the owner.' },
+
   // Settings, including the logo, stay in the admin.
   getSettings: { without: SETTINGS },
   getBranding: { without: SETTINGS },
@@ -157,15 +162,11 @@ describe('tool coverage', () => {
 
   const registered = new Set(TOOLS.map((tool) => tool.name))
 
-  it('has the mapped tools, unless marked with a later phase', () => {
+  it('has every mapped tool', () => {
     for (const [name, entry] of Object.entries(COVERAGE)) {
       if (!('tools' in entry)) continue
       const missing = entry.tools.filter((tool) => !registered.has(tool))
-      // A finished entry loses its mark.
-      expect({ name, pending: missing.length > 0 }).toEqual({
-        name,
-        pending: entry.phase !== undefined,
-      })
+      expect({ name, missing }).toEqual({ name, missing: [] })
     }
   })
 

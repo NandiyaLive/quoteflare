@@ -206,6 +206,7 @@ const newKey = (permissions: ApiPermissions = readEverything) =>
 const ALL_TOOLS = [
   'export_quotes_csv',
   'find_lead',
+  'get_approval',
   'get_client',
   'get_defaults',
   'get_invoice',
@@ -216,6 +217,7 @@ const ALL_TOOLS = [
   'get_quote',
   'get_recurring_schedule',
   'get_service',
+  'list_approvals',
   'list_clients',
   'list_invoices',
   'list_leads',
@@ -227,6 +229,9 @@ const ALL_TOOLS = [
   'preview_quote_schedule',
   'whoami',
 ]
+
+// Tools every key has, whatever its permissions.
+const ANY_KEY = ['get_approval', 'get_defaults', 'list_approvals', 'whoami']
 
 // What write on one area adds. convert_quote_to_invoice and
 // make_client_from_lead need two or more areas, so no single area lists them.
@@ -421,9 +426,9 @@ describe('permissions', () => {
     ...patch,
   })
 
-  it('lists only whoami and get_defaults for a key with no areas', async () => {
+  it('lists only the tools every key has for a key with no areas', async () => {
     const client = await connect((await newKey(noPermissions)).key)
-    expect(await toolNames(client)).toEqual(['get_defaults', 'whoami'])
+    expect(await toolNames(client)).toEqual(ANY_KEY)
     await expect(
       client.callTool({ name: 'list_invoices', arguments: {} }),
     ).rejects.toThrow(/not found/)
@@ -465,7 +470,7 @@ describe('permissions', () => {
       const client = await connect((await newKey(only({ [area]: level }))).key)
       const writes = level === 'write' ? WRITE_TOOLS[area] : []
       expect(await toolNames(client)).toEqual(
-        ['get_defaults', 'whoami', ...tools, ...writes].sort(),
+        [...ANY_KEY, ...tools, ...writes].sort(),
       )
     }
   })
@@ -473,7 +478,7 @@ describe('permissions', () => {
   it('applies a permission change on the next request', async () => {
     const { id, key } = await newKey(noPermissions)
     const client = await connect(key)
-    expect(await toolNames(client)).toEqual(['get_defaults', 'whoami'])
+    expect(await toolNames(client)).toEqual(ANY_KEY)
     await updateApiKeyPermissions(db, id, readEverything)
     expect(await toolNames(client)).toEqual(ALL_TOOLS)
     await updateApiKeyPermissions(db, id, noPermissions)
@@ -677,7 +682,21 @@ describe('tools', () => {
         0,
       ),
     })
+    const [approval] = await db
+      .insert(schema.mcpApprovals)
+      .values({
+        tool: 'set_advance_paid',
+        input: { id: invoiceId, paid: true },
+        callerKind: 'key',
+        callerId: row.id,
+        reason: 'it changes the amount that reminders ask for',
+        summary: { title: 'Mark', client: null, amount: null, changes: [] },
+        fingerprint: 'f',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+      .returning()
     const args: Record<string, Record<string, unknown>> = {
+      get_approval: { id: approval.id },
       get_client: { id: clientId },
       get_invoice: { id: invoiceId },
       get_quote: { id: quoteId },

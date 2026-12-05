@@ -1,27 +1,39 @@
 import { z } from 'zod'
 import { invoiceStatuses } from '#/db/schema'
 import { displayOf } from '#/lib/currencies'
-import { bpsToPercent } from '#/lib/decimal'
+import { bpsToPercent, formatMinor } from '#/lib/decimal'
 import {
   advanceFor,
+  amountDue,
+  canTransition,
+  computeInvoiceTotals,
   daysOverdue,
+  INVOICE_STATUS_LABELS,
   invoiceIdSchema,
   invoiceSchema,
   invoiceStatusChangeSchema,
   isInvoiceOverdue,
   toInvoiceFormValues,
   toIsoDate,
+  type InvoiceData,
 } from '#/lib/invoices'
 import { filterInvoices, paginate } from '#/lib/list-filters'
-import { approvalReason } from '#/lib/mcp-approvals'
+import { approvalReason, changedFields, itemLines } from '#/lib/mcp-approvals'
+import { DEFAULT_CURRENCY } from '#/lib/settings'
+import type { Db } from '#/db'
+import { getClient } from '#/server/clients'
 import {
+  advancePaidProblem,
   changeInvoiceStatus,
   createInvoice,
-  findInvoice,
+  draftProblem,
   getInvoice,
   listInvoices,
+  setAdvancePaid,
   updateInvoice,
+  type InvoiceDetail,
 } from '#/server/invoices'
+import { requireApproval } from '../approval'
 import {
   byId,
   dateInput,
@@ -33,12 +45,7 @@ import {
 } from '../inputs'
 import { CHANGE, CREATE, money, READ_ONLY, ToolError } from '../results'
 import { defineTool, type ToolContext } from '../tool'
-import {
-  defineWriteTool,
-  parseInput,
-  refuseIfNeedsApproval,
-  unwrap,
-} from '../write'
+import { defineWriteTool, parseInput, unwrap } from '../write'
 
 const draftShape = {
   discount: z
@@ -93,10 +100,105 @@ const formFields = ({
 })
 
 async function requireInvoice({ db }: ToolContext, id: string) {
-  const invoice = await findInvoice(db, id)
-  if (!invoice) throw new ToolError('Invoice not found.')
-  return invoice
+  const found = await getInvoice(db, id)
+  if (!found) throw new ToolError('Invoice not found.')
+  return found
 }
+
+type Draft = Pick<
+  InvoiceData,
+  | 'clientId'
+  | 'issueDate'
+  | 'dueDate'
+  | 'taxRate'
+  | 'discount'
+  | 'advance'
+  | 'notes'
+  | 'paymentLink'
+  | 'displayCurrency'
+  | 'displayRate'
+  | 'items'
+>
+
+const draftOf = ({ invoice, items }: InvoiceDetail): Draft => ({
+  clientId: invoice.clientId,
+  issueDate: invoice.issueDate,
+  dueDate: invoice.dueDate,
+  taxRate: invoice.taxRateBps,
+  discount: invoice.discount,
+  advance: invoice.advanceBps,
+  notes: invoice.notes,
+  paymentLink: invoice.paymentLink,
+  displayCurrency: invoice.displayCurrency,
+  displayRate: invoice.displayRate,
+  items,
+})
+
+const clientName = async (db: Db, id: string) =>
+  (await getClient(db, id))?.name ?? id
+
+/** A draft's fields as text, in the order the owner reads them. */
+async function draftText(db: Db, draft: Draft | null, currency: string) {
+  const format = (minor: number) => formatMinor(minor, currency)
+  if (!draft) return Array<string>(10).fill('')
+  return [
+    await clientName(db, draft.clientId),
+    draft.issueDate,
+    draft.dueDate,
+    itemLines(draft.items, format),
+    format(draft.discount),
+    `${bpsToPercent(draft.taxRate)}%`,
+    draft.advance ? `${bpsToPercent(draft.advance)}%` : '',
+    draft.displayCurrency
+      ? `${draft.displayCurrency} at ${draft.displayRate}`
+      : '',
+    draft.notes,
+    draft.paymentLink,
+  ]
+}
+
+const DRAFT_FIELDS = [
+  'Client',
+  'Issue date',
+  'Due date',
+  'Items',
+  'Discount',
+  'Tax rate',
+  'Advance',
+  'Display currency',
+  'Notes',
+  'Payment link',
+]
+
+/** The changed fields of a draft, from `before` (null for a new one) to `after`. */
+async function draftSummary(
+  db: Db,
+  title: string,
+  before: Draft | null,
+  after: Draft,
+  currency: string,
+) {
+  const [from, to] = await Promise.all([
+    draftText(db, before, currency),
+    draftText(db, after, currency),
+  ])
+  const total = computeInvoiceTotals(
+    after.items,
+    after.taxRate,
+    after.discount,
+  ).total
+  return {
+    title,
+    client: to[0],
+    amount: formatMinor(total, currency),
+    changes: changedFields(
+      DRAFT_FIELDS.map((field, index) => [field, from[index], to[index]]),
+    ),
+  }
+}
+
+const statusLabel = (status: keyof typeof INVOICE_STATUS_LABELS) =>
+  INVOICE_STATUS_LABELS[status]
 
 async function written({ db, urls }: ToolContext, id: string) {
   const found = await getInvoice(db, id)
@@ -259,7 +361,7 @@ export const invoiceTools = [
     name: 'create_invoice_draft',
     title: 'Create an invoice draft',
     description:
-      "Makes a draft invoice. Nothing is sent. Client IDs come from list_clients, and get_defaults gives the tax rate and payment term. Each call uses up an invoice number, so after an unclear failure check list_invoices before trying again. Notes or a payment link need the owner's approval, and the draft is then refused.",
+      "Makes a draft invoice. Nothing is sent. Client IDs come from list_clients, and get_defaults gives the tax rate and payment term. Each call uses up an invoice number, so after an unclear failure check list_invoices before trying again. Notes or a payment link need the owner's approval, so the draft is then stored as a request and made only when the owner approves.",
     needs: { all: [['invoices', 'write']] },
     annotations: CREATE,
     inputSchema: z.strictObject({
@@ -275,10 +377,26 @@ export const invoiceTools = [
         discount: '0',
         ...formFields(input),
       })
-      refuseIfNeedsApproval(
-        approvalReason('create_invoice_draft', values, null),
-        context.urls.page('invoices/new'),
-      )
+      const { db } = context
+      await requireApproval(context, {
+        reason: approvalReason('create_invoice_draft', values, null),
+        records: (await getClient(db, values.clientId)) ?? null,
+        check: () => draftProblem(db, values),
+        summary: async () => {
+          const settings = await db.query.settings.findFirst({
+            columns: { currency: true },
+          })
+          const currency = settings?.currency ?? DEFAULT_CURRENCY
+          const client = await clientName(db, values.clientId)
+          return draftSummary(
+            db,
+            `Create a draft invoice for ${client}`,
+            null,
+            values,
+            currency,
+          )
+        },
+      })
       const { id } = unwrap(await createInvoice(context.db, values))
       return written(context, id)
     },
@@ -287,7 +405,7 @@ export const invoiceTools = [
     name: 'update_invoice_draft',
     title: 'Update an invoice draft',
     description:
-      "Changes the fields sent on a draft invoice and keeps the rest. items replaces every line, so send all of them. IDs come from list_invoices. Changing notes or the payment link needs the owner's approval and is refused.",
+      "Changes the fields sent on a draft invoice and keeps the rest. items replaces every line, so send all of them. IDs come from list_invoices. Changing notes or the payment link needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['invoices', 'write']] },
     annotations: CHANGE,
     inputSchema: z.strictObject({
@@ -312,10 +430,19 @@ export const invoiceTools = [
         ...(newCurrency && { displayRate: '' }),
         ...formFields(input),
       })
-      refuseIfNeedsApproval(
-        approvalReason('update_invoice_draft', values, found.invoice),
-        context.urls.record('invoice', id),
-      )
+      await requireApproval(context, {
+        reason: approvalReason('update_invoice_draft', values, found.invoice),
+        records: { invoice: found.invoice, items: found.items },
+        check: () => draftProblem(context.db, values, found.invoice),
+        summary: () =>
+          draftSummary(
+            context.db,
+            `Change draft invoice ${found.invoice.number}`,
+            draftOf(found),
+            values,
+            found.invoice.currency,
+          ),
+      })
       unwrap(await updateInvoice(context.db, id, values))
       return written(context, id)
     },
@@ -324,7 +451,7 @@ export const invoiceTools = [
     name: 'change_invoice_status',
     title: 'Change an invoice status',
     description:
-      "Marks an invoice paid or void. IDs come from list_invoices. Moving to sent or overdue needs the owner's approval and is refused. This never sends email.",
+      "Marks an invoice paid or void. IDs come from list_invoices. Moving to sent or overdue needs the owner's approval, so it is stored as a request and made only when the owner approves. This never sends email.",
     needs: { all: [['invoices', 'write']] },
     annotations: CHANGE,
     inputSchema: z.strictObject({
@@ -333,11 +460,23 @@ export const invoiceTools = [
     }),
     run: async (context, input) => {
       const { id, status } = parseInput(invoiceStatusChangeSchema, input)
-      await requireInvoice(context, id)
-      refuseIfNeedsApproval(
-        approvalReason('change_invoice_status', { status }, null),
-        context.urls.record('invoice', id),
-      )
+      const { invoice, client, totals } = await requireInvoice(context, id)
+      await requireApproval(context, {
+        reason: approvalReason('change_invoice_status', { status }, null),
+        records: invoice,
+        check: () =>
+          canTransition(invoice.status, status)
+            ? null
+            : `An invoice cannot move from ${invoice.status} to ${status}.`,
+        summary: () => ({
+          title: `Mark invoice ${invoice.number} as ${statusLabel(status).toLowerCase()}`,
+          client: client.name,
+          amount: formatMinor(totals.total, invoice.currency),
+          changes: changedFields([
+            ['Status', statusLabel(invoice.status), statusLabel(status)],
+          ]),
+        }),
+      })
       unwrap(await changeInvoiceStatus(context.db, id, status))
       return written(context, id)
     },
@@ -346,20 +485,43 @@ export const invoiceTools = [
     name: 'set_advance_paid',
     title: 'Mark an advance paid',
     description:
-      "Marking an advance paid or unpaid needs the owner's approval, so this is always refused with a link to the invoice.",
+      "Marks the advance of a sent or overdue invoice paid or unpaid, which changes the amount reminders ask for. IDs come from list_invoices. Every call needs the owner's approval, so it is stored as a request and made only when the owner approves.",
     needs: { all: [['invoices', 'write']] },
     annotations: CHANGE,
     inputSchema: byId('The invoice ID, not its number.').extend({
       paid: z.boolean(),
     }),
     run: async (context, input) => {
-      await requireInvoice(context, input.id)
-      refuseIfNeedsApproval(
-        approvalReason('set_advance_paid', input, null),
-        context.urls.record('invoice', input.id),
+      const { invoice, client, totals } = await requireInvoice(
+        context,
+        input.id,
       )
-      // Not reached while every call needs approval.
-      throw new ToolError('Mark the advance in the admin.')
+      const format = (minor: number) => formatMinor(minor, invoice.currency)
+      const due = (paidAt: string | null) =>
+        format(amountDue(totals.total, invoice.advanceBps, paidAt))
+      const paidAt = input.paid ? context.now().toISOString() : null
+      await requireApproval(context, {
+        reason: approvalReason('set_advance_paid', input, null),
+        records: invoice,
+        check: () => advancePaidProblem(invoice),
+        summary: () => ({
+          title: `Mark the advance on invoice ${invoice.number} as ${input.paid ? 'paid' : 'unpaid'}`,
+          client: client.name,
+          amount: format(totals.total),
+          changes: changedFields([
+            [
+              'Advance',
+              invoice.advancePaidAt ? 'Paid' : 'Not paid',
+              input.paid ? 'Paid' : 'Not paid',
+            ],
+            ['Reminders ask for', due(invoice.advancePaidAt), due(paidAt)],
+          ]),
+        }),
+      })
+      unwrap(
+        await setAdvancePaid(context.db, input.id, input.paid, context.now()),
+      )
+      return written(context, input.id)
     },
   }),
 ]

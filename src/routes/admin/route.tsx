@@ -1,5 +1,6 @@
 import '#/lib/breadcrumbs'
 import { requireAdmin } from '#/server/admin-middleware'
+import { getPendingApprovalCount } from '#/server/mcp-approvals-actions'
 import { AdminBreadcrumbs } from '@/components/admin/admin-breadcrumbs'
 import { AdminSidebar } from '@/components/admin/admin-sidebar'
 import ThemeToggle from '@/components/common/theme-toggle'
@@ -19,6 +20,9 @@ const getAdminIdentity = createServerFn()
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async () => ({ admin: await getAdminIdentity() }),
+  // For the sidebar. Approving or rejecting invalidates the router, which
+  // loads it again.
+  loader: async () => ({ pendingApprovals: await getPendingApprovalCount() }),
   head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
   staticData: { breadcrumb: 'Admin' },
   component: AdminRoute,

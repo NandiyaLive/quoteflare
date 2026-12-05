@@ -88,14 +88,28 @@ export async function getSchedule(
   }
 }
 
-export async function saveSchedule(
+type ScheduleClient =
+  | {
+      ok: true
+      clientId: string
+      /** Made from the quote's contact when the schedule is saved. */
+      newClient: typeof clients.$inferInsert | null
+      clientName: string
+      /** The client or quote row it came from, for approval checks. */
+      source: unknown
+    }
+  | { ok: false; error: string }
+
+/** The client a schedule would bill, or why it cannot be saved. Writes nothing. */
+export async function resolveScheduleClient(
   db: Db,
-  data: RecurringData,
-): Promise<SaveRecurringResult> {
+  data: Pick<RecurringData, 'id' | 'clientId' | 'quoteId'>,
+): Promise<ScheduleClient> {
   let clientId = data.clientId
   let newClient: typeof clients.$inferInsert | null = null
+  let quote: Awaited<ReturnType<typeof getQuote>> | null = null
   if (!clientId) {
-    const quote = data.quoteId ? await getQuote(db, data.quoteId) : null
+    quote = data.quoteId ? ((await getQuote(db, data.quoteId)) ?? null) : null
     if (!quote) return { ok: false, error: 'Choose an existing client.' }
     const match = (
       await db
@@ -121,11 +135,13 @@ export async function saveSchedule(
   }
 
   const client = newClient
-    ? { archived: false }
+    ? null
     : (
         await db.select().from(clients).where(eq(clients.id, clientId)).limit(1)
       )[0]
-  if (!client) return { ok: false, error: 'Choose an existing client.' }
+  if (!newClient && !client) {
+    return { ok: false, error: 'Choose an existing client.' }
+  }
 
   const existing = data.id
     ? (
@@ -137,12 +153,28 @@ export async function saveSchedule(
       )[0]
     : null
   if (data.id && !existing) return { ok: false, error: 'Schedule not found.' }
-  if (client.archived && clientId !== existing?.clientId) {
+  if (client?.archived && clientId !== existing?.clientId) {
     return {
       ok: false,
       error: 'Archived clients cannot be invoiced. Restore the client first.',
     }
   }
+  return {
+    ok: true,
+    clientId,
+    newClient,
+    clientName: client?.name ?? newClient?.name ?? '',
+    source: client ?? quote,
+  }
+}
+
+export async function saveSchedule(
+  db: Db,
+  data: RecurringData,
+): Promise<SaveRecurringResult> {
+  const resolved = await resolveScheduleClient(db, data)
+  if (!resolved.ok) return resolved
+  const { clientId, newClient } = resolved
 
   const columns = {
     clientId,

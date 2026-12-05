@@ -2,10 +2,10 @@ import { z } from 'zod'
 import { quoteStatuses, recurringIntervals } from '#/db/schema'
 import { hasPermission } from '#/lib/api-keys'
 import { displayOf } from '#/lib/currencies'
-import { bpsToPercent, decimalToMinor } from '#/lib/decimal'
-import { dateSchema, toIsoDate } from '#/lib/invoices'
+import { bpsToPercent, decimalToMinor, formatMinor } from '#/lib/decimal'
+import { computeInvoiceTotals, dateSchema, toIsoDate } from '#/lib/invoices'
 import { filterQuotes, paginate } from '#/lib/list-filters'
-import { approvalReason } from '#/lib/mcp-approvals'
+import { approvalReason, changedFields, itemLines } from '#/lib/mcp-approvals'
 import {
   bulkDismissSchema,
   convertQuoteSchema,
@@ -50,12 +50,8 @@ import {
   type AdminUrls,
 } from '../results'
 import { defineTool, type ToolContext } from '../tool'
-import {
-  defineWriteTool,
-  parseInput,
-  refuseIfNeedsApproval,
-  unwrap,
-} from '../write'
+import { requireApproval } from '../approval'
+import { defineWriteTool, parseInput, unwrap } from '../write'
 
 const statusInput = z
   .enum(['all', ...quoteStatuses])
@@ -281,7 +277,7 @@ export const quoteTools = [
     name: 'update_quote',
     title: 'Update a quote',
     description:
-      "Changes the fields sent on a new, sent or expired quote. IDs come from list_quotes. items replaces every one-time item, so send all of them. get_quote shows the current lines, and each of their options becomes an item of its own. Recurring items stay as they are. Changing the items or discount of a sent or expired quote needs the owner's approval and is refused.",
+      "Changes the fields sent on a new, sent or expired quote. IDs come from list_quotes. items replaces every one-time item, so send all of them. get_quote shows the current lines, and each of their options becomes an item of its own. Recurring items stay as they are. Changing the items or discount of a sent or expired quote needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['quotes', 'write']] },
     annotations: CHANGE,
     inputSchema: z.strictObject({
@@ -312,13 +308,44 @@ export const quoteTools = [
         items: quoteInvoiceItems(breakdown),
         discount: breakdown.discountAmount,
       }
-      refuseIfNeedsApproval(
-        approvalReason('update_quote', edit, {
+      const format = (minor: number) => formatMinor(minor, quote.currency)
+      const newTotal = computeInvoiceTotals(
+        edit.items,
+        quote.taxRateBps ?? 0,
+        edit.discount,
+      ).total
+      await requireApproval(context, {
+        reason: approvalReason('update_quote', edit, {
           ...before,
           status: quote.status,
         }),
-        context.urls.record('quote', id),
-      )
+        records: quote,
+        summary: () => ({
+          title: `Change quote ${quote.number}`,
+          client: quote.contactName,
+          amount: format(newTotal),
+          changes: changedFields([
+            [
+              'Items',
+              itemLines(before.items, format),
+              itemLines(edit.items, format),
+            ],
+            ['Discount', format(before.discount), format(edit.discount)],
+            [
+              'Total',
+              format(
+                computeInvoiceTotals(
+                  before.items,
+                  quote.taxRateBps ?? 0,
+                  before.discount,
+                ).total,
+              ),
+              format(newTotal),
+            ],
+            ['Private note', quote.adminNote, edit.adminNote],
+          ]),
+        }),
+      })
       unwrap(
         sameQuoteContent(edit, before)
           ? await saveQuoteNote(context.db, id, edit.adminNote)

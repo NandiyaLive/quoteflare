@@ -1,16 +1,31 @@
 import { z } from 'zod'
-import { recurringIntervals } from '#/db/schema'
+import { recurringIntervals, type RecurringItem } from '#/db/schema'
 import { hasPermission } from '#/lib/api-keys'
 import { matchesQuery, paginate } from '#/lib/list-filters'
-import { approvalReason } from '#/lib/mcp-approvals'
-import { recurringSchema } from '#/lib/recurring'
+import type { Db } from '#/db'
+import { formatMinor } from '#/lib/decimal'
+import { computeInvoiceTotals } from '#/lib/invoices'
+import {
+  approvalReason,
+  changedFields,
+  itemLines,
+  yesNo,
+} from '#/lib/mcp-approvals'
+import {
+  RECURRING_INTERVAL_LABELS,
+  recurringSchema,
+  type RecurringData,
+} from '#/lib/recurring'
+import { DEFAULT_CURRENCY } from '#/lib/settings'
 import {
   getSchedule,
   listSchedules,
+  resolveScheduleClient,
   saveSchedule,
   setScheduleActive,
   type RecurringRow,
 } from '#/server/recurring'
+import { requireApproval } from '../approval'
 import {
   byId,
   idInput,
@@ -28,12 +43,7 @@ import {
   type AdminUrls,
 } from '../results'
 import { defineTool, type ToolContext } from '../tool'
-import {
-  defineWriteTool,
-  parseInput,
-  refuseIfNeedsApproval,
-  unwrap,
-} from '../write'
+import { defineWriteTool, parseInput, unwrap } from '../write'
 
 const summary = (schedule: RecurringRow, urls: AdminUrls) => ({
   id: schedule.id,
@@ -59,9 +69,63 @@ const autoSend = z
   )
 
 async function requireSchedule({ db }: ToolContext, id: string) {
-  const schedule = await getSchedule(db, id)
+  const [schedule] = await listSchedules(db, id)
   if (!schedule) throw new ToolError('Schedule not found.')
   return schedule
+}
+
+/** The client a schedule would bill, or why it cannot be saved. */
+const scheduleClient = ({ db }: ToolContext, values: RecurringData) =>
+  resolveScheduleClient(db, values)
+
+const clientError = (resolved: { ok: boolean; error?: string }) => () =>
+  resolved.ok ? null : (resolved.error ?? null)
+
+const nameOf = (resolved: { ok: boolean; clientName?: string }) =>
+  resolved.clientName ?? ''
+
+type ScheduleText = Pick<
+  RecurringData,
+  'interval' | 'nextRunDate' | 'autoSend'
+> & { items: RecurringItem[]; clientName: string }
+
+const FIELDS = ['Client', 'Interval', 'Next invoice', 'Items', 'Auto send']
+
+async function scheduleSummary(
+  db: Db,
+  title: string,
+  before: ScheduleText | null,
+  after: ScheduleText,
+) {
+  const settings = await db.query.settings.findFirst({
+    columns: { currency: true, taxRateBps: true },
+  })
+  const currency = settings?.currency ?? DEFAULT_CURRENCY
+  const format = (minor: number) => formatMinor(minor, currency)
+  const text = (schedule: ScheduleText | null) =>
+    schedule
+      ? [
+          schedule.clientName,
+          RECURRING_INTERVAL_LABELS[schedule.interval],
+          schedule.nextRunDate,
+          itemLines(schedule.items, format),
+          yesNo(schedule.autoSend),
+        ]
+      : FIELDS.map(() => '')
+  const [from, to] = [text(before), text(after)]
+  const { total } = computeInvoiceTotals(
+    after.items,
+    settings?.taxRateBps ?? 0,
+    0,
+  )
+  return {
+    title,
+    client: after.clientName,
+    amount: `${format(total)} each time`,
+    changes: changedFields(
+      FIELDS.map((field, index) => [field, from[index], to[index]]),
+    ),
+  }
 }
 
 async function written({ db, urls }: ToolContext, id: string) {
@@ -125,7 +189,7 @@ export const recurringTools = [
     name: 'create_recurring_schedule',
     title: 'Create a recurring schedule',
     description:
-      "Starts a schedule that makes a draft invoice each interval. Give clientId from list_clients, or quoteId from list_quotes to use the quote's contact, which also needs write on clients because it may add one. preview_quote_schedule shows what a quote would start. Check list_recurring_schedules after an unclear failure. autoSend true needs the owner's approval and is refused.",
+      "Starts a schedule that makes a draft invoice each interval. Give clientId from list_clients, or quoteId from list_quotes to use the quote's contact, which also needs write on clients because it may add one. preview_quote_schedule shows what a quote would start. Check list_recurring_schedules after an unclear failure. autoSend true needs the owner's approval, so the schedule is then stored as a request and made only when the owner approves.",
     needs: { all: [['recurring', 'write']] },
     annotations: CREATE,
     inputSchema: z.strictObject({
@@ -153,10 +217,19 @@ export const recurringTools = [
         ...input,
         items: lineItemValues(input.items),
       })
-      refuseIfNeedsApproval(
-        approvalReason('create_recurring_schedule', values, null),
-        context.urls.page('recurring/new'),
-      )
+      const client = await scheduleClient(context, values)
+      await requireApproval(context, {
+        reason: approvalReason('create_recurring_schedule', values, null),
+        records: client.ok ? client.source : null,
+        check: clientError(client),
+        summary: () =>
+          scheduleSummary(
+            context.db,
+            `Start a ${values.interval} schedule for ${nameOf(client)}`,
+            null,
+            { ...values, clientName: nameOf(client) },
+          ),
+      })
       const { id } = unwrap(await saveSchedule(context.db, values))
       return written(context, id)
     },
@@ -165,7 +238,7 @@ export const recurringTools = [
     name: 'update_recurring_schedule',
     title: 'Update a recurring schedule',
     description:
-      "Changes the fields sent and keeps the rest. items replaces every line. IDs come from list_recurring_schedules. Editing a schedule that has auto send, or turning it on, needs the owner's approval and is refused.",
+      "Changes the fields sent and keeps the rest. items replaces every line. IDs come from list_recurring_schedules. Editing a schedule that has auto send, or turning it on, needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['recurring', 'write']] },
     annotations: CHANGE,
     inputSchema: z.strictObject({
@@ -177,16 +250,27 @@ export const recurringTools = [
       autoSend,
     }),
     run: async (context, { items, ...input }) => {
-      const current = await requireSchedule(context, input.id)
+      const row = await requireSchedule(context, input.id)
+      const current = await getSchedule(context.db, input.id)
+      if (!current) throw new ToolError('Schedule not found.')
       const values = parseInput(recurringSchema, {
         ...current,
         ...input,
         ...(items && { items: lineItemValues(items) }),
       })
-      refuseIfNeedsApproval(
-        approvalReason('update_recurring_schedule', values, null),
-        context.urls.record('schedule', input.id),
-      )
+      const client = await scheduleClient(context, values)
+      await requireApproval(context, {
+        reason: approvalReason('update_recurring_schedule', values, null),
+        records: row,
+        check: clientError(client),
+        summary: () =>
+          scheduleSummary(
+            context.db,
+            `Change the ${row.interval} schedule for ${row.clientName}`,
+            row,
+            { ...values, clientName: nameOf(client) },
+          ),
+      })
       unwrap(await saveSchedule(context.db, values))
       return written(context, input.id)
     },
@@ -210,16 +294,27 @@ export const recurringTools = [
     name: 'resume_recurring_schedule',
     title: 'Resume a recurring schedule',
     description:
-      "Lets a paused schedule make invoices again. IDs come from list_recurring_schedules. A schedule with auto send needs the owner's approval and is refused.",
+      "Lets a paused schedule make invoices again. IDs come from list_recurring_schedules. A schedule with auto send needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['recurring', 'write']] },
     annotations: CHANGE,
     inputSchema: byId('The schedule ID.'),
     run: async (context, input) => {
       const current = await requireSchedule(context, input.id)
-      refuseIfNeedsApproval(
-        approvalReason('resume_recurring_schedule', null, current),
-        context.urls.record('schedule', input.id),
-      )
+      await requireApproval(context, {
+        reason: approvalReason('resume_recurring_schedule', null, current),
+        records: current,
+        summary: async () => ({
+          ...(await scheduleSummary(
+            context.db,
+            `Resume the ${current.interval} schedule for ${current.clientName}`,
+            current,
+            current,
+          )),
+          changes: changedFields([
+            ['Status', current.active ? 'Active' : 'Paused', 'Active'],
+          ]),
+        }),
+      })
       await setScheduleActive(context.db, input.id, true)
       return written(context, input.id)
     },

@@ -6,7 +6,7 @@ import {
   emptyClient,
   toClientFormValues,
 } from '#/lib/clients'
-import { approvalReason } from '#/lib/mcp-approvals'
+import { approvalReason, changedFields, yesNo } from '#/lib/mcp-approvals'
 import { paginate } from '#/lib/list-filters'
 import {
   getClient,
@@ -26,12 +26,8 @@ import {
   type AdminUrls,
 } from '../results'
 import { defineTool, type ToolContext } from '../tool'
-import {
-  defineWriteTool,
-  parseInput,
-  refuseIfNeedsApproval,
-  unwrap,
-} from '../write'
+import { requireApproval } from '../approval'
+import { defineWriteTool, parseInput, unwrap } from '../write'
 
 const fields = {
   company: z.string().optional(),
@@ -168,7 +164,7 @@ export const clientTools = [
     name: 'update_client',
     title: 'Update a client',
     description:
-      "Changes the fields sent and keeps the rest. IDs come from list_clients. Changing the email address needs the owner's approval and is refused.",
+      "Changes the fields sent and keeps the rest. IDs come from list_clients. Changing the email address needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['clients', 'write']] },
     annotations: CHANGE,
     inputSchema: z.strictObject({
@@ -182,10 +178,22 @@ export const clientTools = [
         ...toClientFormValues(current),
         ...input,
       })
-      refuseIfNeedsApproval(
-        approvalReason('update_client', values, current),
-        context.urls.record('client', current.id),
-      )
+      await requireApproval(context, {
+        reason: approvalReason('update_client', values, current),
+        records: current,
+        summary: () => ({
+          title: `Change client ${current.name}`,
+          client: current.name,
+          amount: null,
+          changes: changedFields([
+            ['Name', current.name, values.name],
+            ['Company', current.company, values.company],
+            ['Email', current.email, values.email],
+            ['Address', current.address, values.address],
+            ['Notes', current.notes, values.notes],
+          ]),
+        }),
+      })
       unwrap(await saveClient(context.db, values))
       return written(context, current.id, context.urls)
     },
@@ -209,20 +217,30 @@ export const clientTools = [
     name: 'restore_client',
     title: 'Restore a client',
     description:
-      "Brings an archived client back. IDs come from list_clients with status archived. A client with an active auto send schedule needs the owner's approval and is refused.",
+      "Brings an archived client back. IDs come from list_clients with status archived. A client with an active auto send schedule needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['clients', 'write']] },
     annotations: CHANGE,
     inputSchema: byId('The client ID.'),
     run: async (context, input) => {
       const client = await findClient(context, input.id)
-      if (client.archived) {
-        refuseIfNeedsApproval(
-          approvalReason('restore_client', null, {
-            hasActiveAutoSend: await hasActiveAutoSend(context.db, client.id),
-          }),
-          context.urls.record('client', client.id),
-        )
-      }
+      const autoSend = await hasActiveAutoSend(context.db, client.id)
+      await requireApproval(context, {
+        reason: client.archived
+          ? approvalReason('restore_client', null, {
+              hasActiveAutoSend: autoSend,
+            })
+          : null,
+        records: { client, autoSend },
+        summary: () => ({
+          title: `Restore client ${client.name}`,
+          client: client.name,
+          amount: null,
+          changes: changedFields([
+            ['Archived', yesNo(client.archived), yesNo(false)],
+            ['Auto send schedules', 'Stopped while archived', 'Running'],
+          ]),
+        }),
+      })
       await setClientArchived(context.db, client.id, false)
       return written(context, client.id, context.urls)
     },

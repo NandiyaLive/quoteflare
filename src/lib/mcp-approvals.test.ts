@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { approvalReason } from './mcp-approvals'
+import {
+  approvalReason,
+  changedFields,
+  fingerprintOf,
+  itemLines,
+} from './mcp-approvals'
 
 const item = { description: 'Work', quantity: 1, unitPrice: 500, taxable: true }
 const content = { items: [item], discount: 0 }
@@ -108,5 +113,43 @@ describe('approvalReason', () => {
         needed,
       )
     }
+  })
+})
+
+describe('fingerprintOf', () => {
+  it('is the same for the same records and changes with them', async () => {
+    const a = await fingerprintOf({ id: '1', notes: 'x' })
+    expect(a).toMatch(/^[0-9a-f]{64}$/)
+    expect(await fingerprintOf({ id: '1', notes: 'x' })).toBe(a)
+    expect(await fingerprintOf({ id: '1', notes: 'y' })).not.toBe(a)
+    expect(await fingerprintOf(null)).not.toBe(a)
+  })
+})
+
+describe('summary text', () => {
+  it('keeps only the fields that change', () => {
+    expect(
+      changedFields([
+        ['Email', 'a@x.example', 'b@x.example'],
+        ['Name', 'Acme', 'Acme'],
+      ]),
+    ).toEqual([{ field: 'Email', from: 'a@x.example', to: 'b@x.example' }])
+  })
+
+  it('writes one line per item', () => {
+    expect(
+      itemLines(
+        [
+          { description: 'Design', quantity: 2, unitPrice: 125050 },
+          {
+            description: 'Hosting',
+            quantity: 1,
+            unitPrice: 500,
+            taxable: false,
+          },
+        ],
+        (minor) => `LKR ${minor / 100}`,
+      ),
+    ).toBe('2 × Design at LKR 1250.5\n1 × Hosting at LKR 5, not taxed')
   })
 })

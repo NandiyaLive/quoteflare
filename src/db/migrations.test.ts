@@ -380,3 +380,33 @@ describe('mcp writes migration', () => {
     expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 })
+
+describe('mcp approvals migration', () => {
+  it('creates the table, defaults to pending and limits the status', async () => {
+    await apply('0029_add_mcp_approvals.sql')
+    const insert = (status: string | null, kind = 'key') =>
+      d1
+        .prepare(
+          `insert into mcp_approvals (id, tool, input, caller_kind, caller_id, reason, summary, fingerprint, expires_at${status ? ', status' : ''}) values (?, 'set_advance_paid', '{}', ?, 'k', 'r', '{}', 'f', '2030-01-01T00:00:00.000Z'${status ? ', ?' : ''})`,
+        )
+        .bind(createId(), kind, ...(status ? [status] : []))
+        .run()
+    await insert(null)
+    for (const status of [
+      'executing',
+      'done',
+      'failed',
+      'rejected',
+      'expired',
+    ]) {
+      await insert(status)
+    }
+    await expect(insert('maybe')).rejects.toThrow()
+    await expect(insert(null, 'cron')).rejects.toThrow()
+    const row = await d1
+      .prepare('select * from mcp_approvals order by rowid limit 1')
+      .first<Record<string, unknown>>()
+    expect(row).toMatchObject({ status: 'pending', decided_at: null })
+    expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})

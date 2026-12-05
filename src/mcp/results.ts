@@ -16,6 +16,7 @@ const SECTIONS = {
   quote: 'quotes',
   schedule: 'recurring',
   lead: 'leads',
+  approval: 'approvals',
 } as const
 
 /** Links to the admin page of a record, on the app's own origin. */

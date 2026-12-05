@@ -76,11 +76,3 @@ export function unwrap<Result extends { ok: boolean }>(result: Result) {
         .join('; '),
   )
 }
-
-/** Until approvals exist, a write that needs one is refused. */
-export function refuseIfNeedsApproval(reason: string | null, adminUrl: string) {
-  if (reason === null) return
-  throw new ToolError(
-    `This change needs the owner's approval because ${reason}. Nothing was changed. The owner can make it in the admin: ${adminUrl}`,
-  )
-}

@@ -276,6 +276,8 @@ claude mcp add --transport http quoteflare https://<your domain>/api/mcp --heade
 | `list_packages`            | Packages and their categories                                         | catalogue read                               |
 | `get_package`              | One package with the services it preselects                           | catalogue read                               |
 | `preview_calculator`       | The public calculator price for a selection or package                | catalogue read                               |
+| `list_approvals`           | The key's own approval requests, with `status`                        | any key                                      |
+| `get_approval`             | One of the key's requests, with the change and its result             | any key                                      |
 
 All of those only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
 
@@ -296,7 +298,7 @@ No result contains a public link token, a key hash, push subscription keys, the 
 | `create_invoice_draft`      | Makes a draft. Uses up an invoice number               | invoices write                         |
 | `update_invoice_draft`      | Changes the fields sent on a draft                     | invoices write                         |
 | `change_invoice_status`     | Marks an invoice paid or void                          | invoices write                         |
-| `set_advance_paid`          | Always refused until approvals exist                   | invoices write                         |
+| `set_advance_paid`          | Marks an advance paid or unpaid. Always needs approval | invoices write                         |
 | `create_quote`              | Adds a quote. With `leadId`, wins the lead             | quotes write, and leads write for that |
 | `update_quote`              | Changes the items, discount or note                    | quotes write                           |
 | `dismiss_quotes`            | Dismisses quotes                                       | quotes write                           |
@@ -334,19 +336,29 @@ The two category tools replace the whole list, as the admin dialogs do. Include 
 
 No tool sends email. Every successful change adds a row to `mcp_writes`, and the Integrations tab shows the last 20. A call that fails or changes nothing adds none. `dismiss_quotes`, the reorder tools, the category tools and `import_catalog` add one row that lists the records they touched. A dry run adds none. If the row cannot be saved, the tool still reports the change and the Worker logs the error.
 
-### Changes that are refused
+### Changes that wait for approval
 
-These could lead to an email to a client, or change how you are paid or how much a client is asked to pay. Nothing changes, and the answer gives the reason and the admin page where you can make the change.
+These could lead to an email to a client, or change how you are paid or how much a client is asked to pay. The tool stores the call as a request in `mcp_approvals` and answers with `"status": "pending_approval"`, the reason and a link to the request. Nothing else changes until you approve it.
 
 - Moving an invoice to `sent` or `overdue`, including from `paid`.
-- Creating or editing a recurring schedule with auto send on, or resuming one. Turning auto send off is allowed.
+- Creating or editing a recurring schedule with auto send on, or resuming one. Turning auto send off runs at once.
 - Restoring a client who has an active auto send schedule.
 - Changing a client's email address.
-- Changing the items or discount of a sent or expired quote. A change to the admin note alone is allowed.
+- Changing the items or discount of a sent or expired quote. A change to the admin note alone runs at once.
 - Setting, changing or clearing an invoice's notes or payment link.
 - Every `set_advance_paid` call.
 
 `approvalReason` in `src/lib/mcp-approvals.ts` holds these rules.
+
+Requests are listed at `/admin/approvals`, and the sidebar shows how many are pending. A request shows the change field by field, with the old and new values, the client and the amount. Approving runs the stored input through the same tool, as the key that asked, and adds the usual `mcp_writes` row. Approving does not send email either.
+
+Approval fails, and the request is marked `failed` with the reason, when:
+
+- the records it touches changed after the request. The tool stores a SHA-256 of them and compares it again.
+- the key that asked was revoked, or no longer has the levels the tool needs.
+- a rule such as "only drafts can be edited" no longer passes.
+
+A request runs at most once. Approving claims it with a conditional update from `pending` to `executing`, so a second approval finds it taken. A request that is not decided within 24 hours expires. `list_approvals` and `get_approval` show a key only its own requests.
 
 ### Checks on each request
 
@@ -361,7 +373,9 @@ No CORS headers are sent and replies are `Cache-Control: no-store`. A tool that 
 
 ### Adding a tool
 
-Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. A tool that writes uses `defineWriteTool` from `src/mcp/write.ts`, which records the change. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts` and `src/mcp/write-tools.test.ts` call the tools over the real transport.
+Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. A tool that writes uses `defineWriteTool` from `src/mcp/write.ts`, which records the change. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts`, `src/mcp/write-tools.test.ts` and `src/mcp/approvals.test.ts` call the tools over the real transport.
+
+A write that can need approval calls `requireApproval` from `src/mcp/approval.ts` before it writes, on every path, with the reason from `approvalReason` (or null), the records it read and a summary for the owner. With a reason, the call becomes a request. When the owner approves, the tool runs again and the same call checks the records. `src/mcp/no-email.test.ts` follows the imports from the MCP code and fails if any module reached calls `sendInvoiceEmail` or `sendQuoteToClient`.
 
 ## Limits and error handling
 

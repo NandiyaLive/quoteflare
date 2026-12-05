@@ -20,6 +20,10 @@ export type ToolContext = {
   urls: AdminUrls
   fetcher: typeof fetch
   now: () => Date
+  /** The tool being run and its input, which an approval request stores. */
+  call: { tool: string; input: Record<string, unknown> }
+  /** Set when the owner approved this call. See `requireApproval`. */
+  approval?: { fingerprint: string; checked: boolean }
 }
 
 type Need = readonly [ApiArea, Exclude<ApiLevel, 'none'>]

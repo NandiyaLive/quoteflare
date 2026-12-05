@@ -1,4 +1,4 @@
-import type { InvoiceStatus, QuoteStatus } from '#/db/schema'
+import type { InvoiceStatus, McpApprovalStatus, QuoteStatus } from '#/db/schema'
 import {
   PUBLIC_QUOTE_STATUSES,
   sameQuoteContent,
@@ -85,4 +85,63 @@ export function approvalReason<Tool extends ApprovalTool>(
   current: Cases[Tool]['current'],
 ): string | null {
   return (rules[tool] as Rules[Tool])(input, current)
+}
+
+/** How long a request waits for the owner. */
+export const APPROVAL_LIFETIME_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Hex SHA-256 of the records a request touches. Approval compares it again,
+ * so a record that changed after the request stops it from running.
+ */
+export async function fingerprintOf(records: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(JSON.stringify(records)),
+  )
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
+export type ApprovalChange = { field: string; from: string; to: string }
+
+/** The rows whose value changed. Empty text means none. */
+export const changedFields = (
+  rows: readonly (readonly [field: string, from: string, to: string])[],
+): ApprovalChange[] =>
+  rows
+    .filter(([, from, to]) => from !== to)
+    .map(([field, from, to]) => ({ field, from, to }))
+
+type Line = {
+  description: string
+  quantity: number
+  unitPrice: number
+  taxable?: boolean
+}
+
+/** One line of text per item, with the price in `currency`. */
+export const itemLines = (
+  items: readonly Line[],
+  format: (minor: number) => string,
+) =>
+  items
+    .map(
+      (item) =>
+        `${item.quantity} × ${item.description} at ${format(item.unitPrice)}${
+          item.taxable === false ? ', not taxed' : ''
+        }`,
+    )
+    .join('\n')
+
+export const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
+
+export const APPROVAL_STATUS_LABELS: Record<McpApprovalStatus, string> = {
+  pending: 'Pending',
+  executing: 'Running',
+  done: 'Approved',
+  failed: 'Failed',
+  rejected: 'Rejected',
+  expired: 'Expired',
 }

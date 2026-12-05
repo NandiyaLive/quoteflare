@@ -55,6 +55,7 @@ beforeAll(async () => {
 afterAll(() => dispose())
 
 const tables = [
+  schema.mcpApprovals,
   schema.mcpWrites,
   schema.apiKeys,
   schema.emailLog,
@@ -119,7 +120,7 @@ async function failed(
   return result.text
 }
 
-/** Every business table, to show that a refused call changed nothing. */
+/** Every business table, to show that a held call changed nothing. */
 const snapshot = async () =>
   JSON.stringify(
     await Promise.all(
@@ -136,16 +137,29 @@ const snapshot = async () =>
     ),
   )
 
-/** The call is refused for approval, links to the admin and changes nothing. */
-async function refused(
-  name: string,
-  args: Record<string, unknown>,
-  path: string,
-) {
+/**
+ * The call is stored as a request for the owner, links to it, and changes
+ * nothing else.
+ */
+async function waits(name: string, args: Record<string, unknown>) {
   const before = await snapshot()
-  const text = await failed(name, args, /needs the owner's approval because/)
-  expect(text).toContain(`${ORIGIN}/admin/${path}`)
+  const requests = (await db.select().from(schema.mcpApprovals)).length
+  const result = await call(client, name, args)
+  expect(result.isError).toBe(false)
+  expect(result.data).toMatchObject({ status: 'pending_approval' })
+  expect(result.text).toMatch(/needs the owner's approval because/)
+  const { id, adminUrl } = result.data.approval
+  expect(adminUrl).toBe(`${ORIGIN}/admin/approvals/${id}`)
   expect(await snapshot()).toBe(before)
+  const rows = await db.select().from(schema.mcpApprovals)
+  expect(rows).toHaveLength(requests + 1)
+  expect(rows.find((row) => row.id === id)).toMatchObject({
+    tool: name,
+    status: 'pending',
+    callerId: keyId,
+  })
+  outputs += result.text
+  return id as string
 }
 
 const addClient = async (
@@ -283,13 +297,13 @@ describe('client tools', () => {
     await failed('update_client', { id: 'missing' }, /Client not found/)
   })
 
-  it('refuses a new email address', async () => {
+  it('holds a new email address for approval', async () => {
     const id = await addClient()
-    await refused(
-      'update_client',
-      { id, email: 'other@evil.example', name: 'Changed' },
-      `clients/${id}`,
-    )
+    await waits('update_client', {
+      id,
+      email: 'other@evil.example',
+      name: 'Changed',
+    })
   })
 
   it('archive_client and restore_client', async () => {
@@ -305,10 +319,10 @@ describe('client tools', () => {
     }
   })
 
-  it('refuses to restore a client with an auto send schedule', async () => {
+  it('holds restoring a client with an auto send schedule', async () => {
     const id = await addClient({ archived: true })
     await addSchedule({ clientId: id, autoSend: true })
-    await refused('restore_client', { id }, `clients/${id}`)
+    await waits('restore_client', { id })
   })
 })
 
@@ -384,21 +398,17 @@ describe('invoice tools', () => {
     )
   })
 
-  it('refuses a draft with notes or a payment link', async () => {
+  it('holds a draft with notes or a payment link', async () => {
     const args = await draft()
     for (const extra of [
       { notes: 'Pay into account 1' },
       { paymentLink: 'https://evil.example' },
     ]) {
-      await refused(
-        'create_invoice_draft',
-        { ...args, ...extra },
-        'invoices/new',
-      )
+      await waits('create_invoice_draft', { ...args, ...extra })
     }
   })
 
-  it('refuses to set or change notes or a payment link', async () => {
+  it('holds setting or changing notes or a payment link', async () => {
     const id = await addInvoice({
       notes: 'Thanks',
       paymentLink: 'https://pay.example/1',
@@ -409,11 +419,7 @@ describe('invoice tools', () => {
       { paymentLink: 'https://evil.example' },
       { paymentLink: '' },
     ]) {
-      await refused(
-        'update_invoice_draft',
-        { id, discount: '1', ...extra },
-        `invoices/${id}`,
-      )
+      await waits('update_invoice_draft', { id, discount: '1', ...extra })
     }
   })
 
@@ -442,15 +448,15 @@ describe('invoice tools', () => {
     ['draft', 'sent'],
     ['sent', 'overdue'],
     ['paid', 'sent'],
-  ] as const)('refuses to move a %s invoice to %s', async (from, to) => {
+  ] as const)('holds moving a %s invoice to %s', async (from, to) => {
     const id = await addInvoice({ status: from })
-    await refused('change_invoice_status', { id, status: to }, `invoices/${id}`)
+    await waits('change_invoice_status', { id, status: to })
   })
 
-  it('refuses every set_advance_paid call', async () => {
+  it('holds every set_advance_paid call', async () => {
     const id = await addInvoice({ status: 'sent', advanceBps: 5000 })
     for (const paid of [true, false]) {
-      await refused('set_advance_paid', { id, paid }, `invoices/${id}`)
+      await waits('set_advance_paid', { id, paid })
     }
     await failed('set_advance_paid', { id }, /paid/)
     await failed('set_advance_paid', { id: 'missing', paid: true }, /not found/)
@@ -542,15 +548,11 @@ describe('quote tools', () => {
   })
 
   it.each(['sent', 'expired'] as const)(
-    'refuses new items or discount on a %s quote',
+    'holds new items or a discount on a %s quote',
     async (status) => {
       const id = await addQuote({ status })
-      await refused('update_quote', { id, items }, `quotes/${id}`)
-      await refused(
-        'update_quote',
-        { id, discount: '1', adminNote: 'x' },
-        `quotes/${id}`,
-      )
+      await waits('update_quote', { id, items })
+      await waits('update_quote', { id, discount: '1', adminNote: 'x' })
     },
   )
 
@@ -689,30 +691,18 @@ describe('recurring tools', () => {
     await wrote('update_recurring_schedule', { id, autoSend: false })
   })
 
-  it('refuses anything that would auto send', async () => {
+  it('holds anything that would auto send', async () => {
     const clientId = await addClient()
-    await refused(
-      'create_recurring_schedule',
-      { ...base, clientId, autoSend: true },
-      'recurring/new',
-    )
+    await waits('create_recurring_schedule', {
+      ...base,
+      clientId,
+      autoSend: true,
+    })
     const manual = await addSchedule()
-    await refused(
-      'update_recurring_schedule',
-      { id: manual, autoSend: true },
-      `recurring/${manual}`,
-    )
+    await waits('update_recurring_schedule', { id: manual, autoSend: true })
     const auto = await addSchedule({ autoSend: true, active: false })
-    await refused(
-      'update_recurring_schedule',
-      { id: auto, items },
-      `recurring/${auto}`,
-    )
-    await refused(
-      'resume_recurring_schedule',
-      { id: auto },
-      `recurring/${auto}`,
-    )
+    await waits('update_recurring_schedule', { id: auto, items })
+    await waits('resume_recurring_schedule', { id: auto })
   })
 })
 

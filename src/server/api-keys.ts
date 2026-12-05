@@ -120,3 +120,20 @@ export async function authenticateApiKey(
     permissions: parsePermissions(row.permissions),
   }
 }
+
+/**
+ * A key as a caller, by ID, or null when it is missing or revoked. Approving
+ * a request acts as the key that made it.
+ */
+export async function findApiKeyCaller(db: Db, id: string) {
+  const [row] = await db
+    .select({
+      id: apiKeys.id,
+      name: apiKeys.name,
+      permissions: apiKeys.permissions,
+    })
+    .from(apiKeys)
+    .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
+    .limit(1)
+  return row ? { ...row, permissions: parsePermissions(row.permissions) } : null
+}
