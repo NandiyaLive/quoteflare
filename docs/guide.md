@@ -266,6 +266,8 @@ Setup, once:
 3. Copy the application's audience tag and store it with `bunx wrangler secret put ACCESS_MCP_AUD`, then deploy.
 4. Add `https://<your domain>/mcp` as a connector in the client and sign in with the Access one-time PIN.
 
+A client finds the sign-in from Access's 401 on `/mcp`. Its `WWW-Authenticate` header points to `/.well-known/cloudflare-access-protected-resource/mcp`, which names `https://<team>.cloudflareaccess.com` as the authorization server. The app's own `/.well-known/oauth-authorization-server` is not used and returns 404.
+
 The client needs RFC 8707 support, because it must send the `resource` parameter. ChatGPT does. `/api/mcp` is unaffected, so keep it off the `/mcp` application and off any policy that covers the whole domain.
 
 ### Tools
