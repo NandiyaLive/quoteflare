@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
-import { decimalToMinor, percentToBps } from './decimal'
+import {
+  bpsToPercent,
+  decimalToMinor,
+  minorToDecimal,
+  percentToBps,
+} from './decimal'
 import { calculatePrice, type PricingService } from './pricing'
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
@@ -48,6 +53,26 @@ export const MIN_ADVANCE_PERCENT = 1
 export const MAX_ADVANCE_PERCENT = 99
 
 export const toIsoDate = (date: Date) => date.toISOString().slice(0, 10)
+
+type DueInvoice = { status: InvoiceStatus; dueDate: string }
+
+/** Marked overdue, or sent and past its due date. */
+export const isInvoiceOverdue = (invoice: DueInvoice, today: string) =>
+  invoice.status === 'overdue' ||
+  (invoice.status === 'sent' && invoice.dueDate < today)
+
+/** Whole days past the due date of an overdue invoice, otherwise 0. */
+export const daysOverdue = (invoice: DueInvoice, today: string) =>
+  isInvoiceOverdue(invoice, today)
+    ? Math.max(
+        0,
+        Math.round(
+          (Date.parse(`${today}T00:00:00Z`) -
+            Date.parse(`${invoice.dueDate}T00:00:00Z`)) /
+            86_400_000,
+        ),
+      )
+    : 0
 
 const isRealDate = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`)
@@ -172,6 +197,50 @@ export const invoiceSchema = z
 
 export type InvoiceFormValues = z.input<typeof invoiceSchema>
 export type InvoiceData = z.output<typeof invoiceSchema>
+
+/** A saved invoice as the values the form and `invoiceSchema` take. */
+export const toInvoiceFormValues = ({
+  invoice,
+  items,
+}: {
+  invoice: {
+    id: string
+    clientId: string
+    issueDate: string
+    dueDate: string
+    taxRateBps: number
+    discount: number
+    advanceBps: number | null
+    notes: string
+    paymentLink: string
+    displayCurrency: string | null
+    displayRate: number | null
+  }
+  items: {
+    description: string
+    quantity: number
+    unitPrice: number
+    taxable: boolean
+  }[]
+}): InvoiceFormValues => ({
+  id: invoice.id,
+  clientId: invoice.clientId,
+  issueDate: invoice.issueDate,
+  dueDate: invoice.dueDate,
+  taxRate: bpsToPercent(invoice.taxRateBps),
+  discount: minorToDecimal(invoice.discount),
+  advance: invoice.advanceBps ? bpsToPercent(invoice.advanceBps) : '',
+  notes: invoice.notes,
+  paymentLink: invoice.paymentLink,
+  displayCurrency: invoice.displayCurrency ?? '',
+  displayRate: invoice.displayRate === null ? '' : String(invoice.displayRate),
+  items: items.map((item) => ({
+    description: item.description,
+    quantity: String(item.quantity),
+    unitPrice: minorToDecimal(item.unitPrice),
+    taxable: item.taxable,
+  })),
+})
 
 export const emptyInvoiceItem: InvoiceFormValues['items'][number] = {
   description: '',

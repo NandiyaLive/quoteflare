@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { createId } from '#/lib/id'
+import type { ApiPermissions } from '#/lib/api-keys'
 import type { PricingBreakdown } from '#/lib/pricing'
 
 // Money is stored in minor units (cents). Tax rates and percentage price
@@ -33,6 +34,16 @@ export const quoteStatuses = [
   'dismissed',
 ] as const
 export const quoteSources = ['calculator', 'admin'] as const
+// `access` is an Access login, which arrives with OAuth.
+export const mcpCallerKinds = ['key', 'access'] as const
+export const mcpApprovalStatuses = [
+  'pending',
+  'executing',
+  'done',
+  'failed',
+  'rejected',
+  'expired',
+] as const
 export const modifierTypes = ['flat', 'percent'] as const
 export const recurringIntervals = [
   'weekly',
@@ -118,6 +129,16 @@ export type QuoteEventType = (typeof quoteEventTypes)[number]
 export type InvoiceStatus = (typeof invoiceStatuses)[number]
 export type QuoteStatus = (typeof quoteStatuses)[number]
 export type QuoteSource = (typeof quoteSources)[number]
+export type McpCallerKind = (typeof mcpCallerKinds)[number]
+export type McpApprovalStatus = (typeof mcpApprovalStatuses)[number]
+
+/** What the owner reads before approving: the change in plain words. */
+export type McpApprovalSummary = {
+  title: string
+  client: string | null
+  amount: string | null
+  changes: { field: string; from: string; to: string }[]
+}
 export type ModifierType = (typeof modifierTypes)[number]
 export type RecurringInterval = (typeof recurringIntervals)[number]
 export type PricingMode = (typeof pricingModes)[number]
@@ -607,3 +628,72 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   lastPushedOn: text('last_pushed_on'),
   createdAt: createdAt(),
 })
+
+// Keys for the MCP server. The key itself is never stored.
+export const apiKeys = sqliteTable('api_keys', {
+  id: id(),
+  name: text('name').notNull(),
+  // Hex SHA-256 of the whole key.
+  keyHash: text('key_hash').notNull().unique(),
+  // The first characters of the key, to tell keys apart in the admin.
+  prefix: text('prefix').notNull(),
+  permissions: text('permissions', { mode: 'json' })
+    .$type<ApiPermissions>()
+    .notNull(),
+  createdAt: createdAt(),
+  lastUsedAt: text('last_used_at'),
+  revokedAt: text('revoked_at'),
+})
+
+// One row for each successful write made through MCP.
+export const mcpWrites = sqliteTable(
+  'mcp_writes',
+  {
+    id: id(),
+    tool: text('tool').notNull(),
+    callerKind: text('caller_kind', { enum: mcpCallerKinds }).notNull(),
+    callerId: text('caller_id').notNull(),
+    // The record that changed. Several IDs are joined with commas.
+    targetId: text('target_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('mcp_writes_caller_kind', inList('caller_kind', mcpCallerKinds)),
+    index('mcp_writes_created_idx').on(t.createdAt),
+  ],
+)
+
+// A write that waits for the owner. `input` is what the tool was sent, and
+// approving runs it through the same tool.
+export const mcpApprovals = sqliteTable(
+  'mcp_approvals',
+  {
+    id: id(),
+    tool: text('tool').notNull(),
+    input: text('input', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    callerKind: text('caller_kind', { enum: mcpCallerKinds }).notNull(),
+    callerId: text('caller_id').notNull(),
+    reason: text('reason').notNull(),
+    summary: text('summary', { mode: 'json' })
+      .$type<McpApprovalSummary>()
+      .notNull(),
+    // Hex SHA-256 of the records the request touches, when it was made.
+    fingerprint: text('fingerprint').notNull(),
+    status: text('status', { enum: mcpApprovalStatuses })
+      .notNull()
+      .default('pending'),
+    // The tool's result once it ran, or why it failed.
+    result: text('result', { mode: 'json' }).$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+    expiresAt: text('expires_at').notNull(),
+    decidedAt: text('decided_at'),
+  },
+  (t) => [
+    check('mcp_approvals_caller_kind', inList('caller_kind', mcpCallerKinds)),
+    check('mcp_approvals_status', inList('status', mcpApprovalStatuses)),
+    index('mcp_approvals_status_idx').on(t.status),
+    index('mcp_approvals_caller_idx').on(t.callerId, t.createdAt),
+  ],
+)

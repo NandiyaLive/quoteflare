@@ -65,6 +65,7 @@ Configuration:
 
 - `ACCESS_TEAM_DOMAIN` is a plain var in your wrangler config.
 - `ACCESS_AUD` is the Access application's audience tag. Set it with `bunx wrangler secret put ACCESS_AUD`.
+- `ACCESS_MCP_AUD` is optional. It is the audience tag of the separate `/mcp` application for OAuth clients (see Connecting with OAuth).
 - `ACCESS_DEV_EMAIL` is for local development only. Copy `.dev.vars.example` to `.dev.vars` and `/admin` accepts that identity, but only when the request host is `localhost`, `127.0.0.1` or `[::1]`. Never set it in production.
 
 The Access application covers `<your domain>/admin/*` with a single Allow policy for your email and the One-time PIN login method. The Worker is attached to that hostname through `routes` in your wrangler config.
@@ -87,7 +88,7 @@ One-time setup, in order:
    bunx wrangler secret list
    ```
 
-   `secret list` must show all four names exactly. A misspelled name is silently ignored by the Worker.
+   `secret list` must show all four names exactly. A misspelled name is silently ignored by the Worker. `ACCESS_MCP_AUD` is a fifth, optional secret for OAuth clients on `/mcp` (see Connecting with OAuth).
 
 4. Add a `[vars]` block to `wrangler.production.toml` with `ACCESS_TEAM_DOMAIN`, `TURNSTILE_SITE_KEY`, `EMAIL_FROM`, `APP_ORIGIN` and `ALLOWED_ORIGINS`.
 5. Create the Access application for `/admin/*` with one Allow policy for your email, register the Resend webhook, and verify the sending domain in Resend (see the sections above).
@@ -229,6 +230,175 @@ Setup for the webhook:
 - Add a webhook in the Resend dashboard that points at `https://<your domain>/api/webhooks/resend` and subscribes to `email.delivered`, `email.bounced` and `email.complained`.
 - Copy its signing secret (starts with `whsec_`) and store it with `bunx wrangler secret put RESEND_WEBHOOK_SECRET`. Locally put it in `.dev.vars`.
 - `/api/*` is not behind Cloudflare Access, so keep it off any Access policy that covers the whole domain.
+
+## MCP server
+
+The Worker serves the Model Context Protocol at two paths, so Claude Code and other agents can read and change your records through tools. `/api/mcp` takes an API key in a bearer header. `/mcp` is for clients that only sign in with OAuth, such as ChatGPT, and goes through Cloudflare Access (see Connecting with OAuth). It uses `@modelcontextprotocol/server`, builds a new server for each request and keeps no session. Clients on protocol 2025-06-18 and 2026-07-28 both work. The server lists its icons in `serverInfo.icons`. Claude does not read them as of December 2026 ([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152)) and shows the favicon of the root domain instead.
+
+### Keys
+
+Create a key in `/admin/settings` on the Integrations tab. The key is shown once, and the database keeps only its hash and prefix. Each area (clients, invoices, quotes, recurring, leads, catalogue) is set to none, read or write, and write includes read. A change to a key's levels, or revoking it, applies from its next request. A key lists only the tools its levels allow.
+
+A client that reads a record sends it to its model provider. That includes client names, emails, addresses and amounts, and the text people typed into the public calculator.
+
+### Connecting Claude Code
+
+```bash
+claude mcp add --transport http quoteflare https://<your domain>/api/mcp --header "Authorization: Bearer <your key>"
+```
+
+`claude mcp list` should then report the server as connected. Locally, use `http://localhost:3000/api/mcp` with a key made on the dev server.
+
+`APP_ORIGIN` must be set on a deployed Worker. Without it, the endpoint accepts only loopback requests.
+
+Cursor takes the same URL with the header under `headers` in `mcp.json`. Claude Desktop and claude.ai take it as a custom connector, with an `Authorization` request header whose value starts with `Bearer `.
+
+### Connecting with OAuth
+
+`/mcp` serves clients that cannot send a header and sign in with OAuth instead. Cloudflare Access Managed OAuth runs the sign-in. After it, Access forwards each request to the Worker with a JWT in `Cf-Access-Jwt-Assertion`. The Worker checks that JWT against `ACCESS_MCP_AUD`, the audience tag of a separate Access application for `/mcp`. It reads only that header. The `CF_Authorization` cookie does not count on `/mcp`, and neither does a token for the `/admin` application. Without `ACCESS_MCP_AUD` the Worker answers `/mcp` with a 404.
+
+A signed-in caller acts as you, with write on every area. It has no key, so `whoami` reports `"kind": "access"` and your email, and `mcp_writes` and `/admin/approvals` name it as "Access login (<your email>)". Changes still wait for approval as they do for a key.
+
+Setup, once:
+
+1. In Zero Trust, create a self-hosted Access application for `<your domain>/mcp`, separate from the `/admin` one, with one Allow policy for your email.
+2. In its Additional settings, turn on Managed OAuth. Set the access token lifetime to 15 minutes and the grant session to 2 weeks. Allow localhost and loopback clients, and add the callback URI of each hosted client, copied exactly from that client's setup screen.
+3. Copy the application's audience tag and store it with `bunx wrangler secret put ACCESS_MCP_AUD`, then deploy.
+4. Add `https://<your domain>/mcp` as a connector in the client and sign in with the Access one-time PIN.
+
+A client finds the sign-in from Access's 401 on `/mcp`. Its `WWW-Authenticate` header points to `/.well-known/cloudflare-access-protected-resource/mcp`, which names `https://<team>.cloudflareaccess.com` as the authorization server. The app's own `/.well-known/oauth-authorization-server` is not used and returns 404.
+
+The client needs RFC 8707 support, because it must send the `resource` parameter. ChatGPT does. `/api/mcp` is unaffected, so keep it off the `/mcp` application and off any policy that covers the whole domain.
+
+### Tools
+
+| Tool                       | Returns                                                               | The key needs                                |
+| -------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
+| `whoami`                   | The key or Access login, and its levels                               | any key                                      |
+| `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
+| `get_overview`             | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
+| `list_clients`             | Clients, with `query` and `status`                                    | clients read                                 |
+| `get_client`               | One client, plus its invoices and lead when the key can read those    | clients read                                 |
+| `list_invoices`            | Invoices with totals and days overdue                                 | invoices read                                |
+| `get_invoice`              | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
+| `list_quotes`              | Quotes, with `query`, `status` and creation dates                     | quotes read                                  |
+| `get_quote`                | One quote with message, items and history, plus its invoice           | quotes read                                  |
+| `export_quotes_csv`        | Matching quotes as the admin CSV, not paged                           | quotes read                                  |
+| `preview_quote_schedule`   | The schedule a quote's recurring items would start. Saves nothing     | quotes read                                  |
+| `list_recurring_schedules` | Schedules, with `query` and `status`                                  | recurring read                               |
+| `get_recurring_schedule`   | One schedule with its items                                           | recurring read                               |
+| `list_leads`               | Leads, with `query`, `status`, `due` and saved dates                  | leads read                                   |
+| `get_lead`                 | One lead with note and history, plus its client and quote             | leads read                                   |
+| `find_lead`                | The saved lead for a link, handle or number, or `null`                | leads read                                   |
+| `get_lead_stats`           | Steps and rates per platform over 30, 90 or 365 days                  | leads read                                   |
+| `list_services`            | Services and their categories                                         | catalogue read                               |
+| `get_service`              | One service with options and requirements                             | catalogue read                               |
+| `list_packages`            | Packages and their categories                                         | catalogue read                               |
+| `get_package`              | One package with the services it preselects                           | catalogue read                               |
+| `preview_calculator`       | The public calculator price for a selection or package                | catalogue read                               |
+| `list_approvals`           | The key's own approval requests, with `status`                        | any key                                      |
+| `get_approval`             | One of the key's requests, with the change and its result             | any key                                      |
+
+All of those only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
+
+Every `list_` tool takes `limit` (default 25, maximum 100) and `offset`, and returns `total`, the number of rows that match. Date filters are `YYYY-MM-DD` and include both ends. List rows leave out messages, notes, descriptions and line items. Read those with the `get_` tool. Clients have no creation date, so `list_clients` has no date filter.
+
+An invoice is overdue when it is marked `overdue`, or is `sent` and past its due date, as on the dashboard. `list_invoices` takes `overdue` and `minDaysOverdue`. "More than 30 days overdue" is `minDaysOverdue: 31`.
+
+No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings, including the logo, have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
+
+### Tools that write
+
+| Tool                        | Does                                                   | The key needs                          |
+| --------------------------- | ------------------------------------------------------ | -------------------------------------- |
+| `create_client`             | Adds a client                                          | clients write                          |
+| `update_client`             | Changes the fields sent                                | clients write                          |
+| `archive_client`            | Archives a client                                      | clients write                          |
+| `restore_client`            | Restores a client                                      | clients write                          |
+| `create_invoice_draft`      | Makes a draft. Uses up an invoice number               | invoices write                         |
+| `update_invoice_draft`      | Changes the fields sent on a draft                     | invoices write                         |
+| `change_invoice_status`     | Marks an invoice paid or void                          | invoices write                         |
+| `set_advance_paid`          | Marks an advance paid or unpaid. Always needs approval | invoices write                         |
+| `create_quote`              | Adds a quote. With `leadId`, wins the lead             | quotes write, and leads write for that |
+| `update_quote`              | Changes the items, discount or note                    | quotes write                           |
+| `dismiss_quotes`            | Dismisses quotes                                       | quotes write                           |
+| `reopen_quote`              | Reopens a dismissed quote                              | quotes write                           |
+| `convert_quote_to_invoice`  | Makes a draft invoice, and the client if needed        | quotes, invoices and clients write     |
+| `create_recurring_schedule` | Adds a schedule. From a quote, may add the client      | recurring write, and clients for that  |
+| `update_recurring_schedule` | Changes the fields sent                                | recurring write                        |
+| `pause_recurring_schedule`  | Pauses a schedule                                      | recurring write                        |
+| `resume_recurring_schedule` | Resumes a schedule                                     | recurring write                        |
+| `save_lead`                 | Saves a profile. An existing one is returned unchanged | leads write                            |
+| `update_lead`               | Changes the name or note                               | leads write                            |
+| `apply_lead_action`         | Records a step, such as `replied`                      | leads write                            |
+| `make_client_from_lead`     | Makes a client from a lead that replied                | leads and clients write                |
+| `create_service`            | Adds a service                                         | catalogue write                        |
+| `update_service`            | Changes the fields sent                                | catalogue write                        |
+| `set_service_active`        | Archives or restores a service                         | catalogue write                        |
+| `reorder_services`          | Changes the calculator order                           | catalogue write                        |
+| `save_service_categories`   | Replaces the list of service categories                | catalogue write                        |
+| `create_package`            | Adds a package                                         | catalogue write                        |
+| `update_package`            | Changes the fields sent                                | catalogue write                        |
+| `set_package_active`        | Archives or restores a package                         | catalogue write                        |
+| `reorder_packages`          | Changes the calculator order                           | catalogue write                        |
+| `save_package_categories`   | Replaces the list of package categories                | catalogue write                        |
+| `import_catalog`            | Adds many services and packages. Dry run by default    | catalogue write                        |
+
+An update tool reads the record, applies the fields sent and saves it. A list of items replaces the whole list. Inputs for money are decimal strings in major units, such as `"1250.00"`.
+
+Catalogue changes run at once, without approval, and the public calculator shows them.
+
+`update_service` keeps the option groups, options and required services that are not sent. A list that is sent replaces the saved one, so send every entry to keep with its `id`. An option left out, or sent without its `id`, is retired, and packages that chose it lose it. If only the groups are sent, the options follow a renamed group and lose a removed one.
+
+The two category tools replace the whole list, as the admin dialogs do. Include every category to keep, with its `id`. A category that still has services or packages cannot be removed.
+
+`import_catalog` takes the same content as the file for `bun run services:import`, with prices and option values as strings. It only reports unless `dryRun` is false. A service or package whose name exists is skipped.
+
+No tool sends email. Every successful change adds a row to `mcp_writes`, and the Integrations tab shows the last 20. A call that fails or changes nothing adds none. `dismiss_quotes`, the reorder tools, the category tools and `import_catalog` add one row that lists the records they touched. A dry run adds none. If the row cannot be saved, the tool still reports the change and the Worker logs the error.
+
+### Changes that wait for approval
+
+These could lead to an email to a client, or change how you are paid or how much a client is asked to pay. The tool stores the call as a request in `mcp_approvals` and answers with `"status": "pending_approval"`, the reason and a link to the request. Nothing else changes until you approve it.
+
+- Moving an invoice to `sent` or `overdue`, including from `paid`.
+- Creating or editing a recurring schedule with auto send on, or resuming one. Turning auto send off runs at once.
+- Restoring a client who has an active auto send schedule.
+- Changing a client's email address.
+- Changing the items or discount of a sent or expired quote. A change to the admin note alone runs at once.
+- Setting, changing or clearing an invoice's notes or payment link.
+- Every `set_advance_paid` call.
+
+`approvalReason` in `src/lib/mcp-approvals.ts` holds these rules.
+
+Requests are listed at `/admin/approvals`, and the sidebar shows how many are pending. A request shows the change field by field, with the old and new values, the client and the amount. Approving runs the stored input through the same tool, as the key that asked, and adds the usual `mcp_writes` row. Approving does not send email either.
+
+Approval fails, and the request is marked `failed` with the reason, when:
+
+- the records it touches changed after the request. The tool stores a SHA-256 of them and compares it again.
+- the key that asked was revoked, or no longer has the levels the tool needs.
+- a rule such as "only drafts can be edited" no longer passes.
+
+A request runs at most once. Approving claims it with a conditional update from `pending` to `executing`, so a second approval finds it taken. A request that is not decided within 24 hours expires. `list_approvals` and `get_approval` show a key only its own requests.
+
+### Checks on each request
+
+Both endpoints check these in order:
+
+1. `src/server.ts` allows 60 requests a minute per IP (`API_LIMITER`), then answers 429. The two paths share the limit.
+2. On `/mcp` only, a Worker without `ACCESS_MCP_AUD` answers 404.
+3. `Host` must be the host of `APP_ORIGIN`, and `Origin`, when a client sends one, must be its origin. Loopback names pass only when the request URL is itself loopback. Otherwise the answer is 403.
+4. On `/api/mcp`, the bearer key must exist and not be revoked. On `/mcp`, the `Cf-Access-Jwt-Assertion` header must hold a valid Access JWT for `ACCESS_MCP_AUD`. Otherwise the answer is 401.
+5. A body over 1.5 MB gets a 413.
+
+`src/mcp/handler.ts` holds both handlers. `src/server.ts` routes `/mcp` to `handleAccessMcp` before the TanStack Start app, and `/api/mcp` reaches `handleMcp` through the Hono app.
+
+No CORS headers are sent and replies are `Cache-Control: no-store`. A tool that fails unexpectedly returns "Something went wrong." and the error is logged without the request headers.
+
+### Adding a tool
+
+Tools live in `src/mcp/tools`, one file per area, and `TOOLS` in `src/mcp/server.ts` lists them with the permissions each needs. A tool parses its input, calls a function in `src/server` and picks the fields to return. A tool that writes uses `defineWriteTool` from `src/mcp/write.ts`, which records the change. It never spreads a database row. `src/mcp/coverage.test.ts` maps every server function to its tools or to a reason for leaving it out, and fails when one is unmapped. `src/mcp/mcp.test.ts`, `src/mcp/write-tools.test.ts` and `src/mcp/approvals.test.ts` call the tools over the real transport, and `src/mcp/access-mcp.test.ts` does the same for `/mcp` with locally signed Access JWTs.
+
+A write that can need approval calls `requireApproval` from `src/mcp/approval.ts` before it writes, on every path, with the reason from `approvalReason` (or null), the records it read and a summary for the owner. With a reason, the call becomes a request. When the owner approves, the tool runs again and the same call checks the records. `src/mcp/no-email.test.ts` follows the imports from the MCP code and fails if any module reached calls `sendInvoiceEmail` or `sendQuoteToClient`.
 
 ## Limits and error handling
 

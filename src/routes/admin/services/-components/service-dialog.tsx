@@ -30,14 +30,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { bpsToPercent, minorToDecimal } from '#/lib/decimal'
 import {
   BILLING_LABELS,
   MAX_GROUPS_PER_SERVICE,
   MAX_OPTIONS_PER_SERVICE,
   PRICING_MODE_LABELS,
   SELECTION_LABELS,
+  emptyService,
   serviceSchema,
+  toServiceFormValues,
   type ServiceFormValues,
 } from '#/lib/services'
 import type { CategoryRow, ServiceRow } from '#/server/services'
@@ -48,68 +49,6 @@ import { callAction, toastFormErrors } from '#/lib/action-errors'
 export type ServiceChoice = { id: string; name: string; active: boolean }
 
 const NONE = 'none'
-
-const emptyValues: ServiceFormValues = {
-  name: '',
-  description: '',
-  note: '',
-  unitLabel: 'unit',
-  unitPrice: '',
-  pricingMode: 'fixed',
-  billing: 'one_time',
-  categoryId: '',
-  minQuantity: '1',
-  maxQuantity: '',
-  quantityStep: '1',
-  taxable: true,
-  isPrivate: false,
-  alwaysIncluded: false,
-  estimatedDaysMin: '',
-  estimatedDaysMax: '',
-  requires: [],
-  groups: [],
-  options: [],
-}
-
-const optionalNumber = (value: number | null) =>
-  value === null ? '' : String(value)
-
-const toFormValues = (service: ServiceRow): ServiceFormValues => ({
-  id: service.id,
-  name: service.name,
-  description: service.description,
-  note: service.note,
-  unitLabel: service.unitLabel,
-  unitPrice: minorToDecimal(service.unitPrice),
-  pricingMode: service.pricingMode,
-  billing: service.billing,
-  categoryId: service.categoryId ?? '',
-  minQuantity: String(service.minQuantity),
-  maxQuantity: optionalNumber(service.maxQuantity),
-  quantityStep: String(service.quantityStep),
-  taxable: service.taxable,
-  isPrivate: service.isPrivate,
-  alwaysIncluded: service.alwaysIncluded,
-  estimatedDaysMin: optionalNumber(service.estimatedDaysMin),
-  estimatedDaysMax: optionalNumber(service.estimatedDaysMax),
-  requires: service.requires.map((r) => r.id),
-  groups: service.groups.map((g) => ({
-    id: g.id,
-    name: g.name,
-    selection: g.selection,
-    required: g.required,
-  })),
-  options: service.options.map((o) => ({
-    id: o.id,
-    name: o.name,
-    modifierType: o.modifierType,
-    modifierValue:
-      o.modifierType === 'flat'
-        ? minorToDecimal(o.modifierValue)
-        : bpsToPercent(o.modifierValue),
-    group: service.groups.find((g) => g.id === o.groupId)?.name ?? '',
-  })),
-})
 
 const TYPE_LABELS = { flat: 'Flat amount', percent: 'Percentage' } as const
 
@@ -146,7 +85,9 @@ export function ServiceDialog({
         {editing !== null && (
           <ServiceForm
             key={editing === 'new' ? 'new' : editing.id}
-            initial={editing === 'new' ? emptyValues : toFormValues(editing)}
+            initial={
+              editing === 'new' ? emptyService : toServiceFormValues(editing)
+            }
             currency={currency}
             categories={categories}
             choices={choices}

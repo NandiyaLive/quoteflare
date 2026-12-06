@@ -13,6 +13,7 @@ import { Route as SiteRouteRouteImport } from './routes/_site/route'
 import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as SiteCalculatorRouteRouteImport } from './routes/_site/_calculator/route'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminApprovalsRouteRouteImport } from './routes/admin/approvals/route'
 import { Route as AdminClientsRouteRouteImport } from './routes/admin/clients/route'
 import { Route as AdminInvoicesRouteRouteImport } from './routes/admin/invoices/route'
 import { Route as AdminLeadsRouteRouteImport } from './routes/admin/leads/route'
@@ -20,6 +21,7 @@ import { Route as AdminPackagesRouteRouteImport } from './routes/admin/packages/
 import { Route as AdminQuotesRouteRouteImport } from './routes/admin/quotes/route'
 import { Route as AdminRecurringRouteRouteImport } from './routes/admin/recurring/route'
 import { Route as SiteCalculatorIndexRouteImport } from './routes/_site/_calculator/index'
+import { Route as AdminApprovalsIndexRouteImport } from './routes/admin/approvals/index'
 import { Route as AdminClientsIndexRouteImport } from './routes/admin/clients/index'
 import { Route as AdminInvoicesIndexRouteImport } from './routes/admin/invoices/index'
 import { Route as AdminLeadsIndexRouteImport } from './routes/admin/leads/index'
@@ -33,6 +35,7 @@ import { Route as ITokenIndexRouteImport } from './routes/i/$token/index'
 import { Route as QTokenIndexRouteImport } from './routes/q/$token/index'
 import { Route as SiteCalculatorReviewIndexRouteImport } from './routes/_site/_calculator/review/index'
 import { Route as SiteCalculatorScopeIndexRouteImport } from './routes/_site/_calculator/scope/index'
+import { Route as AdminApprovalsApprovalIdIndexRouteImport } from './routes/admin/approvals/$approvalId/index'
 import { Route as AdminClientsClientIdIndexRouteImport } from './routes/admin/clients/$clientId/index'
 import { Route as AdminInvoicesInvoiceIdIndexRouteImport } from './routes/admin/invoices/$invoiceId/index'
 import { Route as AdminInvoicesNewIndexRouteImport } from './routes/admin/invoices/new/index'
@@ -60,6 +63,11 @@ const SiteCalculatorRouteRoute = SiteCalculatorRouteRouteImport.update({
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminApprovalsRouteRoute = AdminApprovalsRouteRouteImport.update({
+  id: '/approvals',
+  path: '/approvals',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminClientsRouteRoute = AdminClientsRouteRouteImport.update({
@@ -96,6 +104,11 @@ const SiteCalculatorIndexRoute = SiteCalculatorIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => SiteCalculatorRouteRoute,
+} as any)
+const AdminApprovalsIndexRoute = AdminApprovalsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminApprovalsRouteRoute,
 } as any)
 const AdminClientsIndexRoute = AdminClientsIndexRouteImport.update({
   id: '/',
@@ -164,6 +177,12 @@ const SiteCalculatorScopeIndexRoute =
     path: '/scope/',
     getParentRoute: () => SiteCalculatorRouteRoute,
   } as any)
+const AdminApprovalsApprovalIdIndexRoute =
+  AdminApprovalsApprovalIdIndexRouteImport.update({
+    id: '/$approvalId/',
+    path: '/$approvalId/',
+    getParentRoute: () => AdminApprovalsRouteRoute,
+  } as any)
 const AdminClientsClientIdIndexRoute =
   AdminClientsClientIdIndexRouteImport.update({
     id: '/$clientId/',
@@ -222,6 +241,7 @@ const AdminQuotesQuoteIdEditIndexRoute =
 export interface FileRoutesByFullPath {
   '/': typeof SiteCalculatorIndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
+  '/admin/approvals': typeof AdminApprovalsRouteRouteWithChildren
   '/admin/clients': typeof AdminClientsRouteRouteWithChildren
   '/admin/invoices': typeof AdminInvoicesRouteRouteWithChildren
   '/admin/leads': typeof AdminLeadsRouteRouteWithChildren
@@ -229,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/admin/quotes': typeof AdminQuotesRouteRouteWithChildren
   '/admin/recurring': typeof AdminRecurringRouteRouteWithChildren
   '/admin/': typeof AdminIndexRoute
+  '/admin/approvals/': typeof AdminApprovalsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
   '/admin/invoices/': typeof AdminInvoicesIndexRoute
   '/admin/leads/': typeof AdminLeadsIndexRoute
@@ -242,6 +263,7 @@ export interface FileRoutesByFullPath {
   '/q/$token/': typeof QTokenIndexRoute
   '/review/': typeof SiteCalculatorReviewIndexRoute
   '/scope/': typeof SiteCalculatorScopeIndexRoute
+  '/admin/approvals/$approvalId/': typeof AdminApprovalsApprovalIdIndexRoute
   '/admin/clients/$clientId/': typeof AdminClientsClientIdIndexRoute
   '/admin/invoices/$invoiceId/': typeof AdminInvoicesInvoiceIdIndexRoute
   '/admin/invoices/new/': typeof AdminInvoicesNewIndexRoute
@@ -256,6 +278,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof SiteCalculatorIndexRoute
   '/admin': typeof AdminIndexRoute
+  '/admin/approvals': typeof AdminApprovalsIndexRoute
   '/admin/clients': typeof AdminClientsIndexRoute
   '/admin/invoices': typeof AdminInvoicesIndexRoute
   '/admin/leads': typeof AdminLeadsIndexRoute
@@ -269,6 +292,7 @@ export interface FileRoutesByTo {
   '/q/$token': typeof QTokenIndexRoute
   '/review': typeof SiteCalculatorReviewIndexRoute
   '/scope': typeof SiteCalculatorScopeIndexRoute
+  '/admin/approvals/$approvalId': typeof AdminApprovalsApprovalIdIndexRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdIndexRoute
   '/admin/invoices/$invoiceId': typeof AdminInvoicesInvoiceIdIndexRoute
   '/admin/invoices/new': typeof AdminInvoicesNewIndexRoute
@@ -285,6 +309,7 @@ export interface FileRoutesById {
   '/_site': typeof SiteRouteRouteWithChildren
   '/admin': typeof AdminRouteRouteWithChildren
   '/_site/_calculator': typeof SiteCalculatorRouteRouteWithChildren
+  '/admin/approvals': typeof AdminApprovalsRouteRouteWithChildren
   '/admin/clients': typeof AdminClientsRouteRouteWithChildren
   '/admin/invoices': typeof AdminInvoicesRouteRouteWithChildren
   '/admin/leads': typeof AdminLeadsRouteRouteWithChildren
@@ -293,6 +318,7 @@ export interface FileRoutesById {
   '/admin/recurring': typeof AdminRecurringRouteRouteWithChildren
   '/admin/': typeof AdminIndexRoute
   '/_site/_calculator/': typeof SiteCalculatorIndexRoute
+  '/admin/approvals/': typeof AdminApprovalsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
   '/admin/invoices/': typeof AdminInvoicesIndexRoute
   '/admin/leads/': typeof AdminLeadsIndexRoute
@@ -306,6 +332,7 @@ export interface FileRoutesById {
   '/q/$token/': typeof QTokenIndexRoute
   '/_site/_calculator/review/': typeof SiteCalculatorReviewIndexRoute
   '/_site/_calculator/scope/': typeof SiteCalculatorScopeIndexRoute
+  '/admin/approvals/$approvalId/': typeof AdminApprovalsApprovalIdIndexRoute
   '/admin/clients/$clientId/': typeof AdminClientsClientIdIndexRoute
   '/admin/invoices/$invoiceId/': typeof AdminInvoicesInvoiceIdIndexRoute
   '/admin/invoices/new/': typeof AdminInvoicesNewIndexRoute
@@ -322,6 +349,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/admin/approvals'
     | '/admin/clients'
     | '/admin/invoices'
     | '/admin/leads'
@@ -329,6 +357,7 @@ export interface FileRouteTypes {
     | '/admin/quotes'
     | '/admin/recurring'
     | '/admin/'
+    | '/admin/approvals/'
     | '/admin/clients/'
     | '/admin/invoices/'
     | '/admin/leads/'
@@ -342,6 +371,7 @@ export interface FileRouteTypes {
     | '/q/$token/'
     | '/review/'
     | '/scope/'
+    | '/admin/approvals/$approvalId/'
     | '/admin/clients/$clientId/'
     | '/admin/invoices/$invoiceId/'
     | '/admin/invoices/new/'
@@ -356,6 +386,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
+    | '/admin/approvals'
     | '/admin/clients'
     | '/admin/invoices'
     | '/admin/leads'
@@ -369,6 +400,7 @@ export interface FileRouteTypes {
     | '/q/$token'
     | '/review'
     | '/scope'
+    | '/admin/approvals/$approvalId'
     | '/admin/clients/$clientId'
     | '/admin/invoices/$invoiceId'
     | '/admin/invoices/new'
@@ -384,6 +416,7 @@ export interface FileRouteTypes {
     | '/_site'
     | '/admin'
     | '/_site/_calculator'
+    | '/admin/approvals'
     | '/admin/clients'
     | '/admin/invoices'
     | '/admin/leads'
@@ -392,6 +425,7 @@ export interface FileRouteTypes {
     | '/admin/recurring'
     | '/admin/'
     | '/_site/_calculator/'
+    | '/admin/approvals/'
     | '/admin/clients/'
     | '/admin/invoices/'
     | '/admin/leads/'
@@ -405,6 +439,7 @@ export interface FileRouteTypes {
     | '/q/$token/'
     | '/_site/_calculator/review/'
     | '/_site/_calculator/scope/'
+    | '/admin/approvals/$approvalId/'
     | '/admin/clients/$clientId/'
     | '/admin/invoices/$invoiceId/'
     | '/admin/invoices/new/'
@@ -455,6 +490,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/approvals': {
+      id: '/admin/approvals'
+      path: '/approvals'
+      fullPath: '/admin/approvals'
+      preLoaderRoute: typeof AdminApprovalsRouteRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/clients': {
       id: '/admin/clients'
       path: '/clients'
@@ -503,6 +545,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof SiteCalculatorIndexRouteImport
       parentRoute: typeof SiteCalculatorRouteRoute
+    }
+    '/admin/approvals/': {
+      id: '/admin/approvals/'
+      path: '/'
+      fullPath: '/admin/approvals/'
+      preLoaderRoute: typeof AdminApprovalsIndexRouteImport
+      parentRoute: typeof AdminApprovalsRouteRoute
     }
     '/admin/clients/': {
       id: '/admin/clients/'
@@ -594,6 +643,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/scope/'
       preLoaderRoute: typeof SiteCalculatorScopeIndexRouteImport
       parentRoute: typeof SiteCalculatorRouteRoute
+    }
+    '/admin/approvals/$approvalId/': {
+      id: '/admin/approvals/$approvalId/'
+      path: '/$approvalId'
+      fullPath: '/admin/approvals/$approvalId/'
+      preLoaderRoute: typeof AdminApprovalsApprovalIdIndexRouteImport
+      parentRoute: typeof AdminApprovalsRouteRoute
     }
     '/admin/clients/$clientId/': {
       id: '/admin/clients/$clientId/'
@@ -695,6 +751,19 @@ const SiteRouteRouteWithChildren = SiteRouteRoute._addFileChildren(
   SiteRouteRouteChildren,
 )
 
+interface AdminApprovalsRouteRouteChildren {
+  AdminApprovalsIndexRoute: typeof AdminApprovalsIndexRoute
+  AdminApprovalsApprovalIdIndexRoute: typeof AdminApprovalsApprovalIdIndexRoute
+}
+
+const AdminApprovalsRouteRouteChildren: AdminApprovalsRouteRouteChildren = {
+  AdminApprovalsIndexRoute: AdminApprovalsIndexRoute,
+  AdminApprovalsApprovalIdIndexRoute: AdminApprovalsApprovalIdIndexRoute,
+}
+
+const AdminApprovalsRouteRouteWithChildren =
+  AdminApprovalsRouteRoute._addFileChildren(AdminApprovalsRouteRouteChildren)
+
 interface AdminClientsRouteRouteChildren {
   AdminClientsIndexRoute: typeof AdminClientsIndexRoute
   AdminClientsClientIdIndexRoute: typeof AdminClientsClientIdIndexRoute
@@ -783,6 +852,7 @@ const AdminRecurringRouteRouteWithChildren =
   AdminRecurringRouteRoute._addFileChildren(AdminRecurringRouteRouteChildren)
 
 interface AdminRouteRouteChildren {
+  AdminApprovalsRouteRoute: typeof AdminApprovalsRouteRouteWithChildren
   AdminClientsRouteRoute: typeof AdminClientsRouteRouteWithChildren
   AdminInvoicesRouteRoute: typeof AdminInvoicesRouteRouteWithChildren
   AdminLeadsRouteRoute: typeof AdminLeadsRouteRouteWithChildren
@@ -795,6 +865,7 @@ interface AdminRouteRouteChildren {
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
+  AdminApprovalsRouteRoute: AdminApprovalsRouteRouteWithChildren,
   AdminClientsRouteRoute: AdminClientsRouteRouteWithChildren,
   AdminInvoicesRouteRoute: AdminInvoicesRouteRouteWithChildren,
   AdminLeadsRouteRoute: AdminLeadsRouteRouteWithChildren,

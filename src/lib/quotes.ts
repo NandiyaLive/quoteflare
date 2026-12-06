@@ -209,6 +209,40 @@ function pricedLineItems(lines: PricedLine[]): QuoteInvoiceItem[] {
   ])
 }
 
+/** The editable parts of a priced quote, as `quoteEditSchema` takes them. */
+export const toQuoteEditValues = (quote: {
+  id: string
+  breakdown: PricingBreakdown
+  adminNote: string
+}) => ({
+  id: quote.id,
+  items: quoteInvoiceItems(quote.breakdown).map((item) => ({
+    description: item.description,
+    quantity: String(item.quantity),
+    unitPrice: minorToDecimal(item.unitPrice),
+    taxable: item.taxable,
+  })),
+  discount: minorToDecimal(quote.breakdown.discountAmount),
+  adminNote: quote.adminNote,
+})
+
+/** Whether two edits show the client the same items and discount. */
+export const sameQuoteContent = (
+  a: Pick<QuoteEditInput, 'items' | 'discount'>,
+  b: Pick<QuoteEditInput, 'items' | 'discount'>,
+) =>
+  a.discount === b.discount &&
+  a.items.length === b.items.length &&
+  a.items.every((item, index) => {
+    const other = b.items[index]
+    return (
+      item.description === other.description &&
+      item.quantity === other.quantity &&
+      item.unitPrice === other.unitPrice &&
+      item.taxable === other.taxable
+    )
+  })
+
 /** Statuses where the admin may still change prices and items. */
 export const EDITABLE_QUOTE_STATUSES = [
   'new',

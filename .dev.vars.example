@@ -2,6 +2,9 @@
 ACCESS_DEV_EMAIL=dev@example.test
 # Real value comes from `wrangler secret put ACCESS_AUD` in production.
 ACCESS_AUD=
+# Audience tag of the separate Access application for /mcp (OAuth clients).
+# Empty means /mcp returns 404. Production uses `wrangler secret put ACCESS_MCP_AUD`.
+ACCESS_MCP_AUD=
 
 # Cloudflare's published always-pass Turnstile test secret. Production uses
 # `wrangler secret put TURNSTILE_SECRET`.

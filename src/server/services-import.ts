@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Db } from '#/db'
 import {
   BILLINGS,
+  categoriesSchema,
   OPTION_SELECTIONS,
   PRICING_MODES,
   serviceSchema,
@@ -97,6 +98,26 @@ export class ImportError extends Error {}
 
 const key = (value: string) => value.toLowerCase()
 
+/** The whole list as it would be saved, held to the admin dialog's limits. */
+function checkCategories(
+  kind: string,
+  current: { name: string }[],
+  added: string[],
+) {
+  if (added.length === 0) return
+  const result = categoriesSchema.safeParse({
+    categories: [...current.map((c) => c.name), ...added].map((name) => ({
+      name,
+    })),
+  })
+  if (!result.success) {
+    const messages = new Set(result.error.issues.map((i) => i.message))
+    throw new ImportError(
+      `The ${kind} are not valid.\n${[...messages].join('\n')}`,
+    )
+  }
+}
+
 export async function importServices(
   db: Db,
   input: unknown,
@@ -173,6 +194,8 @@ export async function importServices(
       wanted.filter((c) => !categoryNames.has(key(c))).map((c) => [key(c), c]),
     ).values(),
   ]
+
+  checkCategories('categories', currentCategories, newCategories)
 
   const toForm = (
     service: (typeof fresh)[number],
@@ -255,6 +278,12 @@ export async function importServices(
         .map((c) => [key(c), c]),
     ).values(),
   ]
+
+  checkCategories(
+    'package categories',
+    currentPackageCategories,
+    newPackageCategories,
+  )
 
   // Services are keyed by name here and swapped for ids once they exist.
   const toPackageForm = (

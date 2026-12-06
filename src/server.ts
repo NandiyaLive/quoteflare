@@ -2,7 +2,15 @@ import handler from '@tanstack/react-start/server-entry'
 import { createApi } from '#/api/app'
 import { runDailyJobs } from '#/jobs/daily'
 import { ROBOTS_TXT } from '#/lib/robots'
-import { isRateLimited, tooManyRequests } from '#/server/rate-limit'
+import { handleAccessMcp } from '#/mcp/handler'
+import {
+  isAccessMcpRequest,
+  isInvoiceLinkRequest,
+  isMcpRequest,
+  isQuoteRequest,
+  isRateLimited,
+  tooManyRequests,
+} from '#/server/rate-limit'
 
 const api = createApi()
 
@@ -58,20 +66,36 @@ export default {
       })
     }
     if (
-      request.method === 'POST' &&
-      pathname === '/api/public/quote' &&
+      isQuoteRequest(request) &&
       (await isRateLimited(env.QUOTE_LIMITER, request))
     ) {
       return withSecurityHeaders(tooManyRequests())
     }
     if (
-      (pathname.startsWith('/i/') || pathname.startsWith('/q/')) &&
+      isInvoiceLinkRequest(request) &&
       (await isRateLimited(env.INVOICE_LIMITER, request))
+    ) {
+      return withSecurityHeaders(tooManyRequests())
+    }
+    // Before authentication, so guessing keys is limited too.
+    if (
+      isMcpRequest(request) &&
+      (await isRateLimited(env.API_LIMITER, request))
     ) {
       return withSecurityHeaders(tooManyRequests())
     }
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       return withSecurityHeaders(await api.fetch(request, env, ctx))
+    }
+    // OAuth clients, signed in by Access. Ahead of the pages, which would
+    // otherwise answer with a 404 page.
+    if (isAccessMcpRequest(request)) {
+      try {
+        return withSecurityHeaders(await handleAccessMcp(request, env))
+      } catch (error) {
+        console.error('mcp request failed', error)
+        return withSecurityHeaders(serverError())
+      }
     }
     try {
       return withSecurityHeaders(await handler.fetch(request))

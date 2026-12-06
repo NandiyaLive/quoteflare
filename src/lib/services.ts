@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { decimalToMinor, percentToBps } from './decimal'
+import type { ServiceRow } from '#/server/services'
+import {
+  bpsToPercent,
+  decimalToMinor,
+  minorToDecimal,
+  percentToBps,
+} from './decimal'
 
 const SERVICE_STATUS_FILTERS = ['active', 'archived', 'all'] as const
 export type ServiceStatusFilter = (typeof SERVICE_STATUS_FILTERS)[number]
@@ -245,6 +251,90 @@ export const serviceSchema = z
 
 export type ServiceFormValues = z.input<typeof serviceSchema>
 export type ServiceData = z.output<typeof serviceSchema>
+
+export const emptyService: ServiceFormValues = {
+  name: '',
+  description: '',
+  note: '',
+  unitLabel: 'unit',
+  unitPrice: '',
+  pricingMode: 'fixed',
+  billing: 'one_time',
+  categoryId: '',
+  minQuantity: '1',
+  maxQuantity: '',
+  quantityStep: '1',
+  taxable: true,
+  isPrivate: false,
+  alwaysIncluded: false,
+  estimatedDaysMin: '',
+  estimatedDaysMax: '',
+  requires: [],
+  groups: [],
+  options: [],
+}
+
+const optionalNumber = (value: number | null) =>
+  value === null ? '' : String(value)
+
+/** A saved service as the form schema takes it, to edit and save again. */
+export const toServiceFormValues = (
+  service: ServiceRow,
+): ServiceFormValues => ({
+  id: service.id,
+  name: service.name,
+  description: service.description,
+  note: service.note,
+  unitLabel: service.unitLabel,
+  unitPrice: minorToDecimal(service.unitPrice),
+  pricingMode: service.pricingMode,
+  billing: service.billing,
+  categoryId: service.categoryId ?? '',
+  minQuantity: String(service.minQuantity),
+  maxQuantity: optionalNumber(service.maxQuantity),
+  quantityStep: String(service.quantityStep),
+  taxable: service.taxable,
+  isPrivate: service.isPrivate,
+  alwaysIncluded: service.alwaysIncluded,
+  estimatedDaysMin: optionalNumber(service.estimatedDaysMin),
+  estimatedDaysMax: optionalNumber(service.estimatedDaysMax),
+  requires: service.requires.map((r) => r.id),
+  groups: service.groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    selection: g.selection,
+    required: g.required,
+  })),
+  options: service.options.map((o) => ({
+    id: o.id,
+    name: o.name,
+    modifierType: o.modifierType,
+    modifierValue:
+      o.modifierType === 'flat'
+        ? minorToDecimal(o.modifierValue)
+        : bpsToPercent(o.modifierValue),
+    group: service.groups.find((g) => g.id === o.groupId)?.name ?? '',
+  })),
+})
+
+/**
+ * Options name their group. When the groups change and the options are kept,
+ * this follows a renamed group by its ID and ungroups the options of a removed
+ * one.
+ */
+export function regroupOptions(
+  current: Pick<ServiceFormValues, 'groups' | 'options'>,
+  groups: ServiceFormValues['groups'],
+): ServiceFormValues['options'] {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  return current.options.map((option) => {
+    const id = current.groups.find((g) => same(g.name, option.group))?.id
+    const next =
+      groups.find((g) => id !== undefined && g.id === id) ??
+      groups.find((g) => same(g.name, option.group))
+    return { ...option, group: next?.name ?? '' }
+  })
+}
 
 export const categoriesSchema = z
   .strictObject({

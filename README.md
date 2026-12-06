@@ -89,7 +89,7 @@ Until step 3 is done, `/admin` rejects every request.
 2. Create the D1 database, then copy `wrangler.toml` to `wrangler.production.toml` and put the database ID in it. Git ignores that file, so your domain and IDs stay out of the repository.
 3. Add a `[vars]` block with `ACCESS_TEAM_DOMAIN`, `TURNSTILE_SITE_KEY`, `EMAIL_FROM`, `APP_ORIGIN` and `ALLOWED_ORIGINS`, and set the route, in `wrangler.production.toml`.
 4. Apply migrations with `bun run db:migrate:remote`.
-5. Set the secrets `ACCESS_AUD`, `TURNSTILE_SECRET`, `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET` with `bunx wrangler secret put <name>`.
+5. Set the secrets `ACCESS_AUD`, `TURNSTILE_SECRET`, `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET` with `bunx wrangler secret put <name>`. `ACCESS_MCP_AUD` is optional and turns on `/mcp` for OAuth clients.
 6. Create a Cloudflare Access application for `/admin/*` with one allow policy for your email.
 7. Deploy with `bun run deploy:production`.
 

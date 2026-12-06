@@ -340,3 +340,73 @@ describe('push subscriptions migration', () => {
     expect(row).toMatchObject({ user_agent: '', last_pushed_on: null })
   })
 })
+
+describe('api keys migration', () => {
+  it('creates the table with a unique key hash', async () => {
+    await apply('0027_add_api_keys.sql')
+    const insert = (hash: string) =>
+      d1
+        .prepare(
+          "insert into api_keys (id, name, key_hash, prefix, permissions) values (?, 'Laptop', ?, 'qf_abcdefgh', '{}')",
+        )
+        .bind(createId(), hash)
+        .run()
+    await insert('hash-a')
+    await expect(insert('hash-a')).rejects.toThrow()
+    const row = await d1
+      .prepare('select * from api_keys')
+      .first<Record<string, unknown>>()
+    expect(row).toMatchObject({ last_used_at: null, revoked_at: null })
+    expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})
+
+describe('mcp writes migration', () => {
+  it('creates the table and limits the caller kind', async () => {
+    await apply('0028_add_mcp_writes.sql')
+    const insert = (kind: string) =>
+      d1
+        .prepare(
+          "insert into mcp_writes (id, tool, caller_kind, caller_id, target_id) values (?, 'create_client', ?, 'k', 't')",
+        )
+        .bind(createId(), kind)
+        .run()
+    await insert('key')
+    await insert('access')
+    await expect(insert('cron')).rejects.toThrow()
+    const row = await d1
+      .prepare('select * from mcp_writes')
+      .first<Record<string, unknown>>()
+    expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})
+
+describe('mcp approvals migration', () => {
+  it('creates the table, defaults to pending and limits the status', async () => {
+    await apply('0029_add_mcp_approvals.sql')
+    const insert = (status: string | null, kind = 'key') =>
+      d1
+        .prepare(
+          `insert into mcp_approvals (id, tool, input, caller_kind, caller_id, reason, summary, fingerprint, expires_at${status ? ', status' : ''}) values (?, 'set_advance_paid', '{}', ?, 'k', 'r', '{}', 'f', '2030-01-01T00:00:00.000Z'${status ? ', ?' : ''})`,
+        )
+        .bind(createId(), kind, ...(status ? [status] : []))
+        .run()
+    await insert(null)
+    for (const status of [
+      'executing',
+      'done',
+      'failed',
+      'rejected',
+      'expired',
+    ]) {
+      await insert(status)
+    }
+    await expect(insert('maybe')).rejects.toThrow()
+    await expect(insert(null, 'cron')).rejects.toThrow()
+    const row = await d1
+      .prepare('select * from mcp_approvals order by rowid limit 1')
+      .first<Record<string, unknown>>()
+    expect(row).toMatchObject({ status: 'pending', decided_at: null })
+    expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})

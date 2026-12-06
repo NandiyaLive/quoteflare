@@ -222,6 +222,36 @@ function checkDisplayCurrency(
   return null
 }
 
+/**
+ * Why a draft cannot be saved, or null. Writes nothing, so a tool can check
+ * before it stores an approval request.
+ */
+export async function draftProblem(
+  db: Db,
+  data: InvoiceData,
+  existing?: { status: InvoiceStatus; clientId: string },
+) {
+  if (existing && existing.status !== 'draft') {
+    return 'Only draft invoices can be edited.'
+  }
+  const clientError = await checkClient(db, data.clientId, existing?.clientId)
+  if (clientError) return clientError
+  const business = await db.query.settings.findFirst()
+  return business ? checkDisplayCurrency(business, data) : null
+}
+
+/** Why an invoice's advance cannot be marked, or null. */
+export function advancePaidProblem(invoice: {
+  advanceBps: number | null
+  status: InvoiceStatus
+}) {
+  if (!invoice.advanceBps) return 'This invoice has no advance.'
+  if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
+    return 'Only a sent or overdue invoice can have its advance marked paid.'
+  }
+  return null
+}
+
 export async function createInvoice(
   db: Db,
   data: InvoiceData,
@@ -478,15 +508,8 @@ export async function setAdvancePaid(
 ): Promise<SetAdvancePaidResult> {
   const existing = await findInvoice(db, id)
   if (!existing) return { ok: false, error: 'Invoice not found.' }
-  if (!existing.advanceBps) {
-    return { ok: false, error: 'This invoice has no advance.' }
-  }
-  if (existing.status !== 'sent' && existing.status !== 'overdue') {
-    return {
-      ok: false,
-      error: 'Only a sent or overdue invoice can have its advance marked paid.',
-    }
-  }
+  const problem = advancePaidProblem(existing)
+  if (problem) return { ok: false, error: problem }
 
   const paidAt = paid ? now.toISOString() : null
   const [updated] = await db

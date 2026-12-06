@@ -3,6 +3,7 @@ import {
   baseState,
   deselectService,
   includedServiceIds,
+  priceSelections,
   missingIncluded,
   dependentsOf,
   evaluate,
@@ -304,5 +305,37 @@ describe('restoreSaved', () => {
     expect(
       restoreSaved(cat, { state: { removed: { quantity: '1' } } }),
     ).toBeNull()
+  })
+})
+
+describe('priceSelections', () => {
+  const empty: CalculatorCatalog = {
+    categories: [],
+    packageCategories: [],
+    services: [],
+    packages: [],
+    currency: 'LKR',
+    rates: {},
+    taxRateBps: 0,
+  }
+
+  it('reports an unknown service', () => {
+    expect(
+      priceSelections(empty, [
+        { serviceId: 'gone', quantity: 1, optionIds: [] },
+      ]),
+    ).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+      errors: [{ code: 'unknown_service', serviceId: 'gone' }],
+    })
+  })
+
+  it('prices an empty selection at zero', () => {
+    expect(priceSelections(empty, [])).toMatchObject({
+      ok: true,
+      selections: [],
+      breakdown: { total: 0 },
+    })
   })
 })

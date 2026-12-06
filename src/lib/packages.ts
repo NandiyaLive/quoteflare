@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { PackageRow } from '#/server/packages'
 
 export const MAX_ITEMS_PER_PACKAGE = 30
 
@@ -60,3 +61,25 @@ export const packageSchema = z
 
 export type PackageFormValues = z.input<typeof packageSchema>
 export type PackageData = z.output<typeof packageSchema>
+
+export const emptyPackage: PackageFormValues = {
+  name: '',
+  description: '',
+  categoryId: '',
+  isPrivate: false,
+  items: [],
+}
+
+/** A saved package as the form schema takes it, to edit and save again. */
+export const toPackageFormValues = (pkg: PackageRow): PackageFormValues => ({
+  id: pkg.id,
+  name: pkg.name,
+  description: pkg.description,
+  categoryId: pkg.categoryId ?? '',
+  isPrivate: pkg.isPrivate,
+  items: pkg.items.map((i) => ({
+    serviceId: i.serviceId,
+    quantity: String(i.quantity),
+    optionIds: i.optionIds,
+  })),
+})

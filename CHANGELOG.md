@@ -2,6 +2,30 @@
 
 All notable changes are listed here, newest first. Versions follow semver.
 
+## 1.8.0 - 2026-12-06
+
+Commits `b8419e7` to `ab0e301`.
+
+### Added
+
+- API keys, created on the Integrations tab of `/admin/settings`. Each key sets none, read or write on clients, invoices, quotes, recurring, leads and catalogue. The key is shown once, and the database stores only its hash and prefix (`api_keys`).
+- An MCP server at `/api/mcp` that takes an API key as a bearer token. It has 24 read tools across every area, including `whoami` and `get_defaults`. A key lists only the tools its levels allow.
+- 32 MCP tools that write: clients, invoice drafts and status, quotes, recurring schedules, leads, and the catalogue, including `import_catalog`. No tool sends email. Each change adds a row to `mcp_writes`, and the Integrations tab shows the last 20.
+- Approvals for MCP changes that could email a client or change how you are paid, such as moving an invoice to `sent`, turning on auto send, changing a client's email, or `set_advance_paid`. The tool stores a request in `mcp_approvals` and returns `pending_approval`. You approve or reject requests at `/admin/approvals`, and the sidebar shows how many are pending. Approval fails if the records changed since the request, and requests expire after 24 hours.
+- `/mcp` for OAuth clients such as ChatGPT, through Cloudflare Access Managed OAuth. It needs a separate Access application and the optional `ACCESS_MCP_AUD` secret. Without that secret `/mcp` returns 404.
+- A per-IP limit of 60 requests a minute on both MCP paths (`API_LIMITER`).
+- A maskable PWA icon and `bun run pwa:assets`, which regenerates the icons.
+
+### Changed
+
+- The PWA icons were redrawn, and the theme and background colors are now dark (`#0a0a0a`).
+
+### Upgrading
+
+- Apply migrations `0027` to `0029` with `bun run db:migrate:remote` before you deploy. They only add tables.
+- Add the `API_LIMITER` rate limit block from `wrangler.toml` to `wrangler.production.toml` if it is not there.
+- To use `/mcp`, follow "Connecting with OAuth" in `docs/guide.md`. `/api/mcp` needs no extra setup beyond `APP_ORIGIN`.
+
 ## 1.7.0 - 2026-11-15
 
 Commits `193210c` to `594aa24`.

@@ -8,13 +8,15 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { Link, useMatchRoute } from '@tanstack/react-router'
+import { getRouteApi, Link, useMatchRoute } from '@tanstack/react-router'
 import {
+  BadgeCheckIcon,
   GlobeIcon,
   InboxIcon,
   LayersIcon,
@@ -33,6 +35,7 @@ type NavItem = {
   title: string
   to:
     | '/admin'
+    | '/admin/approvals'
     | '/admin/clients'
     | '/admin/invoices'
     | '/admin/leads'
@@ -60,6 +63,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       { title: 'Invoices', to: '/admin/invoices', icon: ReceiptTextIcon },
       { title: 'Recurring', to: '/admin/recurring', icon: RepeatIcon },
       { title: 'Clients', to: '/admin/clients', icon: UsersIcon },
+      { title: 'Approvals', to: '/admin/approvals', icon: BadgeCheckIcon },
     ],
   },
   {
@@ -76,9 +80,12 @@ const navGroups: { label: string; items: NavItem[] }[] = [
 // CF_Authorization cookie and ends the Access session. Local dev has no Access.
 const LOGOUT_URL = '/cdn-cgi/access/logout'
 
+const adminRoute = getRouteApi('/admin')
+
 export function AdminSidebar() {
   const matchRoute = useMatchRoute()
   const { isMobile, setOpenMobile } = useSidebar()
+  const { pendingApprovals } = adminRoute.useLoaderData()
 
   return (
     <Sidebar collapsible="icon">
@@ -142,6 +149,13 @@ export function AdminSidebar() {
                       <item.icon />
                       <span>{item.title}</span>
                     </SidebarMenuButton>
+                    {item.to === '/admin/approvals' && pendingApprovals > 0 && (
+                      <SidebarMenuBadge
+                        aria-label={`${pendingApprovals} pending`}
+                      >
+                        {pendingApprovals}
+                      </SidebarMenuBadge>
+                    )}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>
