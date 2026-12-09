@@ -45,6 +45,22 @@ export const moneyIn =
         )
       : formatMinor(minor, base)
 
+/** Like `moneyIn`, without the currency symbol or code: "45,000.00". */
+export const amountIn =
+  (base: string, display: DisplayCurrency | null) => (minor: number) => {
+    const currency = display?.currency ?? base
+    const value = display
+      ? convertMinor(minor, display.rate, display.currency) /
+        10 ** digitsOf(currency)
+      : minor / 100
+    return currencyFormat(currency)
+      .formatToParts(value)
+      .filter((part) => part.type !== 'currency')
+      .map((part) => part.value)
+      .join('')
+      .trim()
+  }
+
 /** Like `moneyIn`, with the base amount after a converted one: "€92.00 ($100.00)". */
 export const moneyWithBase =
   (base: string, display: DisplayCurrency | null) => (minor: number) =>
