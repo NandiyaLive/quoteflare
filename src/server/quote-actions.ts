@@ -37,6 +37,7 @@ import {
   getQuoteSchedulePrefill,
   listQuoteEvents,
   listQuotes,
+  loadQuoteEditorContext,
   saveQuoteEdit,
   respondToQuote,
   setQuoteStatus,
@@ -125,6 +126,10 @@ export const getQuoteDetail = createServerFn()
         (await db.query.settings.findFirst())?.taxRateBps ?? 0,
     }
   })
+
+export const getQuoteEditorContext = createServerFn()
+  .middleware([requireAdmin])
+  .handler(() => loadQuoteEditorContext(createDb(env.DB)))
 
 export const setQuoteStatusAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => quoteStatusUpdateSchema.parse(input))

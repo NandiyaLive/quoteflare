@@ -25,6 +25,9 @@ const valid = {
   sendLeadDigest: true,
   leadOpenerTemplate: '',
   leadFollowUpTemplate: '',
+  phone: '+94 77 123 4567',
+  signerName: 'Sam Perera',
+  quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
 }
 
 const issuesFor = (patch: Record<string, unknown>) => {

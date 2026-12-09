@@ -115,6 +115,15 @@ export const settingsSchema = z.strictObject({
   sendLeadDigest: z.boolean(),
   leadOpenerTemplate: leadTemplateSchema,
   leadFollowUpTemplate: leadTemplateSchema,
+  phone: z.string().trim().max(40, 'Phone must be 40 characters or fewer'),
+  signerName: z
+    .string()
+    .trim()
+    .max(120, 'Signer name must be 120 characters or fewer'),
+  quoteTerms: z
+    .string()
+    .trim()
+    .max(5000, 'Quote terms must be 5000 characters or fewer'),
 })
 
 export type SettingsFormValues = z.input<typeof settingsSchema>
