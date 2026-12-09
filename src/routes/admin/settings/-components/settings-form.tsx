@@ -188,6 +188,11 @@ export function SettingsForm({
                     { type: 'email', placeholder: 'billing@acme.example' },
                     'Replies to invoice emails go here.',
                   )}
+                  {text('phone', 'Phone', {
+                    type: 'tel',
+                    autoComplete: 'tel',
+                    placeholder: '+94 77 123 4567',
+                  })}
                   <form.Field name="address">
                     {(field) => {
                       const errors = fieldErrors(
@@ -396,6 +401,55 @@ export function SettingsForm({
                         </div>
                       </Field>
                     )}
+                  </form.Field>
+                </FieldGroup>
+              </FieldSet>
+            )}
+            {section === 'invoicing' && (
+              <FieldSet className="rounded-lg border p-4">
+                <FieldLegend>Quotes</FieldLegend>
+                <FieldDescription>
+                  What a new quote starts with.
+                </FieldDescription>
+                <FieldGroup>
+                  {text(
+                    'signerName',
+                    'Signer name',
+                    { placeholder: 'Sam Perera' },
+                    'Printed above the business name in the signature block.',
+                  )}
+                  <form.Field name="quoteTerms">
+                    {(field) => {
+                      const errors = fieldErrors(
+                        field.name,
+                        field.state.meta.errors,
+                      )
+                      const invalid = errors.length > 0
+                      return (
+                        <Field data-invalid={invalid}>
+                          <FieldLabel htmlFor="quoteTerms">
+                            Default terms
+                          </FieldLabel>
+                          <Textarea
+                            id="quoteTerms"
+                            name="quoteTerms"
+                            rows={5}
+                            placeholder={
+                              'Prices are in LKR.\nPayment is due in 14 days.'
+                            }
+                            value={field.state.value}
+                            aria-invalid={invalid}
+                            onBlur={field.handleBlur}
+                            onChange={(e) => field.handleChange(e.target.value)}
+                          />
+                          <FieldDescription>
+                            One term per line. A new quote copies these, and you
+                            can change them on each quote.
+                          </FieldDescription>
+                          {invalid && <FieldError errors={errors} />}
+                        </Field>
+                      )
+                    }}
                   </form.Field>
                 </FieldGroup>
               </FieldSet>

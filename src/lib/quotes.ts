@@ -366,9 +366,7 @@ export const quoteEditSchema = quoteDocumentSchema.extend({
 
 export type QuoteEditInput = z.infer<typeof quoteEditSchema>
 
-/** A stored quote as `quoteEditSchema` takes it, with amounts as text. */
-export const toQuoteEditValues = (quote: {
-  id: string
+type StoredQuoteDocument = {
   contactName: string
   contactEmail: string
   contactCompany: string
@@ -379,8 +377,10 @@ export const toQuoteEditValues = (quote: {
   sections: Partial<Record<string, unknown>> | null
   breakdown: PricingBreakdown
   adminNote: string
-}) => ({
-  id: quote.id,
+}
+
+/** A stored quote as `quoteDocumentSchema` takes it, with amounts as text. */
+export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
   name: quote.contactName,
   email: quote.contactEmail,
   company: quote.contactCompany,
@@ -392,6 +392,14 @@ export const toQuoteEditValues = (quote: {
   items: quoteItemValues(quote.breakdown),
   discount: minorToDecimal(quote.breakdown.discountAmount),
   adminNote: quote.adminNote,
+})
+
+/** A stored quote as `quoteEditSchema` takes it. */
+export const toQuoteEditValues = (
+  quote: StoredQuoteDocument & { id: string },
+) => ({
+  id: quote.id,
+  ...toQuoteDocumentValues(quote),
 })
 
 export type QuoteItemValues = z.input<typeof quoteItemSchema> &

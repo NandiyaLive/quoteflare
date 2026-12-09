@@ -10,6 +10,7 @@ import {
   quoteLinesEditSchema,
   quoteRequestSchema,
   quoteSections,
+  toQuoteDocumentValues,
   toQuoteEditValues,
 } from '#/lib/quotes'
 import { serviceSchema } from '#/lib/services'
@@ -31,6 +32,7 @@ import {
   respondToQuote,
   getQuote,
   listQuotes,
+  loadQuoteEditorContext,
   reopenQuote,
   saveQuoteNote,
   setQuoteStatus,
@@ -1227,6 +1229,68 @@ describe('quote documents', () => {
         toQuoteEditValues({ ...legacy, breakdown: legacy.breakdown! }),
       ).success,
     ).toBe(true)
+  })
+
+  it('keeps every field and toggle through save, reload and a second edit', async () => {
+    const quote = await created()
+    const first = toQuoteDocumentValues({
+      ...quote,
+      breakdown: quote.breakdown!,
+    })
+    // What the editor sends: the loaded values, parsed again on the server.
+    const saved = quoteEditSchema.parse({ ...first, id: quote.id })
+    expect(await saveQuoteEdit(db, saved)).toEqual({ ok: true })
+
+    const reloaded = (await getQuote(db, quote.id))!
+    const second = toQuoteDocumentValues({
+      ...reloaded,
+      breakdown: reloaded.breakdown!,
+    })
+    expect(second).toEqual(first)
+    expect(second.sections).toMatchObject({ clientEmail: true, terms: false })
+    expect(second.items.map((i) => [i.name, i.billing, i.optional])).toEqual([
+      ['Site', 'one_time', false],
+      ['Hosting', 'monthly', false],
+      ['Blog', 'one_time', true],
+    ])
+    expect(reloaded.total).toBe(quote.total)
+  })
+
+  it('gives the editor its pickers, preview details and defaults', async () => {
+    await db
+      .update(schema.settings)
+      .set({
+        phone: '+94 77 123 4567',
+        signerName: 'Sam',
+        quoteTerms: 'Prices are in LKR.',
+        quoteValidityDays: 14,
+      })
+      .where(eq(schema.settings.id, 'main'))
+    await create('Hosting', {
+      description: 'Managed hosting',
+      billing: 'monthly',
+      unitPrice: '25',
+      minQuantity: '2',
+      taxable: false,
+    })
+    const context = await loadQuoteEditorContext(db)
+    expect(context).toMatchObject({
+      business: { name: 'Acme', phone: '+94 77 123 4567', signerName: 'Sam' },
+      taxRateBps: 1000,
+      currency: 'LKR',
+      quoteValidityDays: 14,
+      defaultTerms: 'Prices are in LKR.',
+    })
+    expect(context.services).toEqual([
+      expect.objectContaining({
+        name: 'Hosting',
+        description: 'Managed hosting',
+        billing: 'monthly',
+        unitPrice: 2500,
+        minQuantity: 2,
+        taxable: false,
+      }),
+    ])
   })
 
   it('copies service descriptions into calculator line details', async () => {

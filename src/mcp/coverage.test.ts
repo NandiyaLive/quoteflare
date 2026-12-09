@@ -47,6 +47,9 @@ const COVERAGE: Record<string, Coverage> = {
   getQuoteSchedulePrefillAction: {
     tools: ['preview_quote_schedule'],
   },
+  getQuoteEditorContext: {
+    tools: ['get_defaults', 'list_clients', 'list_services'],
+  },
   createQuoteAction: { tools: ['create_quote'] },
   saveQuoteEditAction: { tools: ['update_quote'] },
   dismissQuotesAction: { tools: ['dismiss_quotes'] },

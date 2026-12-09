@@ -40,7 +40,9 @@ import {
   type QuoteStatusFilter,
 } from '#/lib/quotes'
 import { loadCalculatorCatalog } from './calculator'
+import { listActiveClients } from './clients'
 import { planLeadWin } from './leads'
+import { listServices } from './services'
 import {
   batch,
   incrementInvoiceNumber,
@@ -146,6 +148,48 @@ const documentFields = (input: QuoteDocumentInput) => ({
   sections: input.sections,
   adminNote: input.adminNote,
 })
+
+/** What the quote editor needs besides the quote: pickers, preview details and defaults. */
+export async function loadQuoteEditorContext(db: Db) {
+  const [clients, services, row] = await Promise.all([
+    listActiveClients(db),
+    listServices(db, 'active'),
+    db.query.settings.findFirst(),
+  ])
+  return {
+    clients: clients.map((c) => ({
+      id: c.id,
+      name: c.name,
+      company: c.company,
+      email: c.email,
+    })),
+    services: services.map((s) => ({
+      id: s.id,
+      name: s.name,
+      description: s.description,
+      unitPrice: s.unitPrice,
+      minQuantity: s.minQuantity,
+      billing: s.billing,
+      taxable: s.taxable,
+    })),
+    business: {
+      name: row?.businessName.trim() ?? '',
+      email: row?.email ?? '',
+      phone: row?.phone ?? '',
+      address: row?.address ?? '',
+      signerName: row?.signerName ?? '',
+      hasLogo: Boolean(row?.logoKey),
+    },
+    taxRateBps: row?.taxRateBps ?? 0,
+    currency: row?.currency ?? 'USD',
+    quoteValidityDays: row?.quoteValidityDays ?? 30,
+    defaultTerms: row?.quoteTerms ?? '',
+  }
+}
+
+export type QuoteEditorContext = Awaited<
+  ReturnType<typeof loadQuoteEditorContext>
+>
 
 export type CreateQuoteResult =
   { ok: true; id: string } | { ok: false; error: string }
