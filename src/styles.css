@@ -201,3 +201,271 @@
 [data-print-quote] {
   display: none;
 }
+
+/* The grey page behind a quote. On a phone the quote fills the screen instead. */
+[data-quote-page] {
+  min-height: 100vh;
+  padding: 40px 16px;
+  background: #eceae4;
+
+  @media (max-width: 640px) {
+    padding: 0;
+    background: #fff;
+  }
+  @media print {
+    padding: 0;
+    background: #fff;
+  }
+}
+
+/* The quote layout. Colours are fixed so the screen matches the printed PDF. */
+[data-quote-doc] {
+  --qd-ink: #1f1f1d;
+  --qd-muted: #6b6a65;
+  --qd-line: #e4e2dc;
+  --qd-soft: #f6f5f1;
+
+  box-sizing: border-box;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 56px 56px 48px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--qd-ink);
+  color-scheme: light;
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  line-height: 1.55;
+
+  & *,
+  & *::before,
+  & *::after {
+    box-sizing: border-box;
+    border-color: var(--qd-line);
+  }
+  & .qd-mono {
+    font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  }
+  & .qd-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--qd-line);
+  }
+  & .qd-from {
+    display: flex;
+    flex-direction: column;
+  }
+  & .qd-from strong {
+    font-size: 18px;
+    font-weight: 600;
+  }
+  & .qd-from span {
+    color: var(--qd-muted);
+    font-size: 14px;
+    /* The sample sets this text inline, in a 16px line. */
+    line-height: calc(16px * 1.55);
+  }
+  & .qd-address {
+    white-space: pre-line;
+  }
+  & .qd-logo {
+    max-height: 56px;
+    width: auto;
+    align-self: flex-start;
+    margin-bottom: 10px;
+  }
+  & .qd-title {
+    text-align: right;
+  }
+  & .qd-title h1 {
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  & .qd-title p {
+    color: var(--qd-muted);
+    font-size: 14px;
+  }
+  & .qd-meta {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 24px;
+    padding: 28px 0;
+    border-bottom: 1px solid var(--qd-line);
+  }
+  & .qd-meta h3 {
+    margin-bottom: 6px;
+    color: var(--qd-muted);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  & .qd-meta h3.qd-gap {
+    margin-top: 14px;
+  }
+  & .qd-meta p {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  & .qd-intro {
+    padding: 28px 0 8px;
+    color: var(--qd-muted);
+    font-size: 15px;
+    white-space: pre-line;
+  }
+  & h2 {
+    margin: 28px 0 12px;
+    font-size: 16px;
+    font-weight: 600;
+    break-after: avoid;
+  }
+  & table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  & th {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--qd-line);
+    color: var(--qd-muted);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+  & td {
+    padding: 14px 8px;
+    border-bottom: 1px solid var(--qd-line);
+    vertical-align: top;
+  }
+  & td.qd-item strong {
+    display: block;
+    font-weight: 500;
+  }
+  & td.qd-item span {
+    display: block;
+    color: var(--qd-muted);
+    font-size: 13px;
+    /* The sample lays this text out inline in a 14px line. */
+    line-height: calc(14px * 1.55);
+    white-space: pre-line;
+  }
+  & td.qd-item .qd-calc {
+    display: none;
+  }
+  & .qd-num,
+  & th.qd-num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  & .qd-totals {
+    width: 320px;
+    margin-top: 20px;
+    margin-left: auto;
+    font-size: 14px;
+    break-inside: avoid;
+  }
+  & .qd-totals > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px;
+  }
+  & .qd-totals > .qd-grand {
+    margin-top: 6px;
+    padding: 14px 12px;
+    border-radius: 8px;
+    background: var(--qd-soft);
+    font-size: 17px;
+    font-weight: 600;
+    print-color-adjust: exact;
+  }
+  & .qd-note {
+    margin-top: 10px;
+    color: var(--qd-muted);
+    font-size: 13px;
+  }
+  & .qd-terms {
+    margin-top: 36px;
+    padding-top: 24px;
+    border-top: 1px solid var(--qd-line);
+    font-size: 14px;
+    break-inside: avoid;
+  }
+  & .qd-terms h2 {
+    margin-top: 0;
+  }
+  & .qd-terms ul {
+    list-style: disc;
+    padding-left: 18px;
+    color: var(--qd-muted);
+  }
+  & .qd-terms li {
+    margin-bottom: 6px;
+  }
+  & .qd-accept {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 40px;
+    margin-top: 40px;
+    color: var(--qd-muted);
+    font-size: 13px;
+    break-inside: avoid;
+  }
+  & .qd-accept > div {
+    padding-top: 8px;
+    border-top: 1px solid var(--qd-ink);
+  }
+  & tr {
+    break-inside: avoid;
+  }
+  & thead {
+    display: table-header-group;
+  }
+
+  @media (max-width: 640px) {
+    padding: 32px 22px;
+    border-radius: 0;
+
+    & .qd-header {
+      flex-direction: column;
+    }
+    & .qd-title {
+      text-align: left;
+    }
+    & .qd-meta {
+      grid-auto-flow: row;
+      grid-auto-columns: auto;
+      gap: 16px;
+    }
+    & .qd-totals {
+      width: 100%;
+    }
+    /* Quantity and unit price move under the item name instead of columns. */
+    & .qd-hide-sm {
+      display: none;
+    }
+    & td.qd-item .qd-calc {
+      display: block;
+      margin-top: 2px;
+    }
+    & th.qd-num,
+    & td.qd-num {
+      padding-left: 32px;
+    }
+    & .qd-accept {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media print {
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+  }
+}
