@@ -310,6 +310,28 @@ const editText = (max: number, label: string) =>
 
 const adminNoteSchema = editText(2000, 'Note')
 
+/** The text fields the client reads on the quote, apart from the name and email. */
+const quoteTextShape = {
+  company: editText(120, 'Company'),
+  projectTitle: editText(200, 'Project title'),
+  projectSubtitle: editText(200, 'Project subtitle'),
+  intro: editText(5000, 'Intro'),
+  terms: editText(5000, 'Terms'),
+}
+
+export type QuoteTextKey = keyof typeof quoteTextShape
+export const QUOTE_TEXT_KEYS = Object.keys(quoteTextShape) as QuoteTextKey[]
+
+const optionalQuoteText = {
+  company: quoteTextShape.company.optional(),
+  projectTitle: quoteTextShape.projectTitle.optional(),
+  projectSubtitle: quoteTextShape.projectSubtitle.optional(),
+  intro: quoteTextShape.intro.optional(),
+  terms: quoteTextShape.terms.optional(),
+}
+
+export type QuoteText = Partial<Record<QuoteTextKey, string>>
+
 /** One item of a quote, as the quote editor sends it. */
 export const quoteItemSchema = z.strictObject({
   name: z
@@ -331,11 +353,11 @@ export type QuoteItem = z.output<typeof quoteItemSchema>
 /** Everything the admin writes on a quote. */
 export const quoteDocumentSchema = z.strictObject({
   ...quoteDetailsSchema.pick({ name: true, email: true }).shape,
-  company: editText(120, 'Company').default(''),
-  projectTitle: editText(200, 'Project title').default(''),
-  projectSubtitle: editText(200, 'Project subtitle').default(''),
-  intro: editText(5000, 'Intro').default(''),
-  terms: editText(5000, 'Terms').default(''),
+  company: quoteTextShape.company.default(''),
+  projectTitle: quoteTextShape.projectTitle.default(''),
+  projectSubtitle: quoteTextShape.projectSubtitle.default(''),
+  intro: quoteTextShape.intro.default(''),
+  terms: quoteTextShape.terms.default(''),
   sections: quoteSectionsSchema.default(() => quoteSections(null)),
   items: z
     .array(quoteItemSchema)
@@ -506,17 +528,46 @@ export const quoteLinesEditSchema = z.strictObject({
     .max(MAX_QUOTE_ITEMS, `Use ${MAX_QUOTE_ITEMS} items or fewer`),
   discount: editMoney(9, 'Discount'),
   adminNote: adminNoteSchema,
+  // A text field left out stays as it is on the quote.
+  ...optionalQuoteText,
 })
 
 export type QuoteLinesEditInput = z.infer<typeof quoteLinesEditSchema>
+
+/** An MCP edit of the note and text fields alone. The lines stay as they are. */
+export const quoteTextEditSchema = z.object({
+  adminNote: adminNoteSchema,
+  ...optionalQuoteText,
+})
+
+/** The text fields of a stored quote. */
+export const toQuoteText = (quote: {
+  contactCompany: string
+  projectTitle: string
+  projectSubtitle: string
+  intro: string
+  terms: string
+}): Required<QuoteText> => ({
+  company: quote.contactCompany,
+  projectTitle: quote.projectTitle,
+  projectSubtitle: quote.projectSubtitle,
+  intro: quote.intro,
+  terms: quote.terms,
+})
 
 /** A quote's required one-time lines, as `quoteLinesEditSchema` takes them. */
 export const toQuoteLinesEditValues = (quote: {
   id: string
   breakdown: PricingBreakdown
   adminNote: string
+  contactCompany: string
+  projectTitle: string
+  projectSubtitle: string
+  intro: string
+  terms: string
 }) => ({
   id: quote.id,
+  ...toQuoteText(quote),
   items: quoteInvoiceItems(quote.breakdown).map((item) => ({
     description: item.description,
     quantity: String(item.quantity),
@@ -527,15 +578,15 @@ export const toQuoteLinesEditValues = (quote: {
   adminNote: quote.adminNote,
 })
 
-type QuoteLineContent = Pick<QuoteLinesEditInput, 'discount'> & {
+export type QuoteLineContent = Pick<QuoteLinesEditInput, 'discount'> & {
   items: Pick<
     QuoteInvoiceItem,
     'description' | 'quantity' | 'unitPrice' | 'taxable'
   >[]
-}
+} & QuoteText
 
 /** Whether two edits show the client the same one-time items and discount. */
-export const sameQuoteContent = (a: QuoteLineContent, b: QuoteLineContent) =>
+export const sameQuoteLines = (a: QuoteLineContent, b: QuoteLineContent) =>
   a.discount === b.discount &&
   a.items.length === b.items.length &&
   a.items.every((item, index) => {
@@ -547,6 +598,14 @@ export const sameQuoteContent = (a: QuoteLineContent, b: QuoteLineContent) =>
       item.taxable === other.taxable
     )
   })
+
+/**
+ * Whether two edits show the client the same quote: the same one-time items,
+ * discount and text. A text field missing from `a` counts as unchanged.
+ */
+export const sameQuoteContent = (a: QuoteLineContent, b: QuoteLineContent) =>
+  sameQuoteLines(a, b) &&
+  QUOTE_TEXT_KEYS.every((key) => a[key] === undefined || a[key] === b[key])
 
 const CSV_HEADER = [
   'Number',

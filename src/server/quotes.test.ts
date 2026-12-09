@@ -526,6 +526,43 @@ describe('quote lifecycle', () => {
     expect(await getPublicQuote(db, 'not-a-token', '2026-06-02')).toBeNull()
   })
 
+  it('gives the public page the text, toggles, date and business details', async () => {
+    const quoteId = await submit()
+    await db
+      .update(schema.quotes)
+      .set({
+        contactCompany: 'Acme Ltd',
+        projectTitle: 'Site',
+        projectSubtitle: 'Phase 1',
+        intro: 'Hello',
+        terms: 'Net 14',
+        sections: { logo: false },
+        taxRateBps: 1500,
+      })
+      .where(eq(schema.quotes.id, quoteId))
+    await db
+      .update(schema.settings)
+      .set({ phone: '+94 11 000 0000', signerName: 'Sam' })
+    const quote = await sendOut(quoteId)
+    const view = await getPublicQuote(db, quote.publicToken!, '2026-06-02')
+    expect(view?.quote).toMatchObject({
+      clientEmail: 'jo@example.com',
+      clientCompany: 'Acme Ltd',
+      projectTitle: 'Site',
+      projectSubtitle: 'Phase 1',
+      intro: 'Hello',
+      terms: 'Net 14',
+      taxRateBps: 1500,
+      sentAt: quote.sentAt,
+      sections: { logo: false, businessPhone: true },
+    })
+    expect(view?.business).toMatchObject({
+      phone: '+94 11 000 0000',
+      signerName: 'Sam',
+    })
+    expect(view?.breakdown.optional ?? []).toEqual([])
+  })
+
   it('reports a lapsed quote as expired before the daily job runs', async () => {
     const quote = await sendOut(await submit())
     const view = await getPublicQuote(db, quote.publicToken!, '2026-07-02')

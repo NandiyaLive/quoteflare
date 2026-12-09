@@ -1,8 +1,9 @@
 import type { PricedLine, PricingBreakdown } from '#/lib/pricing'
 import { money } from './results'
 
-const lineResult = (line: PricedLine, currency: string) => ({
+const lineResult = (line: PricedLine, currency: string, details = false) => ({
   name: line.name,
+  ...(details && { details: line.details ?? '' }),
   billing: line.billing,
   quantity: line.quantity,
   unitPrice: money(line.unitPrice, currency),
@@ -31,3 +32,25 @@ export const breakdownResult = (
     total: money(breakdown.recurring.total, currency),
   },
 })
+
+/**
+ * A stored quote's breakdown: the above, with each line's details text and
+ * the optional lines, which no total includes.
+ */
+export const quoteBreakdownResult = (
+  breakdown: PricingBreakdown,
+  currency: string,
+) => {
+  const base = breakdownResult(breakdown, currency)
+  const withDetails = (lines: PricedLine[]) =>
+    lines.map((line) => lineResult(line, currency, true))
+  return {
+    ...base,
+    lines: withDetails(breakdown.lines),
+    recurring: {
+      ...base.recurring,
+      lines: withDetails(breakdown.recurring.lines),
+    },
+    optional: withDetails(breakdown.optional ?? []),
+  }
+}

@@ -32,11 +32,14 @@ import {
   type QuoteDocumentInput,
   type QuoteEditInput,
   type QuoteLinesEditInput,
+  type QuoteText,
   PUBLIC_QUOTE_STATUSES,
   SENDABLE_QUOTE_STATUSES,
   quoteInvoiceItems,
   quoteRecurringItems,
+  quoteSections,
   type QuoteRequest,
+  type QuoteSections,
   type QuoteStatusFilter,
 } from '#/lib/quotes'
 import { loadCalculatorCatalog } from './calculator'
@@ -149,6 +152,25 @@ const documentFields = (input: QuoteDocumentInput) => ({
   adminNote: input.adminNote,
 })
 
+type BusinessRow = {
+  businessName: string
+  email: string
+  phone: string
+  address: string
+  signerName: string
+  logoKey: string | null
+}
+
+/** The business details the quote layout draws. Empty without a settings row. */
+export const quoteBusiness = (row: BusinessRow | undefined) => ({
+  name: row?.businessName.trim() ?? '',
+  email: row?.email ?? '',
+  phone: row?.phone ?? '',
+  address: row?.address ?? '',
+  signerName: row?.signerName ?? '',
+  hasLogo: Boolean(row?.logoKey),
+})
+
 /** What the quote editor needs besides the quote: pickers, preview details and defaults. */
 export async function loadQuoteEditorContext(db: Db) {
   const [clients, services, row] = await Promise.all([
@@ -172,14 +194,7 @@ export async function loadQuoteEditorContext(db: Db) {
       billing: s.billing,
       taxable: s.taxable,
     })),
-    business: {
-      name: row?.businessName.trim() ?? '',
-      email: row?.email ?? '',
-      phone: row?.phone ?? '',
-      address: row?.address ?? '',
-      signerName: row?.signerName ?? '',
-      hasLogo: Boolean(row?.logoKey),
-    },
+    business: quoteBusiness(row),
     taxRateBps: row?.taxRateBps ?? 0,
     currency: row?.currency ?? 'USD',
     quoteValidityDays: row?.quoteValidityDays ?? 30,
@@ -516,15 +531,25 @@ export type PublicQuote = {
   quote: {
     number: string | null
     status: (typeof PUBLIC_QUOTE_STATUSES)[number]
+    /** When the quote was sent, or created for a quote sent before dates were kept. */
+    sentAt: string
     validUntil: string | null
+    taxRateBps: number
     currency: string
     /** Currency and rate the customer saw when they requested the quote. */
     display: DisplayCurrency | null
     total: number
+    clientEmail: string
+    clientCompany: string
+    projectTitle: string
+    projectSubtitle: string
+    intro: string
+    terms: string
+    sections: QuoteSections
   }
   contactName: string
   breakdown: PricingBreakdown
-  business: { name: string; address: string; email: string; hasLogo: boolean }
+  business: ReturnType<typeof quoteBusiness>
 }
 
 const isLapsed = (
@@ -562,19 +587,24 @@ export async function getPublicQuote(
       status: isLapsed(quote, today)
         ? 'expired'
         : (quote.status as PublicQuote['quote']['status']),
+      sentAt: quote.sentAt ?? quote.createdAt,
       validUntil: quote.validUntil,
+      // A quote keeps the rate it was priced at. Older ones take the current one.
+      taxRateBps: quote.taxRateBps ?? business?.taxRateBps ?? 0,
       currency: quote.currency,
       display: displayOf(quote),
       total: quote.total,
+      clientEmail: quote.contactEmail,
+      clientCompany: quote.contactCompany,
+      projectTitle: quote.projectTitle,
+      projectSubtitle: quote.projectSubtitle,
+      intro: quote.intro,
+      terms: quote.terms,
+      sections: quoteSections(quote.sections),
     },
     contactName: quote.contactName,
     breakdown: quote.breakdown,
-    business: {
-      name: business?.businessName ?? '',
-      address: business?.address ?? '',
-      email: business?.email ?? '',
-      hasLogo: Boolean(business?.logoKey),
-    },
+    business: quoteBusiness(business),
   }
 }
 
@@ -664,18 +694,33 @@ async function findEditableQuote(db: Db, id: string) {
   return { ok: true as const, quote, breakdown }
 }
 
-/** Changes the admin note only, so the priced lines stay exactly as they were. */
+/** The quote columns behind the text fields. A field left out is not written. */
+const textColumns = (text: QuoteText) => ({
+  ...(text.company !== undefined && { contactCompany: text.company }),
+  ...(text.projectTitle !== undefined && { projectTitle: text.projectTitle }),
+  ...(text.projectSubtitle !== undefined && {
+    projectSubtitle: text.projectSubtitle,
+  }),
+  ...(text.intro !== undefined && { intro: text.intro }),
+  ...(text.terms !== undefined && { terms: text.terms }),
+})
+
+/**
+ * Changes the admin note and the text fields given, so the priced lines stay
+ * exactly as they were.
+ */
 export async function saveQuoteNote(
   db: Db,
   id: string,
   adminNote: string,
+  text: QuoteText = {},
 ): Promise<SaveQuoteEditResult> {
   const found = await findEditableQuote(db, id)
   if (!found.ok) return found
   await batch(db, [
     db
       .update(quotes)
-      .set({ adminNote })
+      .set({ adminNote, ...textColumns(text) })
       .where(
         and(
           eq(quotes.id, id),
@@ -709,7 +754,8 @@ export async function saveQuoteEdit(
 
 /**
  * Replaces the required one-time lines only, as MCP `update_quote` does.
- * Recurring lines, optional lines and the text fields stay as they were.
+ * Recurring lines and optional lines stay as they were, and so do the text
+ * fields the edit leaves out.
  * The new lines have no details, because the edit has no field for them.
  */
 export async function saveQuoteLines(
@@ -739,6 +785,7 @@ export async function saveQuoteLines(
   )
   return writeQuoteEdit(db, found.quote, breakdown, taxRateBps, {
     adminNote: edit.adminNote,
+    ...textColumns(edit),
   })
 }
 

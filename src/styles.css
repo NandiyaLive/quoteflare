@@ -202,15 +202,14 @@
   display: none;
 }
 
-/* The grey page behind a quote. On a phone the quote fills the screen instead. */
+/* The page behind a quote. It follows the app theme, and the quote on it stays light. */
 [data-quote-page] {
   min-height: 100vh;
   padding: 40px 16px;
-  background: #eceae4;
+  background: var(--background);
 
   @media (max-width: 640px) {
     padding: 0;
-    background: #fff;
   }
   @media print {
     padding: 0;
@@ -226,6 +225,7 @@
   --qd-soft: #f6f5f1;
 
   box-sizing: border-box;
+  width: 100%;
   max-width: 820px;
   margin: 0 auto;
   padding: 56px 56px 48px;
