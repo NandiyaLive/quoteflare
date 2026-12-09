@@ -46,6 +46,7 @@ import { Route as AdminQuotesNewIndexRouteImport } from './routes/admin/quotes/n
 import { Route as AdminRecurringScheduleIdIndexRouteImport } from './routes/admin/recurring/$scheduleId/index'
 import { Route as AdminRecurringNewIndexRouteImport } from './routes/admin/recurring/new/index'
 import { Route as AdminQuotesQuoteIdEditIndexRouteImport } from './routes/admin/quotes/$quoteId/edit/index'
+import { Route as AdminQuotesQuoteIdPreviewIndexRouteImport } from './routes/admin_/quotes/$quoteId/preview/index'
 
 const SiteRouteRoute = SiteRouteRouteImport.update({
   id: '/_site',
@@ -237,6 +238,12 @@ const AdminQuotesQuoteIdEditIndexRoute =
     path: '/$quoteId/edit/',
     getParentRoute: () => AdminQuotesRouteRoute,
   } as any)
+const AdminQuotesQuoteIdPreviewIndexRoute =
+  AdminQuotesQuoteIdPreviewIndexRouteImport.update({
+    id: '/admin_/quotes/$quoteId/preview/',
+    path: '/admin/quotes/$quoteId/preview/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof SiteCalculatorIndexRoute
@@ -274,6 +281,7 @@ export interface FileRoutesByFullPath {
   '/admin/recurring/$scheduleId/': typeof AdminRecurringScheduleIdIndexRoute
   '/admin/recurring/new/': typeof AdminRecurringNewIndexRoute
   '/admin/quotes/$quoteId/edit/': typeof AdminQuotesQuoteIdEditIndexRoute
+  '/admin/quotes/$quoteId/preview/': typeof AdminQuotesQuoteIdPreviewIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof SiteCalculatorIndexRoute
@@ -303,6 +311,7 @@ export interface FileRoutesByTo {
   '/admin/recurring/$scheduleId': typeof AdminRecurringScheduleIdIndexRoute
   '/admin/recurring/new': typeof AdminRecurringNewIndexRoute
   '/admin/quotes/$quoteId/edit': typeof AdminQuotesQuoteIdEditIndexRoute
+  '/admin/quotes/$quoteId/preview': typeof AdminQuotesQuoteIdPreviewIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -343,6 +352,7 @@ export interface FileRoutesById {
   '/admin/recurring/$scheduleId/': typeof AdminRecurringScheduleIdIndexRoute
   '/admin/recurring/new/': typeof AdminRecurringNewIndexRoute
   '/admin/quotes/$quoteId/edit/': typeof AdminQuotesQuoteIdEditIndexRoute
+  '/admin_/quotes/$quoteId/preview/': typeof AdminQuotesQuoteIdPreviewIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -382,6 +392,7 @@ export interface FileRouteTypes {
     | '/admin/recurring/$scheduleId/'
     | '/admin/recurring/new/'
     | '/admin/quotes/$quoteId/edit/'
+    | '/admin/quotes/$quoteId/preview/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -411,6 +422,7 @@ export interface FileRouteTypes {
     | '/admin/recurring/$scheduleId'
     | '/admin/recurring/new'
     | '/admin/quotes/$quoteId/edit'
+    | '/admin/quotes/$quoteId/preview'
   id:
     | '__root__'
     | '/_site'
@@ -450,6 +462,7 @@ export interface FileRouteTypes {
     | '/admin/recurring/$scheduleId/'
     | '/admin/recurring/new/'
     | '/admin/quotes/$quoteId/edit/'
+    | '/admin_/quotes/$quoteId/preview/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -458,6 +471,7 @@ export interface RootRouteChildren {
   FilesLogoIndexRoute: typeof FilesLogoIndexRoute
   ITokenIndexRoute: typeof ITokenIndexRoute
   QTokenIndexRoute: typeof QTokenIndexRoute
+  AdminQuotesQuoteIdPreviewIndexRoute: typeof AdminQuotesQuoteIdPreviewIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -721,6 +735,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminQuotesQuoteIdEditIndexRouteImport
       parentRoute: typeof AdminQuotesRouteRoute
     }
+    '/admin_/quotes/$quoteId/preview/': {
+      id: '/admin_/quotes/$quoteId/preview/'
+      path: '/admin/quotes/$quoteId/preview'
+      fullPath: '/admin/quotes/$quoteId/preview/'
+      preLoaderRoute: typeof AdminQuotesQuoteIdPreviewIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -887,6 +908,7 @@ const rootRouteChildren: RootRouteChildren = {
   FilesLogoIndexRoute: FilesLogoIndexRoute,
   ITokenIndexRoute: ITokenIndexRoute,
   QTokenIndexRoute: QTokenIndexRoute,
+  AdminQuotesQuoteIdPreviewIndexRoute: AdminQuotesQuoteIdPreviewIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

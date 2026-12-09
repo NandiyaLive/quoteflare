@@ -598,6 +598,70 @@ describe('quote tools', () => {
     },
   )
 
+  it('create_quote and update_quote take the text fields', async () => {
+    const text = {
+      company: 'Lee Ltd',
+      projectTitle: 'Site',
+      projectSubtitle: 'Phase 1',
+      intro: 'Hello',
+      terms: 'Net 14',
+    }
+    const data = await wrote('create_quote', { ...quote, ...text })
+    const row = await quoteRow(data.quote.id)
+    expect(row).toMatchObject({
+      contactCompany: 'Lee Ltd',
+      projectTitle: 'Site',
+      projectSubtitle: 'Phase 1',
+      intro: 'Hello',
+      terms: 'Net 14',
+    })
+
+    // A text change alone keeps the lines, details included.
+    const breakdown = totalsFor([{ ...line, details: 'Five pages' }], [], 0, 0)
+    const id = await addQuote({ breakdown, total: breakdown.total })
+    await wrote('update_quote', { id, intro: 'Updated', company: 'Lee Inc' })
+    const updated = await quoteRow(id)
+    expect(updated).toMatchObject({
+      intro: 'Updated',
+      contactCompany: 'Lee Inc',
+    })
+    expect(updated.breakdown).toEqual(breakdown)
+
+    // New items leave the text fields that were not sent alone.
+    await wrote('update_quote', { id, items })
+    expect(await quoteRow(id)).toMatchObject({
+      intro: 'Updated',
+      contactCompany: 'Lee Inc',
+    })
+    await failed('update_quote', { id, intro: 'x'.repeat(5001) }, /Intro/)
+  })
+
+  it.each(['sent', 'expired'] as const)(
+    'holds a text change on a %s quote, and lets the same text through',
+    async (status) => {
+      const id = await addQuote({
+        status,
+        intro: 'Hello',
+        terms: 'Net 14',
+        contactCompany: 'Lee Ltd',
+      })
+      for (const change of [
+        { intro: 'Hi' },
+        { terms: 'Net 30' },
+        { company: 'Other' },
+        { projectTitle: 'New title' },
+        { projectSubtitle: 'New subtitle' },
+      ]) {
+        await waits('update_quote', { id, ...change })
+      }
+      await wrote('update_quote', { id, intro: 'Hello', adminNote: 'Same' })
+      expect(await quoteRow(id)).toMatchObject({
+        intro: 'Hello',
+        adminNote: 'Same',
+      })
+    },
+  )
+
   it('dismiss_quotes and reopen_quote', async () => {
     const first = await addQuote()
     const second = await addQuote({ status: 'sent' })

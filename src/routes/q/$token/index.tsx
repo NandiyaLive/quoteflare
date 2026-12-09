@@ -13,22 +13,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Separator } from '@/components/ui/separator'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { formatDate } from '@/lib/format'
+import { QuoteDocument } from '@/components/quote/quote-document'
 import { moneyIn } from '#/lib/currencies'
-import { formatMinor } from '#/lib/decimal'
 import { callAction } from '#/lib/action-errors'
 import { QUOTE_STATUS_LABELS } from '#/lib/quotes'
-import type { PricedLine } from '#/lib/pricing'
-import { BILLING_LABELS } from '#/lib/services'
 import {
   getPublicQuoteAction,
   respondToQuoteAction,
@@ -56,58 +44,6 @@ export const Route = createFileRoute('/q/$token/')({
   ),
   component: PublicQuotePage,
 })
-
-function Lines({
-  lines,
-  money,
-  recurring,
-}: {
-  lines: PricedLine[]
-  money: (minor: number) => string
-  recurring?: boolean
-}) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Item</TableHead>
-          <TableHead className="text-right">Qty</TableHead>
-          <TableHead className="text-right">Unit price</TableHead>
-          <TableHead className="text-right">Amount</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {lines.map((line) => (
-          <TableRow key={line.serviceId}>
-            <TableCell className="whitespace-normal">
-              <div className="font-medium">
-                {line.name}
-                {recurring && (
-                  <span className="font-normal text-muted-foreground">
-                    {' '}
-                    ({BILLING_LABELS[line.billing].toLowerCase()})
-                  </span>
-                )}
-              </div>
-              {line.options.map((option) => (
-                <div key={option.optionId} className="text-muted-foreground">
-                  {option.name}: {money(option.amount)}
-                </div>
-              ))}
-            </TableCell>
-            <TableCell className="text-right">{line.quantity}</TableCell>
-            <TableCell className="text-right tabular-nums">
-              {money(line.unitPrice)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {money(line.amount)}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
 
 function PublicQuotePage() {
   const { token } = Route.useParams()
@@ -144,91 +80,49 @@ function PublicQuotePage() {
   } as const
 
   return (
-    <main
-      data-print-root
-      className="mx-auto flex max-w-3xl flex-col gap-8 p-4 sm:p-8"
-    >
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          {business.hasLogo && (
-            <img
-              src="/files/logo"
-              alt={business.name}
-              className="mb-2 max-h-16 w-auto self-start"
-            />
-          )}
-          <h2 className="text-lg font-semibold">{business.name}</h2>
-          <p className="text-sm whitespace-pre-line text-muted-foreground">
-            {business.address}
-          </p>
-          <p className="text-sm text-muted-foreground">{business.email}</p>
-        </div>
-        <div className="flex flex-col gap-1 sm:items-end">
-          <h1 className="text-2xl font-semibold">Quote {quote.number ?? ''}</h1>
-          <Button
-            data-print-hide
-            variant="outline"
-            size="sm"
-            className="mb-1 sm:self-end"
-            onClick={() => window.print()}
-          >
-            <PrinterIcon data-icon="inline-start" />
-            Download PDF
-          </Button>
-          <Badge variant="outline">{QUOTE_STATUS_LABELS[quote.status]}</Badge>
-        </div>
-      </header>
+    <main data-quote-page data-print-root className="flex flex-col gap-4">
+      <div
+        data-print-hide
+        className="mx-auto flex w-full max-w-205 flex-wrap items-center justify-between gap-2 px-5.5 pt-4 sm:p-0"
+      >
+        <Badge variant="outline">{QUOTE_STATUS_LABELS[quote.status]}</Badge>
+        <Button
+          variant="outline"
+          size="sm"
 
-      <section className="flex flex-col gap-1 text-sm">
-        <p>
-          Prepared for <span className="font-medium">{contactName}</span>
-        </p>
-        {quote.validUntil && (
-          <p className="text-muted-foreground">
-            Valid until {formatDate(`${quote.validUntil}T00:00:00`)}
-          </p>
-        )}
-      </section>
-
-      <Lines lines={breakdown.lines} money={money} />
-
-      {breakdown.recurring.lines.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <p className="text-sm font-medium">Recurring charges</p>
-          <Lines lines={breakdown.recurring.lines} money={money} recurring />
-          <p className="text-right text-sm">
-            Recurring total {money(breakdown.recurring.total)}
-          </p>
-        </div>
-      )}
-
-      <div data-print-keep className="sm:ml-auto sm:w-72">
-        <Separator className="mb-3" />
-        <dl className="flex flex-col gap-1 text-sm">
-          <div className="flex justify-between gap-4">
-            <dt>Subtotal</dt>
-            <dd className="tabular-nums">{money(breakdown.subtotal)}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt>Tax</dt>
-            <dd className="tabular-nums">{money(breakdown.taxAmount)}</dd>
-          </div>
-          <div className="flex justify-between gap-4 text-base font-semibold">
-            <dt>Total</dt>
-            <dd className="tabular-nums">{money(quote.total)}</dd>
-          </div>
-        </dl>
-        {display && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            Shown in {display.currency} at 1 {currency} = {display.rate}{' '}
-            {display.currency}. The quote total is{' '}
-            {formatMinor(quote.total, currency)}.
-          </p>
-        )}
+          onClick={() => window.print()}
+        >
+          <PrinterIcon data-icon="inline-start" />
+          Download PDF
+        </Button>
       </div>
 
+      <QuoteDocument
+        business={business}
+        quote={{
+          number: quote.number,
+          clientName: contactName,
+          clientEmail: quote.clientEmail,
+          clientCompany: quote.clientCompany,
+          projectTitle: quote.projectTitle,
+          projectSubtitle: quote.projectSubtitle,
+          intro: quote.intro,
+          terms: quote.terms,
+          date: quote.sentAt,
+          validUntil: quote.validUntil,
+          taxRateBps: quote.taxRateBps,
+          currency,
+          display,
+        }}
+        sections={quote.sections}
+        breakdown={breakdown}
+      />
+
       {quote.status === 'sent' ? (
-        <section data-print-hide className="flex flex-wrap gap-2">
+        <section
+          data-print-hide
+          className="mx-auto flex w-full max-w-205 flex-wrap gap-2 px-5.5 pb-4 sm:p-0"
+        >
           <Button disabled={busy} onClick={() => setConfirming('accepted')}>
             Accept quote
           </Button>
@@ -278,10 +172,15 @@ function PublicQuotePage() {
           </Dialog>
         </section>
       ) : (
-        <Alert data-print-hide>
-          <AlertTitle>{QUOTE_STATUS_LABELS[quote.status]}</AlertTitle>
-          <AlertDescription>{answer[quote.status]}</AlertDescription>
-        </Alert>
+        <div
+          data-print-hide
+          className="mx-auto w-full max-w-205 px-5.5 pb-4 sm:p-0"
+        >
+          <Alert>
+            <AlertTitle>{QUOTE_STATUS_LABELS[quote.status]}</AlertTitle>
+            <AlertDescription>{answer[quote.status]}</AlertDescription>
+          </Alert>
+        </div>
       )}
     </main>
   )
