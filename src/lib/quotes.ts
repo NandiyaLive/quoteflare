@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import { decimalToMinor, minorToDecimal } from './decimal'
+import { createId } from './id'
 import { totalsFor } from './pricing'
 import {
   quoteStatuses,
+  serviceBillings,
   type QuoteStatus,
   type RecurringInterval,
 } from '#/db/schema'
@@ -209,39 +211,73 @@ function pricedLineItems(lines: PricedLine[]): QuoteInvoiceItem[] {
   ])
 }
 
-/** The editable parts of a priced quote, as `quoteEditSchema` takes them. */
-export const toQuoteEditValues = (quote: {
-  id: string
-  breakdown: PricingBreakdown
-  adminNote: string
-}) => ({
-  id: quote.id,
-  items: quoteInvoiceItems(quote.breakdown).map((item) => ({
-    description: item.description,
-    quantity: String(item.quantity),
-    unitPrice: minorToDecimal(item.unitPrice),
-    taxable: item.taxable,
-  })),
-  discount: minorToDecimal(quote.breakdown.discountAmount),
-  adminNote: quote.adminNote,
-})
+/**
+ * The optional parts of the quote layout, each shown or hidden per quote.
+ * The parts every quote needs have no toggle.
+ */
+export const DEFAULT_QUOTE_SECTIONS = {
+  logo: true,
+  businessEmail: true,
+  businessPhone: true,
+  businessAddress: false,
+  clientCompany: true,
+  clientEmail: false,
+  project: true,
+  date: true,
+  validUntil: true,
+  intro: true,
+  itemDetails: true,
+  tax: true,
+  optionalExtras: true,
+  terms: true,
+  signature: true,
+}
 
-/** Whether two edits show the client the same items and discount. */
-export const sameQuoteContent = (
-  a: Pick<QuoteEditInput, 'items' | 'discount'>,
-  b: Pick<QuoteEditInput, 'items' | 'discount'>,
-) =>
-  a.discount === b.discount &&
-  a.items.length === b.items.length &&
-  a.items.every((item, index) => {
-    const other = b.items[index]
-    return (
-      item.description === other.description &&
-      item.quantity === other.quantity &&
-      item.unitPrice === other.unitPrice &&
-      item.taxable === other.taxable
-    )
-  })
+export type QuoteSectionKey = keyof typeof DEFAULT_QUOTE_SECTIONS
+export type QuoteSections = Record<QuoteSectionKey, boolean>
+
+const QUOTE_SECTION_KEYS = Object.keys(
+  DEFAULT_QUOTE_SECTIONS,
+) as QuoteSectionKey[]
+
+/**
+ * The toggles a quote shows with. A key missing from `stored`, or not a
+ * boolean, takes its default, so quotes saved before a toggle existed still
+ * render. Quotes made before any toggles have `stored` null.
+ */
+export function quoteSections(
+  stored: Partial<Record<string, unknown>> | null | undefined,
+): QuoteSections {
+  const sections = { ...DEFAULT_QUOTE_SECTIONS }
+  for (const key of QUOTE_SECTION_KEYS) {
+    const value = stored?.[key]
+    if (typeof value === 'boolean') sections[key] = value
+  }
+  return sections
+}
+
+const sectionFlag = z.boolean().optional()
+
+/** Takes any subset of the toggles and fills the rest with the defaults. */
+export const quoteSectionsSchema = z
+  .strictObject({
+    logo: sectionFlag,
+    businessEmail: sectionFlag,
+    businessPhone: sectionFlag,
+    businessAddress: sectionFlag,
+    clientCompany: sectionFlag,
+    clientEmail: sectionFlag,
+    project: sectionFlag,
+    date: sectionFlag,
+    validUntil: sectionFlag,
+    intro: sectionFlag,
+    itemDetails: sectionFlag,
+    tax: sectionFlag,
+    optionalExtras: sectionFlag,
+    terms: sectionFlag,
+    signature: sectionFlag,
+  } satisfies Record<QuoteSectionKey, typeof sectionFlag>)
+  .transform(quoteSections)
 
 /** Statuses where the admin may still change prices and items. */
 export const EDITABLE_QUOTE_STATUSES = [
@@ -262,75 +298,247 @@ const editMoney = (max: number, label: string) =>
     )
     .transform(decimalToMinor)
 
-export const quoteEditItemSchema = z.strictObject({
-  description: z
+const editQuantity = z
+  .string()
+  .trim()
+  .regex(/^\d{1,4}$/, 'Quantity must be a whole number')
+  .transform(Number)
+  .refine((n) => n >= 1, 'Quantity must be 1 or higher')
+
+const editText = (max: number, label: string) =>
+  z.string().trim().max(max, `${label} must be ${max} characters or fewer`)
+
+const adminNoteSchema = editText(2000, 'Note')
+
+/** One item of a quote, as the quote editor sends it. */
+export const quoteItemSchema = z.strictObject({
+  name: z
     .string()
     .trim()
-    .min(1, 'Description is required')
-    .max(500, 'Description must be 500 characters or fewer'),
-  quantity: z
-    .string()
-    .trim()
-    .regex(/^\d{1,4}$/, 'Quantity must be a whole number')
-    .transform(Number)
-    .refine((n) => n >= 1, 'Quantity must be 1 or higher'),
+    .min(1, 'Name is required')
+    .max(500, 'Name must be 500 characters or fewer'),
+  details: editText(2000, 'Details').default(''),
+  quantity: editQuantity,
   unitPrice: editMoney(8, 'Unit price'),
   taxable: z.boolean(),
+  billing: z.enum(serviceBillings).default('one_time'),
+  // Priced on the quote but left out of every total and of the invoice.
+  optional: z.boolean().default(false),
 })
 
-export const quoteEditSchema = z.strictObject({
-  id: z.string().min(1).max(64),
+export type QuoteItem = z.output<typeof quoteItemSchema>
+
+/** Everything the admin writes on a quote. */
+export const quoteDocumentSchema = z.strictObject({
+  ...quoteDetailsSchema.pick({ name: true, email: true }).shape,
+  company: editText(120, 'Company').default(''),
+  projectTitle: editText(200, 'Project title').default(''),
+  projectSubtitle: editText(200, 'Project subtitle').default(''),
+  intro: editText(5000, 'Intro').default(''),
+  terms: editText(5000, 'Terms').default(''),
+  sections: quoteSectionsSchema.default(() => quoteSections(null)),
   items: z
-    .array(quoteEditItemSchema)
+    .array(quoteItemSchema)
     .min(1, 'Keep at least one item')
     .max(MAX_QUOTE_ITEMS, `Use ${MAX_QUOTE_ITEMS} items or fewer`),
   discount: editMoney(9, 'Discount'),
-  adminNote: z
-    .string()
-    .trim()
-    .max(2000, 'Note must be 2000 characters or fewer'),
+  adminNote: adminNoteSchema,
 })
 
-export type QuoteEditInput = z.infer<typeof quoteEditSchema>
+export type QuoteDocumentInput = z.output<typeof quoteDocumentSchema>
 
 /** A quote the admin writes from scratch, for a client who did not use the calculator. */
-export const quoteCreateSchema = quoteEditSchema
-  .omit({ id: true })
-  .extend(quoteDetailsSchema.pick({ name: true, email: true }).shape)
+export const quoteCreateSchema = quoteDocumentSchema
 
-export type QuoteCreateInput = z.infer<typeof quoteCreateSchema>
+export type QuoteCreateInput = QuoteDocumentInput
 
 /** A quote written for a lead. Creating it marks the lead as won. */
-export const quoteCreateForLeadSchema = quoteCreateSchema.extend({
+export const quoteCreateForLeadSchema = quoteDocumentSchema.extend({
   leadId: z.string().min(1).max(64).optional(),
 })
 
 export type QuoteCreateForLeadInput = z.infer<typeof quoteCreateForLeadSchema>
 
+/** An admin edit of a stored quote. It replaces every item and text field. */
+export const quoteEditSchema = quoteDocumentSchema.extend({
+  id: z.string().min(1).max(64),
+})
+
+export type QuoteEditInput = z.infer<typeof quoteEditSchema>
+
+/** A stored quote as `quoteEditSchema` takes it, with amounts as text. */
+export const toQuoteEditValues = (quote: {
+  id: string
+  contactName: string
+  contactEmail: string
+  contactCompany: string
+  projectTitle: string
+  projectSubtitle: string
+  intro: string
+  terms: string
+  sections: Partial<Record<string, unknown>> | null
+  breakdown: PricingBreakdown
+  adminNote: string
+}) => ({
+  id: quote.id,
+  name: quote.contactName,
+  email: quote.contactEmail,
+  company: quote.contactCompany,
+  projectTitle: quote.projectTitle,
+  projectSubtitle: quote.projectSubtitle,
+  intro: quote.intro,
+  terms: quote.terms,
+  sections: quoteSections(quote.sections),
+  items: quoteItemValues(quote.breakdown),
+  discount: minorToDecimal(quote.breakdown.discountAmount),
+  adminNote: quote.adminNote,
+})
+
+export type QuoteItemValues = z.input<typeof quoteItemSchema> &
+  Pick<QuoteItem, 'details' | 'billing' | 'optional'>
+
 /**
- * Rebuilds a quote's one-time lines from edited items and totals them again.
- * Each item becomes a plain line, so options fold into the items the admin
- * saw in the editor. Recurring lines stay as they were.
+ * A breakdown's lines as editor items: required one-time lines, then
+ * recurring lines, then optional lines. Each chosen option becomes an item
+ * of its own, as on the invoice, so the totals stay the same.
  */
-export function repriceQuote(
-  edit: Pick<QuoteEditInput, 'items' | 'discount'>,
-  recurring: PricedLine[],
+export function quoteItemValues(
+  breakdown: PricingBreakdown,
+): QuoteItemValues[] {
+  const items = (lines: PricedLine[], optional: boolean) =>
+    lines.flatMap((line): QuoteItemValues[] => [
+      {
+        name: line.name,
+        details: line.details ?? '',
+        quantity: String(line.quantity),
+        unitPrice: minorToDecimal(line.unitPrice),
+        taxable: line.taxable,
+        billing: line.billing,
+        optional,
+      },
+      ...line.options.map((option) => ({
+        name: `${line.name}: ${option.name}`,
+        details: '',
+        quantity: '1',
+        unitPrice: minorToDecimal(option.amount),
+        taxable: line.taxable,
+        billing: line.billing,
+        optional,
+      })),
+    ])
+  return [
+    ...items(breakdown.lines, false),
+    ...items(breakdown.recurring.lines, false),
+    ...items(breakdown.optional ?? [], true),
+  ]
+}
+
+/**
+ * Prices quote items. Required one-time items become `lines`, required
+ * recurring items become `recurring.lines`, and optional items of any billing
+ * become `optional`, which no total includes.
+ */
+export function buildQuoteBreakdown(
+  items: Pick<
+    QuoteItem,
+    | 'name'
+    | 'details'
+    | 'quantity'
+    | 'unitPrice'
+    | 'taxable'
+    | 'billing'
+    | 'optional'
+  >[],
+  discount: number,
   taxRateBps: number,
-  makeId: () => string,
+  makeId: () => string = createId,
 ): PricingBreakdown {
-  const lines: PricedLine[] = edit.items.map((item) => ({
+  const line = (item: (typeof items)[number]): PricedLine => ({
     serviceId: `item-${makeId()}`,
-    name: item.description,
-    billing: 'one_time',
+    name: item.name,
+    billing: item.billing,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     baseAmount: item.unitPrice * item.quantity,
     options: [],
     amount: item.unitPrice * item.quantity,
     taxable: item.taxable,
-  }))
-  return totalsFor(lines, recurring, taxRateBps, edit.discount)
+    ...(item.details && { details: item.details }),
+  })
+  const required = items.filter((item) => !item.optional)
+  return totalsFor(
+    required.filter((item) => item.billing === 'one_time').map(line),
+    required.filter((item) => item.billing !== 'one_time').map(line),
+    taxRateBps,
+    discount,
+    items.filter((item) => item.optional).map(line),
+  )
 }
+
+/**
+ * The MCP `update_quote` edit. Its items replace the required one-time lines
+ * only, so they have no details, billing or optional flag.
+ */
+export const quoteLinesEditSchema = z.strictObject({
+  id: z.string().min(1).max(64),
+  items: z
+    .array(
+      z.strictObject({
+        description: z
+          .string()
+          .trim()
+          .min(1, 'Description is required')
+          .max(500, 'Description must be 500 characters or fewer'),
+        quantity: editQuantity,
+        unitPrice: editMoney(8, 'Unit price'),
+        taxable: z.boolean(),
+      }),
+    )
+    .min(1, 'Keep at least one item')
+    .max(MAX_QUOTE_ITEMS, `Use ${MAX_QUOTE_ITEMS} items or fewer`),
+  discount: editMoney(9, 'Discount'),
+  adminNote: adminNoteSchema,
+})
+
+export type QuoteLinesEditInput = z.infer<typeof quoteLinesEditSchema>
+
+/** A quote's required one-time lines, as `quoteLinesEditSchema` takes them. */
+export const toQuoteLinesEditValues = (quote: {
+  id: string
+  breakdown: PricingBreakdown
+  adminNote: string
+}) => ({
+  id: quote.id,
+  items: quoteInvoiceItems(quote.breakdown).map((item) => ({
+    description: item.description,
+    quantity: String(item.quantity),
+    unitPrice: minorToDecimal(item.unitPrice),
+    taxable: item.taxable,
+  })),
+  discount: minorToDecimal(quote.breakdown.discountAmount),
+  adminNote: quote.adminNote,
+})
+
+type QuoteLineContent = Pick<QuoteLinesEditInput, 'discount'> & {
+  items: Pick<
+    QuoteInvoiceItem,
+    'description' | 'quantity' | 'unitPrice' | 'taxable'
+  >[]
+}
+
+/** Whether two edits show the client the same one-time items and discount. */
+export const sameQuoteContent = (a: QuoteLineContent, b: QuoteLineContent) =>
+  a.discount === b.discount &&
+  a.items.length === b.items.length &&
+  a.items.every((item, index) => {
+    const other = b.items[index]
+    return (
+      item.description === other.description &&
+      item.quantity === other.quantity &&
+      item.unitPrice === other.unitPrice &&
+      item.taxable === other.taxable
+    )
+  })
 
 const CSV_HEADER = [
   'Number',

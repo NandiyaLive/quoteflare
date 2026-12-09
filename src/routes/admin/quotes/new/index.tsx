@@ -13,19 +13,25 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { callAction } from '#/lib/action-errors'
 import { formatMinor, minorToDecimal } from '#/lib/decimal'
-import { MAX_QUOTE_ITEMS, quoteCreateSchema, repriceQuote } from '#/lib/quotes'
+import {
+  buildQuoteBreakdown,
+  MAX_QUOTE_ITEMS,
+  quoteCreateSchema,
+} from '#/lib/quotes'
 import { getInvoiceFormContext } from '#/server/invoices-actions'
 import { createQuoteAction } from '#/server/quote-actions'
 
 type DraftItem = {
-  description: string
+  name: string
+  details: string
   quantity: string
   unitPrice: string
   taxable: boolean
 }
 
 const emptyItem = (): DraftItem => ({
-  description: '',
+  name: '',
+  details: '',
   quantity: '1',
   unitPrice: '0',
   taxable: true,
@@ -75,7 +81,12 @@ function NewQuotePage() {
     adminNote: note,
   })
   const preview = parsed.success
-    ? repriceQuote(parsed.data, [], taxRateBps, () => 'preview')
+    ? buildQuoteBreakdown(
+        parsed.data.items,
+        parsed.data.discount,
+        taxRateBps,
+        () => 'preview',
+      )
     : null
 
   const update = (index: number, patch: Partial<DraftItem>) =>
@@ -216,7 +227,7 @@ function NewQuotePage() {
                 >
                   {(
                     [
-                      ['description', 'Description', {}],
+                      ['name', 'Description', {}],
                       ['quantity', 'Qty', { inputMode: 'numeric' as const }],
                       [
                         'unitPrice',
@@ -230,7 +241,7 @@ function NewQuotePage() {
                       <Field
                         key={key}
                         data-invalid={Boolean(error)}
-                        className={key === 'description' ? 'col-span-full' : ''}
+                        className={key === 'name' ? 'col-span-full' : ''}
                       >
                         <FieldLabel htmlFor={`quote-item-${index}-${key}`}>
                           {label}
@@ -305,7 +316,8 @@ function NewQuotePage() {
                     const service = services.find((s) => s.id === serviceId)
                     if (!service) return
                     const added: DraftItem = {
-                      description: service.name,
+                      name: service.name,
+                      details: '',
                       quantity: String(service.minQuantity),
                       unitPrice: minorToDecimal(service.unitPrice),
                       taxable: service.taxable,
@@ -313,7 +325,7 @@ function NewQuotePage() {
                     // Replace the untouched starter row instead of leaving it blank.
                     setItems((current) =>
                       current.length === 1 &&
-                      current[0].description === '' &&
+                      current[0].name === '' &&
                       current[0].unitPrice === '0'
                         ? [added]
                         : [...current, added],

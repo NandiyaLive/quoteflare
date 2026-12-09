@@ -10,11 +10,11 @@ import {
   bulkDismissSchema,
   convertQuoteSchema,
   quoteCreateForLeadSchema,
-  quoteEditSchema,
   quoteInvoiceItems,
+  quoteLinesEditSchema,
   quotesToCsv,
   sameQuoteContent,
-  toQuoteEditValues,
+  toQuoteLinesEditValues,
 } from '#/lib/quotes'
 import {
   convertQuoteToInvoice,
@@ -26,7 +26,7 @@ import {
   listQuoteEvents,
   listQuotes,
   reopenQuote,
-  saveQuoteEdit,
+  saveQuoteLines,
   saveQuoteNote,
   type QuoteRow,
 } from '#/server/quotes'
@@ -265,7 +265,10 @@ export const quoteTools = [
         discount: '0',
         adminNote: '',
         ...input,
-        items: lineItemValues(input.items),
+        items: lineItemValues(input.items).map(({ description, ...item }) => ({
+          name: description,
+          ...item,
+        })),
       })
       const { id } = unwrap(
         await createQuote(context.db, values, context.now()),
@@ -277,7 +280,7 @@ export const quoteTools = [
     name: 'update_quote',
     title: 'Update a quote',
     description:
-      "Changes the fields sent on a new, sent or expired quote. IDs come from list_quotes. items replaces every one-time item, so send all of them. get_quote shows the current lines, and each of their options becomes an item of its own. Recurring items stay as they are. Changing the items or discount of a sent or expired quote needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
+      "Changes the fields sent on a new, sent or expired quote. IDs come from list_quotes. items replaces every required one-time item, so send all of them. get_quote shows the current lines, and each of their options becomes an item of its own. The replaced items lose their details text, because items have no details field. Recurring items, optional items and the quote's text fields stay as they are. Changing the items or discount of a sent or expired quote needs the owner's approval, so the change is stored as a request and made only when the owner approves.",
     needs: { all: [['quotes', 'write']] },
     annotations: CHANGE,
     inputSchema: z.strictObject({
@@ -290,7 +293,7 @@ export const quoteTools = [
       const quote = await requireQuote(context, id)
       const { breakdown } = quote
       if (!breakdown) throw new ToolError('This quote has no items to edit.')
-      const current = toQuoteEditValues({ ...quote, breakdown })
+      const current = toQuoteLinesEditValues({ ...quote, breakdown })
       const next = {
         ...current,
         ...input,
@@ -299,11 +302,14 @@ export const quoteTools = [
       // A note alone leaves the lines as they are, even ones the editor
       // could not save back, such as a quote with recurring items only.
       if (items === undefined && input.discount === undefined) {
-        const note = parseInput(quoteEditSchema.shape.adminNote, next.adminNote)
+        const note = parseInput(
+          quoteLinesEditSchema.shape.adminNote,
+          next.adminNote,
+        )
         unwrap(await saveQuoteNote(context.db, id, note))
         return written(context, id)
       }
-      const edit = parseInput(quoteEditSchema, next)
+      const edit = parseInput(quoteLinesEditSchema, next)
       const before = {
         items: quoteInvoiceItems(breakdown),
         discount: breakdown.discountAmount,
@@ -349,7 +355,7 @@ export const quoteTools = [
       unwrap(
         sameQuoteContent(edit, before)
           ? await saveQuoteNote(context.db, id, edit.adminNote)
-          : await saveQuoteEdit(context.db, edit),
+          : await saveQuoteLines(context.db, edit),
       )
       return written(context, id)
     },

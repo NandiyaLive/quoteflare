@@ -528,6 +528,48 @@ describe('quote tools', () => {
     )
   })
 
+  it('update_quote leaves recurring and optional lines and the text alone', async () => {
+    const extra = (name: string, billing: 'monthly' | 'one_time') => ({
+      ...line,
+      serviceId: name,
+      name,
+      billing,
+      options: [],
+      amount: 500,
+      baseAmount: 500,
+      unitPrice: 500,
+    })
+    const breakdown = totalsFor(
+      [{ ...line, details: 'Five pages' }],
+      [extra('Hosting', 'monthly')],
+      0,
+      0,
+      [extra('Blog', 'one_time')],
+    )
+    const id = await addQuote({
+      breakdown,
+      total: breakdown.total,
+      contactCompany: 'Lee Ltd',
+      intro: 'Hello',
+      terms: 'Net 14',
+      sections: { logo: false },
+    })
+    await wrote('update_quote', { id, items })
+    const row = await quoteRow(id)
+    expect(row.breakdown?.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Design', undefined],
+    ])
+    expect(row.breakdown?.recurring).toEqual(breakdown.recurring)
+    expect(row.breakdown?.optional).toEqual(breakdown.optional)
+    expect(row).toMatchObject({
+      total: 250100,
+      contactCompany: 'Lee Ltd',
+      intro: 'Hello',
+      terms: 'Net 14',
+      sections: { logo: false },
+    })
+  })
+
   it('keeps the lines of a sent quote when only the note changes', async () => {
     const id = await addQuote({ status: 'sent' })
     const { breakdown } = await quoteRow(id)

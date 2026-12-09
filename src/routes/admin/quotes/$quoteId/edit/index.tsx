@@ -17,22 +17,21 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { callAction } from '#/lib/action-errors'
-import { formatMinor, minorToDecimal } from '#/lib/decimal'
+import { formatMinor } from '#/lib/decimal'
 import {
+  buildQuoteBreakdown,
   EDITABLE_QUOTE_STATUSES,
   MAX_QUOTE_ITEMS,
   quoteEditSchema,
-  quoteInvoiceItems,
-  repriceQuote,
+  toQuoteEditValues,
+  type QuoteItemValues,
 } from '#/lib/quotes'
 import { getQuoteDetail, saveQuoteEditAction } from '#/server/quote-actions'
 
-type DraftItem = {
-  description: string
-  quantity: string
-  unitPrice: string
-  taxable: boolean
-}
+type DraftItem = QuoteItemValues
+
+const isOneTime = (item: DraftItem) =>
+  !item.optional && item.billing === 'one_time'
 
 export const Route = createFileRoute('/admin/quotes/$quoteId/edit/')({
   staticData: { breadcrumb: 'Edit' },
@@ -65,31 +64,29 @@ function EditQuotePage() {
   const breakdown = quote.breakdown!
   const { currency } = quote
 
+  // This page edits the required one-time items. The other items and the
+  // text fields go back unchanged.
+  const [initial] = useState(() => toQuoteEditValues({ ...quote, breakdown }))
+  const kept = initial.items.filter((item) => !isOneTime(item))
   const [items, setItems] = useState<DraftItem[]>(() =>
-    quoteInvoiceItems(breakdown).map((item) => ({
-      description: item.description,
-      quantity: String(item.quantity),
-      unitPrice: minorToDecimal(item.unitPrice),
-      taxable: item.taxable,
-    })),
+    initial.items.filter(isOneTime),
   )
-  const [discount, setDiscount] = useState(
-    minorToDecimal(breakdown.discountAmount),
-  )
+  const [discount, setDiscount] = useState(initial.discount)
   const [note, setNote] = useState(quote.adminNote)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
-  const parsed = quoteEditSchema.safeParse({
-    id: quote.id,
-    items,
+  const values = {
+    ...initial,
+    items: [...items, ...kept],
     discount,
     adminNote: note,
-  })
+  }
+  const parsed = quoteEditSchema.safeParse(values)
   const preview = parsed.success
-    ? repriceQuote(
-        parsed.data,
-        breakdown.recurring.lines,
+    ? buildQuoteBreakdown(
+        parsed.data.items,
+        parsed.data.discount,
         quote.taxRateBps ?? fallbackTaxRateBps,
         () => 'preview',
       )
@@ -117,10 +114,7 @@ function EditQuotePage() {
     setBusy(true)
     try {
       const result = await callAction(
-        () =>
-          saveQuoteEditAction({
-            data: { id: quote.id, items, discount, adminNote: note },
-          }),
+        () => saveQuoteEditAction({ data: values }),
         'Could not save the quote. Try again.',
       )
       if (!result) return
@@ -180,7 +174,7 @@ function EditQuotePage() {
               >
                 {(
                   [
-                    ['description', 'Description', {}],
+                    ['name', 'Description', {}],
                     ['quantity', 'Qty', { inputMode: 'numeric' as const }],
                     [
                       'unitPrice',
@@ -194,7 +188,7 @@ function EditQuotePage() {
                     <Field
                       key={key}
                       data-invalid={Boolean(error)}
-                      className={key === 'description' ? 'col-span-full' : ''}
+                      className={key === 'name' ? 'col-span-full' : ''}
                     >
                       <FieldLabel htmlFor={`quote-item-${index}-${key}`}>
                         {label}
@@ -249,10 +243,13 @@ function EditQuotePage() {
                 setItems((current) => [
                   ...current,
                   {
-                    description: '',
+                    name: '',
+                    details: '',
                     quantity: '1',
                     unitPrice: '0',
                     taxable: true,
+                    billing: 'one_time',
+                    optional: false,
                   },
                 ])
               }
@@ -260,9 +257,9 @@ function EditQuotePage() {
               <PlusIcon data-icon="inline-start" />
               Add item
             </Button>
-            {breakdown.recurring.lines.length > 0 && (
+            {kept.length > 0 && (
               <p className="text-sm text-muted-foreground">
-                Recurring charges stay as the client requested them.
+                Recurring and optional items stay as they are.
               </p>
             )}
           </CardContent>

@@ -12,6 +12,7 @@ import {
 import { createId } from '#/lib/id'
 import type { ApiPermissions } from '#/lib/api-keys'
 import type { PricingBreakdown } from '#/lib/pricing'
+import type { QuoteSections } from '#/lib/quotes'
 
 // Money is stored in minor units (cents). Tax rates and percentage price
 // modifiers are stored in basis points (1500 = 15%). Dates are `YYYY-MM-DD`
@@ -212,6 +213,11 @@ export const settings = sqliteTable(
     sendLeadDigest: integer('send_lead_digest', { mode: 'boolean' })
       .notNull()
       .default(true),
+    phone: text('phone').notNull().default(''),
+    // Name printed in the signature block of a quote.
+    signerName: text('signer_name').notNull().default(''),
+    // Terms a new quote starts with, one per line.
+    quoteTerms: text('quote_terms').notNull().default(''),
   },
   (t) => [
     check('settings_single_row', sql`${t.id} = 'main'`),
@@ -412,7 +418,18 @@ export const quotes = sqliteTable(
     respondedAt: text('responded_at'),
     contactName: text('contact_name').notNull(),
     contactEmail: text('contact_email').notNull(),
+    contactCompany: text('contact_company').notNull().default(''),
     message: text('message').notNull().default(''),
+    projectTitle: text('project_title').notNull().default(''),
+    projectSubtitle: text('project_subtitle').notNull().default(''),
+    intro: text('intro').notNull().default(''),
+    // One term per line.
+    terms: text('terms').notNull().default(''),
+    // Which optional parts the quote shows. Null on quotes made before the
+    // toggles existed: `quoteSections` gives them the defaults.
+    sections: text('sections', { mode: 'json' }).$type<
+      Partial<QuoteSections>
+    >(),
     selection: text('selection', { mode: 'json' })
       .$type<QuoteSelection>()
       .notNull(),

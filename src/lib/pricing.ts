@@ -15,6 +15,8 @@
  * - Only taxable lines count toward the tax base. The discount reduces the
  *   taxable base pro rata, rounded half up.
  * - Tax is calculated once on the discounted taxable base and rounds half up.
+ * - Optional lines are priced but count toward no subtotal, discount, tax or
+ *   total. The admin adds them to a quote as extras the client may ask for.
  */
 
 type PricingMode = 'fixed' | 'custom'
@@ -80,6 +82,8 @@ export type PricedLine = {
   options: PricedOption[]
   amount: number
   taxable: boolean
+  /** Text shown under the name. Missing on lines saved before it existed. */
+  details?: string
 }
 
 export type PricingErrorCode =
@@ -117,6 +121,8 @@ export type PricingBreakdown = {
   taxAmount: number
   total: number
   recurring: RecurringTotals
+  /** Missing on breakdowns saved before optional lines existed. */
+  optional?: PricedLine[]
 }
 
 export type PricingResult =
@@ -285,12 +291,14 @@ export const calculatePrice = (input: PricingInput): PricingResult => {
 /**
  * Totals for lines that are already priced. `calculatePrice` uses it, and so
  * does an admin edit of a stored quote, which has no catalog to price from.
+ * Optional lines come back untouched and add nothing to any total.
  */
 export const totalsFor = (
   oneTime: PricedLine[],
   recurring: PricedLine[],
   taxRateBps: number,
   discount: number,
+  optional: PricedLine[] = [],
 ): PricingBreakdown => {
   const subtotal = sum(oneTime)
   const discountAmount = Math.min(discount, subtotal)
@@ -316,5 +324,6 @@ export const totalsFor = (
       taxAmount: recurringTax,
       total: recurringSubtotal + recurringTax,
     },
+    optional,
   }
 }

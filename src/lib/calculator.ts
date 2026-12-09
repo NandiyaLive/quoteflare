@@ -1,5 +1,6 @@
 import {
   calculatePrice,
+  type PricedLine,
   type PricingBreakdown,
   type PricingError,
   type PricingErrorCode,
@@ -328,16 +329,27 @@ export function priceSelections(
   })
   if (!result.ok) return { ok: false, reason: 'invalid', errors: result.errors }
 
+  // The quote keeps each service's description as the line's details, so a
+  // later change to the service does not change the quote.
+  const withDetails = (lines: PricedLine[]) =>
+    lines.map((line) => {
+      const details = byId.get(line.serviceId)?.description.trim()
+      return details ? { ...line, details } : line
+    })
+
   return {
     ok: true,
     selections: requested,
     breakdown: {
-      lines: result.lines,
+      lines: withDetails(result.lines),
       subtotal: result.subtotal,
       discountAmount: result.discountAmount,
       taxAmount: result.taxAmount,
       total: result.total,
-      recurring: result.recurring,
+      recurring: {
+        ...result.recurring,
+        lines: withDetails(result.recurring.lines),
+      },
     },
   }
 }

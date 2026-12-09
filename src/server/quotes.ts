@@ -18,14 +18,20 @@ import { displayOf, type DisplayCurrency } from '#/lib/currencies'
 import { formatMinor, minorToDecimal } from '#/lib/decimal'
 import { addDays } from '#/lib/invoices'
 import { createId, createPublicToken, isPublicToken } from '#/lib/id'
-import type { PricingBreakdown } from '#/lib/pricing'
+import {
+  totalsFor,
+  type PricedLine,
+  type PricingBreakdown,
+} from '#/lib/pricing'
 import type { RecurringFormValues } from '#/lib/recurring'
 import {
+  buildQuoteBreakdown,
   EDITABLE_QUOTE_STATUSES,
   INVOICEABLE_QUOTE_STATUSES,
-  repriceQuote,
   type QuoteCreateForLeadInput,
+  type QuoteDocumentInput,
   type QuoteEditInput,
+  type QuoteLinesEditInput,
   PUBLIC_QUOTE_STATUSES,
   SENDABLE_QUOTE_STATUSES,
   quoteInvoiceItems,
@@ -128,6 +134,19 @@ export async function submitQuote(
   return { ok: true, id }
 }
 
+/** The quote columns the admin writes, apart from the priced lines. */
+const documentFields = (input: QuoteDocumentInput) => ({
+  contactName: input.name,
+  contactEmail: input.email,
+  contactCompany: input.company,
+  projectTitle: input.projectTitle,
+  projectSubtitle: input.projectSubtitle,
+  intro: input.intro,
+  terms: input.terms,
+  sections: input.sections,
+  adminNote: input.adminNote,
+})
+
 export type CreateQuoteResult =
   { ok: true; id: string } | { ok: false; error: string }
 
@@ -151,18 +170,20 @@ export async function createQuote(
   // cannot be won does not leave a quote behind.
   const win = input.leadId ? await planLeadWin(db, input.leadId, now) : null
   if (win && !win.ok) return win
-  const breakdown = repriceQuote(input, [], business.taxRateBps, createId)
+  const breakdown = buildQuoteBreakdown(
+    input.items,
+    input.discount,
+    business.taxRateBps,
+  )
   const id = createId()
   await batch(db, [
     db.insert(quotes).values({
       id,
       number: quoteNumberSql,
-      contactName: input.name,
-      contactEmail: input.email,
+      ...documentFields(input),
       selection: [],
       breakdown,
       taxRateBps: business.taxRateBps,
-      adminNote: input.adminNote,
       currency: business.currency,
       total: breakdown.total,
       source: 'admin',
@@ -306,7 +327,11 @@ export async function convertQuoteToInvoice(
         currency: quote.currency,
         displayCurrency: quote.displayCurrency,
         displayRate: quote.displayRate,
-        taxRateBps: business.taxRateBps,
+        // The rate the quote was priced at, so the invoice total matches.
+        // Quotes from before the rate was stored take the current one.
+        taxRateBps: quote.taxRateBps ?? business.taxRateBps,
+        // Already capped at the subtotal.
+        discount: quote.breakdown.discountAmount,
       }),
       ...items.map((item, index) =>
         db.insert(invoiceItems).values({
@@ -618,41 +643,87 @@ export async function saveQuoteNote(
   return { ok: true }
 }
 
+/**
+ * Replaces every item and text field of a quote with the editor's values,
+ * recurring and optional items included.
+ */
 export async function saveQuoteEdit(
   db: Db,
   edit: QuoteEditInput,
 ): Promise<SaveQuoteEditResult> {
   const found = await findEditableQuote(db, edit.id)
   if (!found.ok) return found
-  const { quote } = found
-  const business = await db.query.settings.findFirst()
-  const taxRateBps = quote.taxRateBps ?? business?.taxRateBps ?? 0
-  const breakdown = repriceQuote(
-    edit,
+  const taxRateBps = await quoteTaxRate(db, found.quote)
+  return writeQuoteEdit(
+    db,
+    found.quote,
+    buildQuoteBreakdown(edit.items, edit.discount, taxRateBps),
+    taxRateBps,
+    documentFields(edit),
+  )
+}
+
+/**
+ * Replaces the required one-time lines only, as MCP `update_quote` does.
+ * Recurring lines, optional lines and the text fields stay as they were.
+ * The new lines have no details, because the edit has no field for them.
+ */
+export async function saveQuoteLines(
+  db: Db,
+  edit: QuoteLinesEditInput,
+): Promise<SaveQuoteEditResult> {
+  const found = await findEditableQuote(db, edit.id)
+  if (!found.ok) return found
+  const taxRateBps = await quoteTaxRate(db, found.quote)
+  const lines: PricedLine[] = edit.items.map((item) => ({
+    serviceId: `item-${createId()}`,
+    name: item.description,
+    billing: 'one_time',
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    baseAmount: item.unitPrice * item.quantity,
+    options: [],
+    amount: item.unitPrice * item.quantity,
+    taxable: item.taxable,
+  }))
+  const breakdown = totalsFor(
+    lines,
     found.breakdown.recurring.lines,
     taxRateBps,
-    createId,
+    edit.discount,
+    found.breakdown.optional ?? [],
   )
+  return writeQuoteEdit(db, found.quote, breakdown, taxRateBps, {
+    adminNote: edit.adminNote,
+  })
+}
 
+// A quote keeps the rate it was priced at. Quotes from before the rate was
+// stored take the current one.
+const quoteTaxRate = async (db: Db, quote: { taxRateBps: number | null }) =>
+  quote.taxRateBps ?? (await db.query.settings.findFirst())?.taxRateBps ?? 0
+
+async function writeQuoteEdit(
+  db: Db,
+  quote: { id: string; total: number; currency: string },
+  breakdown: PricingBreakdown,
+  taxRateBps: number,
+  fields: Partial<ReturnType<typeof documentFields>>,
+): Promise<SaveQuoteEditResult> {
   const changed = breakdown.total !== quote.total
   await batch(db, [
     db
       .update(quotes)
-      .set({
-        breakdown,
-        total: breakdown.total,
-        taxRateBps,
-        adminNote: edit.adminNote,
-      })
+      .set({ ...fields, breakdown, total: breakdown.total, taxRateBps })
       .where(
         and(
-          eq(quotes.id, edit.id),
+          eq(quotes.id, quote.id),
           inArray(quotes.status, [...EDITABLE_QUOTE_STATUSES]),
         ),
       ),
     logQuoteEvent(
       db,
-      edit.id,
+      quote.id,
       'edited',
       changed
         ? `Total ${formatMinor(quote.total, quote.currency)} to ${formatMinor(breakdown.total, quote.currency)}`

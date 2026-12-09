@@ -2,11 +2,14 @@ import type { InvoiceStatus, McpApprovalStatus, QuoteStatus } from '#/db/schema'
 import {
   PUBLIC_QUOTE_STATUSES,
   sameQuoteContent,
-  type QuoteEditInput,
+  type QuoteInvoiceItem,
+  type QuoteLinesEditInput,
 } from './quotes'
 
 type InvoiceText = { notes: string; paymentLink: string }
-type QuoteContent = Pick<QuoteEditInput, 'items' | 'discount'>
+type QuoteContent = Pick<QuoteLinesEditInput, 'discount'> & {
+  items: QuoteInvoiceItem[]
+}
 
 /** What each rule compares. `input` is what would be saved, after merging. */
 type Cases = {

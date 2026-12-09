@@ -4,9 +4,13 @@ import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { isCuid } from '#/lib/id'
 import {
+  DEFAULT_QUOTE_SECTIONS,
   quoteCreateSchema,
   quoteEditSchema,
+  quoteLinesEditSchema,
   quoteRequestSchema,
+  quoteSections,
+  toQuoteEditValues,
 } from '#/lib/quotes'
 import { serviceSchema } from '#/lib/services'
 import {
@@ -22,6 +26,7 @@ import {
   expireQuotes,
   listQuoteEvents,
   saveQuoteEdit,
+  saveQuoteLines,
   getPublicQuote,
   respondToQuote,
   getQuote,
@@ -629,15 +634,17 @@ describe('editing a quote', () => {
   const edit = (id: string, over: Record<string, unknown> = {}) =>
     quoteEditSchema.parse({
       id,
+      name: 'Jo',
+      email: 'jo@example.com',
       items: [
         {
-          description: 'Design',
+          name: 'Design',
           quantity: '2',
           unitPrice: '50',
           taxable: true,
         },
         {
-          description: 'Setup',
+          name: 'Setup',
           quantity: '1',
           unitPrice: '20',
           taxable: false,
@@ -699,7 +706,7 @@ describe('creating a quote as the admin', () => {
       email: 'pat@example.com',
       items: [
         {
-          description: 'Design',
+          name: 'Design',
           quantity: '2',
           unitPrice: '50',
           taxable: true,
@@ -999,15 +1006,16 @@ describe('display currency on a submitted quote', () => {
 
 describe('reopening and noting a quote', () => {
   const written = async () => {
-    const result = await createQuote(db, {
-      name: 'Lee',
-      email: 'lee@example.com',
-      items: [
-        { description: 'Work', quantity: 1, unitPrice: 500, taxable: true },
-      ],
-      discount: 0,
-      adminNote: '',
-    })
+    const result = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Lee',
+        email: 'lee@example.com',
+        items: [{ name: 'Work', quantity: '1', unitPrice: '5', taxable: true }],
+        discount: '0',
+        adminNote: '',
+      }),
+    )
     if (!result.ok) throw new Error(result.error)
     return result.id
   }
@@ -1045,5 +1053,201 @@ describe('reopening and noting a quote', () => {
       .set({ status: 'accepted' })
       .where(eq(schema.quotes.id, id))
     expect((await saveQuoteNote(db, id, 'x')).ok).toBe(false)
+  })
+})
+
+describe('quote documents', () => {
+  const document = (over: Record<string, unknown> = {}) => ({
+    name: 'Pat',
+    email: 'pat@example.com',
+    company: 'Pat & Co',
+    projectTitle: 'New website',
+    projectSubtitle: 'Design and build',
+    intro: 'Thanks for asking.',
+    terms: '50% up front\nValid for 30 days',
+    sections: { clientEmail: true, terms: false },
+    items: [
+      {
+        name: 'Site',
+        details: 'Five pages',
+        quantity: '1',
+        unitPrice: '1000',
+        taxable: true,
+      },
+      {
+        name: 'Hosting',
+        quantity: '1',
+        unitPrice: '20',
+        taxable: true,
+        billing: 'monthly',
+      },
+      {
+        name: 'Blog',
+        quantity: '1',
+        unitPrice: '300',
+        taxable: true,
+        optional: true,
+      },
+    ],
+    discount: '0',
+    adminNote: 'Met at the fair',
+    ...over,
+  })
+
+  const created = async () => {
+    const result = await createQuote(db, quoteCreateSchema.parse(document()))
+    if (!result.ok) throw new Error(result.error)
+    return (await getQuote(db, result.id))!
+  }
+
+  it('stores the text fields, toggles and every kind of item', async () => {
+    const quote = await created()
+    expect(quote).toMatchObject({
+      contactName: 'Pat',
+      contactCompany: 'Pat & Co',
+      projectTitle: 'New website',
+      projectSubtitle: 'Design and build',
+      intro: 'Thanks for asking.',
+      terms: '50% up front\nValid for 30 days',
+      adminNote: 'Met at the fair',
+      // The optional Blog adds nothing.
+      total: 110000,
+    })
+    expect(quote.sections).toEqual({
+      ...DEFAULT_QUOTE_SECTIONS,
+      clientEmail: true,
+      terms: false,
+    })
+    const { breakdown } = quote
+    expect(breakdown?.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Site', 'Five pages'],
+    ])
+    expect(breakdown?.recurring.lines.map((l) => l.name)).toEqual(['Hosting'])
+    expect(breakdown?.optional?.map((l) => l.name)).toEqual(['Blog'])
+  })
+
+  it('saves an edit of every field, recurring and optional items included', async () => {
+    const quote = await created()
+    const values = toQuoteEditValues({ ...quote, breakdown: quote.breakdown! })
+    const edit = quoteEditSchema.parse({
+      ...values,
+      company: 'Pat Ltd',
+      intro: 'Here is the revised quote.',
+      sections: { ...values.sections, logo: false },
+      items: [
+        values.items[0],
+        { ...values.items[1], unitPrice: '25' },
+        // Unticking "Optional" makes the Blog part of the total.
+        { ...values.items[2], optional: false },
+        {
+          name: 'Support',
+          quantity: '1',
+          unitPrice: '40',
+          taxable: false,
+          billing: 'yearly',
+          optional: true,
+        },
+      ],
+    })
+    expect(await saveQuoteEdit(db, edit)).toEqual({ ok: true })
+
+    const saved = (await getQuote(db, quote.id))!
+    expect(saved).toMatchObject({
+      contactCompany: 'Pat Ltd',
+      intro: 'Here is the revised quote.',
+      projectTitle: 'New website',
+      total: 143000,
+    })
+    expect(quoteSections(saved.sections).logo).toBe(false)
+    const { breakdown } = saved
+    expect(breakdown?.lines.map((l) => l.name)).toEqual(['Site', 'Blog'])
+    expect(breakdown?.lines[0].details).toBe('Five pages')
+    expect(breakdown?.recurring.lines.map((l) => l.amount)).toEqual([2500])
+    expect(breakdown?.optional?.map((l) => [l.name, l.billing])).toEqual([
+      ['Support', 'yearly'],
+    ])
+
+    // Reading the saved quote back gives the same values, grouped as the
+    // layout shows them: one-time, then recurring, then optional.
+    const [site, hosting, blog, support] = edit.items
+    expect(
+      quoteEditSchema.parse(
+        toQuoteEditValues({ ...saved, breakdown: saved.breakdown! }),
+      ),
+    ).toEqual({ ...edit, items: [site, blog, hosting, support] })
+  })
+
+  it('replaces only the one-time lines through the MCP edit', async () => {
+    const quote = await created()
+    const edit = quoteLinesEditSchema.parse({
+      id: quote.id,
+      items: [
+        {
+          description: 'Landing page',
+          quantity: '1',
+          unitPrice: '500',
+          taxable: true,
+        },
+      ],
+      discount: '0',
+      adminNote: 'Smaller scope',
+    })
+    expect(await saveQuoteLines(db, edit)).toEqual({ ok: true })
+
+    const saved = (await getQuote(db, quote.id))!
+    expect(saved.breakdown?.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Landing page', undefined],
+    ])
+    expect(saved.breakdown?.recurring).toEqual(quote.breakdown?.recurring)
+    expect(saved.breakdown?.optional).toEqual(quote.breakdown?.optional)
+    expect(saved).toMatchObject({
+      contactCompany: quote.contactCompany,
+      intro: quote.intro,
+      terms: quote.terms,
+      sections: quote.sections,
+      adminNote: 'Smaller scope',
+      total: 55000,
+    })
+  })
+
+  it('opens a quote saved before toggles and text fields existed', async () => {
+    const quote = await created()
+    await db
+      .update(schema.quotes)
+      .set({
+        sections: null,
+        status: 'sent',
+        publicToken: 'a'.repeat(32),
+      })
+      .where(eq(schema.quotes.id, quote.id))
+    const legacy = (await getQuote(db, quote.id))!
+    expect(quoteSections(legacy.sections)).toEqual(DEFAULT_QUOTE_SECTIONS)
+    expect(
+      quoteEditSchema.safeParse(
+        toQuoteEditValues({ ...legacy, breakdown: legacy.breakdown! }),
+      ).success,
+    ).toBe(true)
+  })
+
+  it('copies service descriptions into calculator line details', async () => {
+    const web = await create('Web', { description: 'Five pages, responsive' })
+    const extra = await create('Extra')
+    const result = await submitQuote(
+      db,
+      request([
+        { serviceId: web, quantity: 1, optionIds: [] },
+        { serviceId: extra, quantity: 1, optionIds: [] },
+      ]),
+      human,
+    )
+    if (!result.ok) throw new Error(result.error)
+    const quote = (await getQuote(db, result.id))!
+    expect(quote.sections).toBeNull()
+    expect(
+      quote.breakdown?.lines.map((l) => [l.name, l.details ?? null]),
+    ).toEqual([
+      ['Web', 'Five pages, responsive'],
+      ['Extra', null],
+    ])
   })
 })

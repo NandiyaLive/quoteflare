@@ -162,6 +162,7 @@ describe('calculatePrice totals', () => {
       taxAmount: 0,
       total: 0,
       recurring: { lines: [], subtotal: 0, taxAmount: 0, total: 0 },
+      optional: [],
     })
   })
 })
