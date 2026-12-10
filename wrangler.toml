@@ -45,6 +45,11 @@ enabled = true
 # ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:5173"  # comma separated, for /api/public/*
 # VAPID_PUBLIC_KEY = ""  # optional, Web Push key from `bun scripts/generate-vapid-keys.ts`
 # The private key is a secret: `wrangler secret put VAPID_PRIVATE_KEY`.
+# Optional per-run caps of the daily cron. The defaults fit the free plan.
+DAILY_RECURRING_LIMIT = "2"
+DAILY_INVOICE_REMINDER_LIMIT = "20"
+DAILY_QUOTE_REMINDER_LIMIT = "10"
+DAILY_PUSH_DEVICE_LIMIT = "5"
 
 # When you create the D1 database yourself, add database_id.
 [[d1_databases]]

@@ -25,10 +25,12 @@ export const MAX_SCHEDULES_PER_RUN = 2
 
 /**
  * A failed creation batch costs one query and takes no slot, so a few broken
- * schedules cannot hold back the rest. Worst case for the run: 4 failed
+ * schedules cannot hold back the rest. Worst case at the default cap: 4 failed
  * batches and 2 auto-sent invoices, 20 queries.
  */
-export const MAX_SCHEDULE_CANDIDATES = 6
+const SPARE_SCHEDULES = 4
+
+export const MAX_SCHEDULE_CANDIDATES = MAX_SCHEDULES_PER_RUN + SPARE_SCHEDULES
 
 export interface RecurringDeps {
   apiKey: string | undefined
@@ -52,6 +54,7 @@ export async function runRecurringSchedules(
   db: Db,
   deps: RecurringDeps,
   now: Date,
+  limit = MAX_SCHEDULES_PER_RUN,
 ): Promise<RecurringResult> {
   const result: RecurringResult = { created: 0, sent: 0, failed: 0 }
   const today = toIsoDate(now)
@@ -71,10 +74,10 @@ export async function runRecurringSchedules(
       ),
     )
     .orderBy(asc(recurringSchedules.nextRunDate), asc(recurringSchedules.id))
-    .limit(MAX_SCHEDULE_CANDIDATES)
+    .limit(limit + SPARE_SCHEDULES)
 
   for (const { schedule } of due) {
-    if (result.created >= MAX_SCHEDULES_PER_RUN) break
+    if (result.created >= limit) break
     const invoiceId = createId()
     try {
       const claimed = sql`exists (select 1 from ${recurringSchedules} where ${recurringSchedules.id} = ${schedule.id} and ${recurringSchedules.active} = 1 and ${recurringSchedules.nextRunDate} = ${schedule.nextRunDate})`
