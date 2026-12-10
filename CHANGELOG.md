@@ -2,6 +2,16 @@
 
 All notable changes are listed here, newest first. Versions follow semver.
 
+## Unreleased
+
+### Changed
+
+- The reply-to email moved from the General settings to the "Invoice email" card on the Invoicing tab. The saved address is kept.
+
+### Removed
+
+- Opener and follow-up message templates for leads. "Chat" opens the conversation without copying or prefilling a message. The database columns stay, so no migration is needed.
+
 ## 1.9.0 - 2026-12-10
 
 Commits `06ff862` to the release commit.

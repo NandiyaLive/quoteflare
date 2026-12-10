@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_INVOICE_EMAIL,
   fillTemplate,
+  invoiceEmailSettingsSchema,
   invoiceEmailTemplateSchema,
   SAMPLE_VARIABLES,
 } from './email-template'
@@ -31,5 +33,19 @@ describe('invoiceEmailTemplateSchema', () => {
       button: '',
     })
     expect(result.success).toBe(false)
+  })
+})
+
+describe('invoiceEmailSettingsSchema', () => {
+  const replyTo = (replyToEmail: string) =>
+    invoiceEmailSettingsSchema.safeParse({
+      ...DEFAULT_INVOICE_EMAIL,
+      replyToEmail,
+    }).success
+
+  it('accepts an empty reply-to email and rejects a malformed one', () => {
+    expect(replyTo('')).toBe(true)
+    expect(replyTo('billing@acme.example')).toBe(true)
+    expect(replyTo('nope')).toBe(false)
   })
 })

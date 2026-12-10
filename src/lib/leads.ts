@@ -424,16 +424,14 @@ type MessageLinkLead = {
  * Link that opens a chat with the lead. Instagram, Facebook and WhatsApp have
  * a deep link. The rest open the profile. WhatsApp fills in `text`.
  */
-export const messageLink = (lead: MessageLinkLead, text?: string) => {
+export const messageLink = (lead: MessageLinkLead) => {
   switch (lead.platform) {
     case 'instagram':
       return `https://ig.me/m/${lead.handle}`
     case 'facebook':
       return `https://m.me/${lead.handle}`
     case 'whatsapp':
-      return text
-        ? `https://wa.me/${lead.handle}?text=${encodeURIComponent(text)}`
-        : `https://wa.me/${lead.handle}`
+      return `https://wa.me/${lead.handle}`
     default:
       return lead.profileUrl
   }

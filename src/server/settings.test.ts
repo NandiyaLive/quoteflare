@@ -33,7 +33,6 @@ const input = {
   businessName: 'Acme Studio',
   address: '',
   email: '',
-  replyToEmail: 'replies@acme.example',
   currency: 'EUR',
   approvedCurrencies: ['USD', 'GBP'],
   taxRate: '7.25',
@@ -51,8 +50,6 @@ const input = {
   calculatorDescription: '',
   sendReminders: false,
   sendLeadDigest: true,
-  leadOpenerTemplate: '',
-  leadFollowUpTemplate: '',
   phone: '+94 77 123 4567',
   signerName: 'Sam Perera',
   quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
@@ -82,7 +79,6 @@ describe('settings persistence', () => {
     expect(rows[0]).toMatchObject({
       businessName: 'Acme 2',
       taxRateBps: 1000,
-      replyToEmail: 'replies@acme.example',
       currency: 'EUR',
       nextInvoiceNumber: 5,
       phone: '+94 77 123 4567',
@@ -108,35 +104,6 @@ describe('reminder toggle', () => {
   it('rejects a non-boolean value', () => {
     expect(
       settingsSchema.safeParse({ ...input, sendReminders: 'yes' }).success,
-    ).toBe(false)
-  })
-})
-
-describe('lead message templates', () => {
-  it('default to empty and persist when saved', async () => {
-    await saveSettings(db, settingsSchema.parse(input))
-    expect((await loadSettings(db)).values).toMatchObject({
-      leadOpenerTemplate: '',
-      leadFollowUpTemplate: '',
-    })
-    await saveSettings(
-      db,
-      settingsSchema.parse({
-        ...input,
-        leadOpenerTemplate: 'Hi {{name}}',
-        leadFollowUpTemplate: 'Hi again {{handle}}',
-      }),
-    )
-    expect((await loadSettings(db)).values).toMatchObject({
-      leadOpenerTemplate: 'Hi {{name}}',
-      leadFollowUpTemplate: 'Hi again {{handle}}',
-    })
-  })
-
-  it('rejects unknown placeholders', () => {
-    expect(
-      settingsSchema.safeParse({ ...input, leadOpenerTemplate: '{{total}}' })
-        .success,
     ).toBe(false)
   })
 })
@@ -258,18 +225,26 @@ describe('logo storage', () => {
   })
 })
 
-describe('invoice email template', () => {
-  const template = { subject: 'Hi {{number}}', body: 'Pay up', button: 'Open' }
+describe('invoice email', () => {
+  const template = {
+    subject: 'Hi {{number}}',
+    body: 'Pay up',
+    button: 'Open',
+    replyToEmail: 'replies@acme.example',
+  }
 
   it('loads the default text when nothing is saved', async () => {
-    expect(await loadInvoiceEmailTemplate(db)).toEqual(DEFAULT_INVOICE_EMAIL)
+    expect(await loadInvoiceEmailTemplate(db)).toEqual({
+      ...DEFAULT_INVOICE_EMAIL,
+      replyToEmail: '',
+    })
   })
 
   it('refuses to save before the settings row exists', async () => {
     expect(await saveInvoiceEmailTemplate(db, template)).toBe(false)
   })
 
-  it('saves and loads the template, and is untouched by business details saves', async () => {
+  it('saves and loads, and is untouched by business details saves', async () => {
     await saveSettings(db, settingsSchema.parse(input))
     expect(await saveInvoiceEmailTemplate(db, template)).toBe(true)
     await saveSettings(db, settingsSchema.parse({ ...input, taxRate: '1' }))

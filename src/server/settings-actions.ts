@@ -3,6 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { env } from 'cloudflare:workers'
 import { createDb } from '#/db'
 import {
+  invoiceEmailSettingsSchema,
   invoiceEmailTemplateSchema,
   SAMPLE_VARIABLES,
   withDefaults,
@@ -63,7 +64,7 @@ export const updateInvoiceEmailTemplate = createServerFn({ method: 'POST' })
   .validator((input: unknown) => input)
   .middleware([requireAdmin])
   .handler(async ({ data }): Promise<SaveSettingsResult> => {
-    const parsed = invoiceEmailTemplateSchema.safeParse(data)
+    const parsed = invoiceEmailSettingsSchema.safeParse(data)
     if (!parsed.success) {
       return { ok: false, errors: fieldErrors(parsed.error, firstSegment) }
     }

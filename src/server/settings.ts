@@ -11,7 +11,7 @@ import {
 import { bpsToPercent } from '#/lib/decimal'
 import { createId } from '#/lib/id'
 import { isSafeSvg } from '#/lib/svg'
-import { withDefaults, type InvoiceEmailTemplate } from '#/lib/email-template'
+import { withDefaults, type InvoiceEmailSettings } from '#/lib/email-template'
 import { getRates, refreshRates } from './exchange-rates'
 
 const { settings } = schema
@@ -23,7 +23,6 @@ const emptySettings: SettingsFormValues = {
   businessName: '',
   address: '',
   email: '',
-  replyToEmail: '',
   currency: DEFAULT_CURRENCY,
   approvedCurrencies: [],
   taxRate: '0',
@@ -41,8 +40,6 @@ const emptySettings: SettingsFormValues = {
   calculatorDescription: '',
   sendReminders: false,
   sendLeadDigest: true,
-  leadOpenerTemplate: '',
-  leadFollowUpTemplate: '',
   phone: '',
   signerName: '',
   quoteTerms: '',
@@ -55,7 +52,6 @@ export async function loadSettings(db: Db) {
     businessName: row.businessName,
     address: row.address,
     email: row.email,
-    replyToEmail: row.replyToEmail,
     currency: row.currency,
     approvedCurrencies: row.approvedCurrencies,
     taxRate: bpsToPercent(row.taxRateBps),
@@ -73,8 +69,6 @@ export async function loadSettings(db: Db) {
     calculatorDescription: row.calculatorDescription,
     sendReminders: row.sendReminders,
     sendLeadDigest: row.sendLeadDigest,
-    leadOpenerTemplate: row.leadOpenerTemplate,
-    leadFollowUpTemplate: row.leadFollowUpTemplate,
     phone: row.phone,
     signerName: row.signerName,
     quoteTerms: row.quoteTerms,
@@ -109,7 +103,6 @@ export async function saveSettings(db: Db, data: SettingsData) {
     businessName: data.businessName,
     address: data.address,
     email: data.email,
-    replyToEmail: data.replyToEmail,
     currency: data.currency,
     approvedCurrencies: data.approvedCurrencies.filter(
       (code) => code !== data.currency,
@@ -129,8 +122,6 @@ export async function saveSettings(db: Db, data: SettingsData) {
     calculatorDescription: data.calculatorDescription,
     sendReminders: data.sendReminders,
     sendLeadDigest: data.sendLeadDigest,
-    leadOpenerTemplate: data.leadOpenerTemplate,
-    leadFollowUpTemplate: data.leadFollowUpTemplate,
     phone: data.phone,
     signerName: data.signerName,
     quoteTerms: data.quoteTerms,
@@ -238,26 +229,30 @@ export async function readLogo(
 
 export async function loadInvoiceEmailTemplate(
   db: Db,
-): Promise<InvoiceEmailTemplate> {
+): Promise<InvoiceEmailSettings> {
   const row = await db.query.settings.findFirst()
-  return withDefaults({
-    subject: row?.invoiceEmailSubject ?? '',
-    body: row?.invoiceEmailBody ?? '',
-    button: row?.invoiceEmailButton ?? '',
-  })
+  return {
+    ...withDefaults({
+      subject: row?.invoiceEmailSubject ?? '',
+      body: row?.invoiceEmailBody ?? '',
+      button: row?.invoiceEmailButton ?? '',
+    }),
+    replyToEmail: row?.replyToEmail ?? '',
+  }
 }
 
 /** Needs an existing settings row, which the business details form creates. */
 export async function saveInvoiceEmailTemplate(
   db: Db,
-  template: InvoiceEmailTemplate,
+  email: InvoiceEmailSettings,
 ): Promise<boolean> {
   const updated = await db
     .update(settings)
     .set({
-      invoiceEmailSubject: template.subject,
-      invoiceEmailBody: template.body,
-      invoiceEmailButton: template.button,
+      invoiceEmailSubject: email.subject,
+      invoiceEmailBody: email.body,
+      invoiceEmailButton: email.button,
+      replyToEmail: email.replyToEmail,
     })
     .where(eq(settings.id, 'main'))
     .returning({ id: settings.id })
