@@ -4,7 +4,6 @@ import { leadPlatforms } from '#/db/schema'
 export const LEAD_STATS_PERIODS = [30, 90, 365] as const
 export type LeadStatsPeriod = (typeof LEAD_STATS_PERIODS)[number]
 
-/** One `lead_events` row joined with its lead's platform. */
 export type LeadStatsEvent = {
   leadId: string
   platform: LeadPlatform

@@ -6,33 +6,25 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { getQuoteDetail } from '#/server/quote-actions'
-import { ExternalLinkIcon } from 'lucide-react'
+import { ExternalLinkIcon, PrinterIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useConfirm } from '@/components/common/confirm-dialog'
 import BackButton from '@/components/common/back-button'
+import { PrintPortal, printPortal } from '@/components/common/print-portal'
 import PageHeader from '@/components/common/page-header'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { formatDate } from '@/lib/format'
-import { ConvertedAmount } from '@/components/common/converted-amount'
+import { StoredQuoteDocument } from '@/components/quote/stored-quote-document'
 import { formatMinor } from '#/lib/decimal'
 import {
   MAX_ADVANCE_PERCENT,
   MIN_ADVANCE_PERCENT,
   todayIso,
 } from '#/lib/invoices'
-import type { PricedLine } from '#/lib/pricing'
 import {
   EDITABLE_QUOTE_STATUSES,
   INVOICEABLE_QUOTE_STATUSES,
@@ -42,7 +34,6 @@ import {
   SENDABLE_QUOTE_STATUSES,
 } from '#/lib/quotes'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
-import { BILLING_LABELS } from '#/lib/services'
 import {
   convertQuoteAction,
   sendQuoteAction,
@@ -65,60 +56,9 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/')({
   component: QuotePage,
 })
 
-function LinesTable({
-  lines,
-  currency,
-  recurring,
-}: {
-  lines: PricedLine[]
-  currency: string
-  recurring?: boolean
-}) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Item</TableHead>
-          <TableHead className="text-right">Qty</TableHead>
-          <TableHead className="text-right">Unit price</TableHead>
-          <TableHead className="text-right">Amount</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {lines.map((line) => (
-          <TableRow key={line.serviceId}>
-            <TableCell>
-              <div className="font-medium">
-                {line.name}
-                {recurring && (
-                  <span className="font-normal text-muted-foreground">
-                    {' '}
-                    ({BILLING_LABELS[line.billing].toLowerCase()})
-                  </span>
-                )}
-              </div>
-              {line.options.map((option) => (
-                <div key={option.optionId} className="text-muted-foreground">
-                  {option.name}: {formatMinor(option.amount, currency)}
-                </div>
-              ))}
-            </TableCell>
-            <TableCell className="text-right">{line.quantity}</TableCell>
-            <TableCell className="text-right">
-              {formatMinor(line.unitPrice, currency)}
-            </TableCell>
-            <TableCell className="text-right">
-              {formatMinor(line.amount, currency)}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
 function QuotePage() {
-  const { quote, invoice, events } = Route.useLoaderData()
+  const { quote, invoice, events, business, fallbackTaxRateBps } =
+    Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -148,6 +88,14 @@ function QuotePage() {
   const showLink =
     quote.publicToken &&
     (PUBLIC_QUOTE_STATUSES as readonly string[]).includes(quote.status)
+
+  const quoteDocument = breakdown && (
+    <StoredQuoteDocument
+      quote={{ ...quote, breakdown }}
+      business={business}
+      fallbackTaxRateBps={fallbackTaxRateBps}
+    />
+  )
 
   const { confirm, dialog } = useConfirm()
 
@@ -241,7 +189,7 @@ function QuotePage() {
   }
 
   return (
-    <>
+    <div className="flex w-full flex-col gap-8">
       <PageHeader
         back={
           <BackButton
@@ -291,6 +239,15 @@ function QuotePage() {
                 ` (${RECURRING_INTERVAL_LABELS[interval]})`}
             </Button>
           ))}
+        {breakdown && (
+          <Button
+            variant="outline"
+            onClick={() => printPortal(quote.number ?? quote.id)}
+          >
+            <PrinterIcon data-icon="inline-start" />
+            Print
+          </Button>
+        )}
         {canDismiss && (
           <Button
             variant="outline"
@@ -341,55 +298,13 @@ function QuotePage() {
           </Button>
         )}
       </PageHeader>
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Items</CardTitle>
-          </CardHeader>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
+        <Card>
           <CardContent className="flex flex-col gap-6">
             {breakdown ? (
-              <>
-                <LinesTable lines={breakdown.lines} currency={currency} />
-                {breakdown.recurring.lines.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-sm font-medium">Recurring charges</p>
-                    <LinesTable
-                      lines={breakdown.recurring.lines}
-                      currency={currency}
-                      recurring
-                    />
-                    <p className="text-right text-sm">
-                      Recurring total{' '}
-                      <span data-testid="quote-recurring-total">
-                        {formatMinor(breakdown.recurring.total, currency)}
-                      </span>
-                    </p>
-                  </div>
-                )}
-                <Separator />
-                <dl className="ml-auto flex w-full max-w-xs flex-col gap-1 text-sm">
-                  <div className="flex justify-between gap-4">
-                    <dt>Subtotal</dt>
-                    <dd>{formatMinor(breakdown.subtotal, currency)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt>Tax</dt>
-                    <dd>{formatMinor(breakdown.taxAmount, currency)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4 text-base font-semibold">
-                    <dt>Total</dt>
-                    <dd data-testid="quote-total" className="text-right">
-                      {formatMinor(quote.total, currency)}
-                      <ConvertedAmount
-                        minor={quote.total}
-                        currency={currency}
-                        record={quote}
-                        showRate
-                      />
-                    </dd>
-                  </div>
-                </dl>
-              </>
+              <div data-testid="quote-preview" className="overflow-x-auto">
+                {quoteDocument}
+              </div>
             ) : (
               <p className="text-muted-foreground">
                 No itemised breakdown was stored. Total{' '}
@@ -531,7 +446,8 @@ function QuotePage() {
           )}
         </div>
       </div>
+      {quoteDocument && <PrintPortal>{quoteDocument}</PrintPortal>}
       {dialog}
-    </>
+    </div>
   )
 }

@@ -2,14 +2,20 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { isCuid } from '#/lib/id'
+import { createPublicToken, isCuid } from '#/lib/id'
 import {
+  DEFAULT_QUOTE_SECTIONS,
   quoteCreateSchema,
   quoteEditSchema,
+  quoteLinesEditSchema,
   quoteRequestSchema,
+  quoteSections,
+  toQuoteDocumentValues,
+  toQuoteEditValues,
 } from '#/lib/quotes'
 import { serviceSchema } from '#/lib/services'
 import {
+  MAX_QUOTE_REMINDERS_PER_RUN,
   sendQuoteEmails,
   sendQuoteReminders,
   sendQuoteResponseEmail,
@@ -22,10 +28,12 @@ import {
   expireQuotes,
   listQuoteEvents,
   saveQuoteEdit,
+  saveQuoteLines,
   getPublicQuote,
   respondToQuote,
   getQuote,
   listQuotes,
+  loadQuoteEditorContext,
   reopenQuote,
   saveQuoteNote,
   setQuoteStatus,
@@ -465,6 +473,14 @@ describe('quote lifecycle', () => {
     if (!result.ok) throw new Error(result.error)
     return (await getQuote(db, quoteId))!
   }
+  // The version the public page showed, which an answer has to send back.
+  const versionOf = async (token: string, today: string) =>
+    (await getPublicQuote(db, token, today))?.quote.version ?? ''
+  const answer = async (
+    token: string,
+    response: 'accepted' | 'declined',
+    today: string,
+  ) => respondToQuote(db, token, response, today, await versionOf(token, today))
 
   it('emails the link, sets the validity date and marks the quote sent', async () => {
     const sent: { to: string[]; html: string }[] = []
@@ -519,6 +535,150 @@ describe('quote lifecycle', () => {
     expect(await getPublicQuote(db, 'not-a-token', '2026-06-02')).toBeNull()
   })
 
+  it('gives the public page the text, toggles, date and business details', async () => {
+    const quoteId = await submit()
+    await db
+      .update(schema.quotes)
+      .set({
+        contactCompany: 'Acme Ltd',
+        projectTitle: 'Site',
+        projectSubtitle: 'Phase 1',
+        intro: 'Hello',
+        terms: 'Net 14',
+        sections: { logo: false, clientEmail: true },
+        taxRateBps: 1500,
+      })
+      .where(eq(schema.quotes.id, quoteId))
+    await db
+      .update(schema.settings)
+      .set({ phone: '+94 11 000 0000', signerName: 'Sam' })
+    const quote = await sendOut(quoteId)
+    const view = await getPublicQuote(db, quote.publicToken!, '2026-06-02')
+    expect(view?.quote).toMatchObject({
+      clientEmail: 'jo@example.com',
+      clientCompany: 'Acme Ltd',
+      projectTitle: 'Site',
+      projectSubtitle: 'Phase 1',
+      intro: 'Hello',
+      terms: 'Net 14',
+      taxRateBps: 1500,
+      sentAt: quote.sentAt,
+      sections: { logo: false, businessPhone: true },
+    })
+    expect(view?.business).toMatchObject({
+      phone: '+94 11 000 0000',
+      signerName: 'Sam',
+    })
+    expect(view?.breakdown.optional ?? []).toEqual([])
+  })
+
+  it('leaves out of the public page every part the toggles hide', async () => {
+    const quoteId = await submit()
+    const stored = (await getQuote(db, quoteId))!.breakdown!
+    const extra = {
+      ...stored.lines[0],
+      serviceId: 'extra-1',
+      name: 'HIDDEN-EXTRA',
+      details: 'HIDDEN-EXTRA-DETAILS',
+    }
+    await db
+      .update(schema.quotes)
+      .set({
+        contactEmail: 'hidden-client@example.test',
+        contactCompany: 'HIDDEN-COMPANY',
+        projectTitle: 'HIDDEN-PROJECT',
+        projectSubtitle: 'HIDDEN-SUBTITLE',
+        intro: 'HIDDEN-INTRO',
+        terms: 'HIDDEN-TERMS',
+        taxRateBps: 1500,
+        breakdown: {
+          ...stored,
+          lines: stored.lines.map((line) => ({
+            ...line,
+            details: 'HIDDEN-DETAILS',
+          })),
+          optional: [extra],
+        },
+        sections: Object.fromEntries(
+          Object.keys(DEFAULT_QUOTE_SECTIONS).map((key) => [key, false]),
+        ),
+      })
+      .where(eq(schema.quotes.id, quoteId))
+    await db.update(schema.settings).set({
+      email: 'hidden-business@example.test',
+      phone: 'HIDDEN-PHONE',
+      address: 'HIDDEN-ADDRESS',
+      signerName: 'HIDDEN-SIGNER',
+      logoKey: 'logo.png',
+    })
+    const quote = await sendOut(quoteId)
+    const view = (await getPublicQuote(db, quote.publicToken!, '2026-06-02'))!
+    expect(JSON.stringify(view)).not.toMatch(/HIDDEN|hidden-/)
+    expect(JSON.stringify(view)).not.toContain(quote.sentAt!)
+    expect(JSON.stringify(view)).not.toContain('2026-07-01')
+    expect(view.quote).toMatchObject({
+      taxRateBps: 0,
+      sentAt: null,
+      validUntil: null,
+      // What the page still shows stays.
+      number: quote.number,
+      total: quote.total,
+    })
+    expect(view.contactName).toBe('Jo')
+    expect(view.business).toMatchObject({ name: 'Acme', hasLogo: false })
+    expect(view.breakdown.taxAmount).toBe(0)
+    expect(view.breakdown.lines.map((line) => line.name)).toEqual(
+      stored.lines.map((line) => line.name),
+    )
+    expect(view.breakdown.optional).toEqual([])
+  })
+
+  it('refuses an answer to a quote that changed after the client opened it', async () => {
+    const quote = await sendOut(await submit())
+    const token = quote.publicToken!
+    const seen = await versionOf(token, '2026-06-02')
+    expect(seen).toMatch(/^[0-9a-f]{64}$/)
+
+    // A note only the admin sees leaves the version alone.
+    expect(await saveQuoteNote(db, quote.id, 'Call on Monday')).toEqual({
+      ok: true,
+    })
+    expect(await versionOf(token, '2026-06-02')).toBe(seen)
+
+    // A new price, or new terms at the same price, does not.
+    for (const change of [
+      { total: quote.total + 5000 },
+      { terms: 'Payment in full up front' },
+    ]) {
+      await db
+        .update(schema.quotes)
+        .set(change)
+        .where(eq(schema.quotes.id, quote.id))
+      const result = await respondToQuote(
+        db,
+        token,
+        'accepted',
+        '2026-06-02',
+        seen,
+      )
+      expect(result).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('changed'),
+      })
+      expect(await getQuote(db, quote.id)).toMatchObject({
+        status: 'sent',
+        respondedAt: null,
+      })
+    }
+
+    const latest = await versionOf(token, '2026-06-02')
+    expect(latest).not.toBe(seen)
+    expect(
+      await respondToQuote(db, token, 'accepted', '2026-06-02', latest),
+    ).toMatchObject({ ok: true, status: 'accepted' })
+    expect((await getQuote(db, quote.id))?.status).toBe('accepted')
+  })
+
   it('reports a lapsed quote as expired before the daily job runs', async () => {
     const quote = await sendOut(await submit())
     const view = await getPublicQuote(db, quote.publicToken!, '2026-07-02')
@@ -528,26 +688,19 @@ describe('quote lifecycle', () => {
   it('accepts on the last valid day and records the answer once', async () => {
     const quote = await sendOut(await submit())
     const token = quote.publicToken!
-    expect(
-      await respondToQuote(db, token, 'accepted', '2026-07-01'),
-    ).toMatchObject({
+    expect(await answer(token, 'accepted', '2026-07-01')).toMatchObject({
       ok: true,
       status: 'accepted',
     })
     expect((await getQuote(db, quote.id))?.respondedAt).not.toBeNull()
-    const again = await respondToQuote(db, token, 'declined', '2026-07-01')
+    const again = await answer(token, 'declined', '2026-07-01')
     expect(again).toMatchObject({ ok: false })
     expect((await getQuote(db, quote.id))?.status).toBe('accepted')
   })
 
   it('refuses an answer after the validity date', async () => {
     const quote = await sendOut(await submit())
-    const result = await respondToQuote(
-      db,
-      quote.publicToken!,
-      'accepted',
-      '2026-07-02',
-    )
+    const result = await answer(quote.publicToken!, 'accepted', '2026-07-02')
     expect(result).toMatchObject({
       ok: false,
       error: expect.stringContaining('expired'),
@@ -559,7 +712,7 @@ describe('quote lifecycle', () => {
     const quoteId = await submit()
     await db.update(schema.quotes).set({ publicToken: 'b'.repeat(32) })
     expect(
-      await respondToQuote(db, 'b'.repeat(32), 'accepted', '2026-06-01'),
+      await answer('b'.repeat(32), 'accepted', '2026-06-01'),
     ).toMatchObject({
       ok: false,
       error: 'Quote not found.',
@@ -598,7 +751,7 @@ describe('quote lifecycle', () => {
   it('tells the business how the client answered', async () => {
     await db.update(schema.settings).set({ email: 'owner@example.com' })
     const quote = await sendOut(await submit())
-    await respondToQuote(db, quote.publicToken!, 'accepted', '2026-06-02')
+    await answer(quote.publicToken!, 'accepted', '2026-06-02')
     const sent: { to: string[]; html: string }[] = []
     await sendQuoteResponseEmail(db, deps(sent), quote.id)
     expect(sent.map((m) => m.to)).toEqual([['owner@example.com']])
@@ -608,10 +761,25 @@ describe('quote lifecycle', () => {
 
   it('converts an accepted quote to an invoice', async () => {
     const quote = await sendOut(await submit())
-    await respondToQuote(db, quote.publicToken!, 'accepted', '2026-06-02')
+    await answer(quote.publicToken!, 'accepted', '2026-06-02')
     const result = await convertQuoteToInvoice(db, quote.id, '2026-06-03')
     expect(result).toMatchObject({ ok: true, created: true })
     expect((await getQuote(db, quote.id))?.status).toBe('converted')
+  })
+
+  it('does not invoice a declined quote', async () => {
+    const quote = await sendOut(await submit())
+    await answer(quote.publicToken!, 'declined', '2026-06-02')
+    const result = await convertQuoteToInvoice(db, quote.id, '2026-06-03')
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('declined'),
+    })
+    expect(await db.select().from(schema.invoices)).toEqual([])
+    expect((await getQuote(db, quote.id))?.status).toBe('declined')
+    expect(
+      (await listQuoteEvents(db, quote.id)).map((event) => event.type),
+    ).not.toContain('converted')
   })
 })
 
@@ -629,15 +797,17 @@ describe('editing a quote', () => {
   const edit = (id: string, over: Record<string, unknown> = {}) =>
     quoteEditSchema.parse({
       id,
+      name: 'Jo',
+      email: 'jo@example.com',
       items: [
         {
-          description: 'Design',
+          name: 'Design',
           quantity: '2',
           unitPrice: '50',
           taxable: true,
         },
         {
-          description: 'Setup',
+          name: 'Setup',
           quantity: '1',
           unitPrice: '20',
           taxable: false,
@@ -699,7 +869,7 @@ describe('creating a quote as the admin', () => {
       email: 'pat@example.com',
       items: [
         {
-          description: 'Design',
+          name: 'Design',
           quantity: '2',
           unitPrice: '50',
           taxable: true,
@@ -856,6 +1026,103 @@ describe('quote reminders', () => {
       await sendQuoteReminders(db, deps, new Date('2026-07-24T00:00:00Z')),
     ).toEqual({ sent: 1, failed: 0 })
   })
+
+  const addSentQuote = async (email: string, validUntil: string) => {
+    const [row] = await db
+      .insert(schema.quotes)
+      .values({
+        contactName: 'Jo',
+        contactEmail: email,
+        selection: [],
+        total: 100,
+        status: 'sent',
+        validUntil,
+        sentAt: '2026-06-01T00:00:00.000Z',
+        publicToken: createPublicToken(),
+      })
+      .returning({ id: schema.quotes.id })
+    return row.id
+  }
+  const logsOf = (quoteId: string) =>
+    db
+      .select()
+      .from(schema.emailLog)
+      .where(eq(schema.emailLog.quoteId, quoteId))
+  const remindedEvents = async (quoteId: string) =>
+    (await listQuoteEvents(db, quoteId)).filter((e) => e.type === 'reminded')
+
+  it('logs failures, keeps a pending row as a block and retries the rest', async () => {
+    await db.update(schema.settings).set({ sendReminders: true })
+    sentMail.length = 0
+    const failing = await addSentQuote('jo@example.com', '2026-06-30')
+    const interrupted = await addSentQuote('pat@example.com', '2026-06-30')
+    await db.insert(schema.emailLog).values({
+      quoteId: interrupted,
+      type: 'quote_reminder',
+      toAddress: 'pat@example.com',
+      status: 'pending',
+    })
+    const rejecting = {
+      ...deps,
+      fetcher: (async () =>
+        Response.json({ message: 'no' }, { status: 422 })) as typeof fetch,
+    }
+    const day = new Date('2026-06-28T00:00:00Z')
+
+    expect(await sendQuoteReminders(db, rejecting, day)).toEqual({
+      sent: 0,
+      failed: 1,
+    })
+    expect((await logsOf(failing)).map((l) => l.status)).toEqual(['failed'])
+    expect(await remindedEvents(failing)).toHaveLength(0)
+
+    expect(await sendQuoteReminders(db, deps, day)).toEqual({
+      sent: 1,
+      failed: 0,
+    })
+    expect((await logsOf(failing)).map((l) => l.status).sort()).toEqual([
+      'failed',
+      'sent',
+    ])
+    expect(await remindedEvents(failing)).toHaveLength(1)
+    expect(await logsOf(interrupted)).toHaveLength(1)
+    expect(await remindedEvents(interrupted)).toHaveLength(0)
+    expect(sentMail.map((m) => m.to[0])).toEqual(['jo@example.com'])
+  })
+
+  it('caps a run, tries fresh quotes first and leaves the rest for later', async () => {
+    await db.update(schema.settings).set({ sendReminders: true })
+    const failing: string[] = []
+    for (let i = 0; i < MAX_QUOTE_REMINDERS_PER_RUN; i++) {
+      failing.push(await addSentQuote('bad@example.com', '2026-06-28'))
+    }
+    // Invalid addresses are skipped without taking a slot.
+    for (let i = 0; i < MAX_QUOTE_REMINDERS_PER_RUN; i++) {
+      await addSentQuote('not an email', '2026-06-28')
+    }
+    const day = new Date('2026-06-28T00:00:00Z')
+    const picky = {
+      ...deps,
+      fetcher: (async (url: unknown, init?: RequestInit) =>
+        String(init?.body).includes('bad@example.com')
+          ? Response.json({ message: 'no' }, { status: 422 })
+          : deps.fetcher(url as string, init)) as typeof fetch,
+    }
+    expect(await sendQuoteReminders(db, picky, day)).toEqual({
+      sent: 0,
+      failed: MAX_QUOTE_REMINDERS_PER_RUN,
+    })
+
+    const fresh: string[] = []
+    for (let i = 0; i < 3; i++) {
+      fresh.push(await addSentQuote(`fresh${i}@example.com`, '2026-06-30'))
+    }
+    expect(await sendQuoteReminders(db, picky, day)).toEqual({
+      sent: 3,
+      failed: MAX_QUOTE_REMINDERS_PER_RUN - 3,
+    })
+    for (const id of fresh) expect(await remindedEvents(id)).toHaveLength(1)
+  })
 })
 
 describe('spam and duplicate protection', () => {
@@ -948,6 +1215,30 @@ describe('dismissing quotes in bulk', () => {
     expect((await listQuoteEvents(db, ids[0]))[0].type).toBe('dismissed')
     expect(await dismissQuotes(db, ids)).toEqual([])
   })
+
+  // D1 binds at most 100 values per statement, and the list allows 100 ids.
+  it('dismisses the largest selection the list allows', async () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `bulk-${i}`)
+    for (const id of ids) {
+      await db.insert(schema.quotes).values({
+        id,
+        contactName: 'Jo',
+        contactEmail: 'jo@example.com',
+        selection: [],
+        total: 100,
+      })
+    }
+    const dismissed = await dismissQuotes(db, ids)
+    expect(dismissed.sort()).toEqual([...ids].sort())
+    const events = await db
+      .select()
+      .from(schema.quoteEvents)
+      .where(eq(schema.quoteEvents.type, 'dismissed'))
+    expect(events.map((event) => event.quoteId).sort()).toEqual([...ids].sort())
+    expect(
+      (await listQuotes(db, 'dismissed')).map((quote) => quote.id).sort(),
+    ).toEqual([...ids].sort())
+  })
 })
 
 describe('display currency on a submitted quote', () => {
@@ -999,15 +1290,16 @@ describe('display currency on a submitted quote', () => {
 
 describe('reopening and noting a quote', () => {
   const written = async () => {
-    const result = await createQuote(db, {
-      name: 'Lee',
-      email: 'lee@example.com',
-      items: [
-        { description: 'Work', quantity: 1, unitPrice: 500, taxable: true },
-      ],
-      discount: 0,
-      adminNote: '',
-    })
+    const result = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Lee',
+        email: 'lee@example.com',
+        items: [{ name: 'Work', quantity: '1', unitPrice: '5', taxable: true }],
+        discount: '0',
+        adminNote: '',
+      }),
+    )
     if (!result.ok) throw new Error(result.error)
     return result.id
   }
@@ -1045,5 +1337,263 @@ describe('reopening and noting a quote', () => {
       .set({ status: 'accepted' })
       .where(eq(schema.quotes.id, id))
     expect((await saveQuoteNote(db, id, 'x')).ok).toBe(false)
+  })
+})
+
+describe('quote documents', () => {
+  const document = (over: Record<string, unknown> = {}) => ({
+    name: 'Pat',
+    email: 'pat@example.com',
+    company: 'Pat & Co',
+    projectTitle: 'New website',
+    projectSubtitle: 'Design and build',
+    intro: 'Thanks for asking.',
+    terms: '50% up front\nValid for 30 days',
+    sections: { clientEmail: true, terms: false },
+    items: [
+      {
+        name: 'Site',
+        details: 'Five pages',
+        quantity: '1',
+        unitPrice: '1000',
+        taxable: true,
+      },
+      {
+        name: 'Hosting',
+        quantity: '1',
+        unitPrice: '20',
+        taxable: true,
+        billing: 'monthly',
+      },
+      {
+        name: 'Blog',
+        quantity: '1',
+        unitPrice: '300',
+        taxable: true,
+        optional: true,
+      },
+    ],
+    discount: '0',
+    adminNote: 'Met at the fair',
+    ...over,
+  })
+
+  const created = async () => {
+    const result = await createQuote(db, quoteCreateSchema.parse(document()))
+    if (!result.ok) throw new Error(result.error)
+    return (await getQuote(db, result.id))!
+  }
+
+  it('stores the text fields, toggles and every kind of item', async () => {
+    const quote = await created()
+    expect(quote).toMatchObject({
+      contactName: 'Pat',
+      contactCompany: 'Pat & Co',
+      projectTitle: 'New website',
+      projectSubtitle: 'Design and build',
+      intro: 'Thanks for asking.',
+      terms: '50% up front\nValid for 30 days',
+      adminNote: 'Met at the fair',
+      // The optional Blog adds nothing.
+      total: 110000,
+    })
+    expect(quote.sections).toEqual({
+      ...DEFAULT_QUOTE_SECTIONS,
+      clientEmail: true,
+      terms: false,
+    })
+    const { breakdown } = quote
+    expect(breakdown?.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Site', 'Five pages'],
+    ])
+    expect(breakdown?.recurring.lines.map((l) => l.name)).toEqual(['Hosting'])
+    expect(breakdown?.optional?.map((l) => l.name)).toEqual(['Blog'])
+  })
+
+  it('saves an edit of every field, recurring and optional items included', async () => {
+    const quote = await created()
+    const values = toQuoteEditValues({ ...quote, breakdown: quote.breakdown! })
+    const edit = quoteEditSchema.parse({
+      ...values,
+      company: 'Pat Ltd',
+      intro: 'Here is the revised quote.',
+      sections: { ...values.sections, logo: false },
+      items: [
+        values.items[0],
+        { ...values.items[1], unitPrice: '25' },
+        // Unticking "Optional" makes the Blog part of the total.
+        { ...values.items[2], optional: false },
+        {
+          name: 'Support',
+          quantity: '1',
+          unitPrice: '40',
+          taxable: false,
+          billing: 'yearly',
+          optional: true,
+        },
+      ],
+    })
+    expect(await saveQuoteEdit(db, edit)).toEqual({ ok: true })
+
+    const saved = (await getQuote(db, quote.id))!
+    expect(saved).toMatchObject({
+      contactCompany: 'Pat Ltd',
+      intro: 'Here is the revised quote.',
+      projectTitle: 'New website',
+      total: 143000,
+    })
+    expect(quoteSections(saved.sections).logo).toBe(false)
+    const { breakdown } = saved
+    expect(breakdown?.lines.map((l) => l.name)).toEqual(['Site', 'Blog'])
+    expect(breakdown?.lines[0].details).toBe('Five pages')
+    expect(breakdown?.recurring.lines.map((l) => l.amount)).toEqual([2500])
+    expect(breakdown?.optional?.map((l) => [l.name, l.billing])).toEqual([
+      ['Support', 'yearly'],
+    ])
+
+    // Reading the saved quote back gives the same values, grouped as the
+    // layout shows them: one-time, then recurring, then optional.
+    const [site, hosting, blog, support] = edit.items
+    expect(
+      quoteEditSchema.parse(
+        toQuoteEditValues({ ...saved, breakdown: saved.breakdown! }),
+      ),
+    ).toEqual({ ...edit, items: [site, blog, hosting, support] })
+  })
+
+  it('replaces only the one-time lines through the MCP edit', async () => {
+    const quote = await created()
+    const edit = quoteLinesEditSchema.parse({
+      id: quote.id,
+      items: [
+        {
+          description: 'Landing page',
+          quantity: '1',
+          unitPrice: '500',
+          taxable: true,
+        },
+      ],
+      discount: '0',
+      adminNote: 'Smaller scope',
+    })
+    expect(await saveQuoteLines(db, edit)).toEqual({ ok: true })
+
+    const saved = (await getQuote(db, quote.id))!
+    expect(saved.breakdown?.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Landing page', undefined],
+    ])
+    expect(saved.breakdown?.recurring).toEqual(quote.breakdown?.recurring)
+    expect(saved.breakdown?.optional).toEqual(quote.breakdown?.optional)
+    expect(saved).toMatchObject({
+      contactCompany: quote.contactCompany,
+      intro: quote.intro,
+      terms: quote.terms,
+      sections: quote.sections,
+      adminNote: 'Smaller scope',
+      total: 55000,
+    })
+  })
+
+  it('opens a quote saved before toggles and text fields existed', async () => {
+    const quote = await created()
+    await db
+      .update(schema.quotes)
+      .set({
+        sections: null,
+        status: 'sent',
+        publicToken: 'a'.repeat(32),
+      })
+      .where(eq(schema.quotes.id, quote.id))
+    const legacy = (await getQuote(db, quote.id))!
+    expect(quoteSections(legacy.sections)).toEqual(DEFAULT_QUOTE_SECTIONS)
+    expect(
+      quoteEditSchema.safeParse(
+        toQuoteEditValues({ ...legacy, breakdown: legacy.breakdown! }),
+      ).success,
+    ).toBe(true)
+  })
+
+  it('keeps every field and toggle through save, reload and a second edit', async () => {
+    const quote = await created()
+    const first = toQuoteDocumentValues({
+      ...quote,
+      breakdown: quote.breakdown!,
+    })
+    // What the editor sends: the loaded values, parsed again on the server.
+    const saved = quoteEditSchema.parse({ ...first, id: quote.id })
+    expect(await saveQuoteEdit(db, saved)).toEqual({ ok: true })
+
+    const reloaded = (await getQuote(db, quote.id))!
+    const second = toQuoteDocumentValues({
+      ...reloaded,
+      breakdown: reloaded.breakdown!,
+    })
+    expect(second).toEqual(first)
+    expect(second.sections).toMatchObject({ clientEmail: true, terms: false })
+    expect(second.items.map((i) => [i.name, i.billing, i.optional])).toEqual([
+      ['Site', 'one_time', false],
+      ['Hosting', 'monthly', false],
+      ['Blog', 'one_time', true],
+    ])
+    expect(reloaded.total).toBe(quote.total)
+  })
+
+  it('gives the editor its pickers, preview details and defaults', async () => {
+    await db
+      .update(schema.settings)
+      .set({
+        phone: '+94 77 123 4567',
+        signerName: 'Sam',
+        quoteTerms: 'Prices are in LKR.',
+        quoteValidityDays: 14,
+      })
+      .where(eq(schema.settings.id, 'main'))
+    await create('Hosting', {
+      description: 'Managed hosting',
+      billing: 'monthly',
+      unitPrice: '25',
+      minQuantity: '2',
+      taxable: false,
+    })
+    const context = await loadQuoteEditorContext(db)
+    expect(context).toMatchObject({
+      business: { name: 'Acme', phone: '+94 77 123 4567', signerName: 'Sam' },
+      taxRateBps: 1000,
+      currency: 'LKR',
+      quoteValidityDays: 14,
+      defaultTerms: 'Prices are in LKR.',
+    })
+    expect(context.services).toEqual([
+      expect.objectContaining({
+        name: 'Hosting',
+        description: 'Managed hosting',
+        billing: 'monthly',
+        unitPrice: 2500,
+        minQuantity: 2,
+        taxable: false,
+      }),
+    ])
+  })
+
+  it('copies service descriptions into calculator line details', async () => {
+    const web = await create('Web', { description: 'Five pages, responsive' })
+    const extra = await create('Extra')
+    const result = await submitQuote(
+      db,
+      request([
+        { serviceId: web, quantity: 1, optionIds: [] },
+        { serviceId: extra, quantity: 1, optionIds: [] },
+      ]),
+      human,
+    )
+    if (!result.ok) throw new Error(result.error)
+    const quote = (await getQuote(db, result.id))!
+    expect(quote.sections).toBeNull()
+    expect(
+      quote.breakdown?.lines.map((l) => [l.name, l.details ?? null]),
+    ).toEqual([
+      ['Web', 'Five pages, responsive'],
+      ['Extra', null],
+    ])
   })
 })

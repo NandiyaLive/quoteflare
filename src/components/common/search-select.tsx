@@ -13,11 +13,7 @@ export type SearchSelectOption = {
   disabled?: boolean
 }
 
-/**
- * A searchable single-choice picker for lists that can grow long, such as
- * clients and services. Pass `value={null}` for an action picker that
- * clears after each choice.
- */
+/** Pass `value={null}` for an action picker that clears after each choice. */
 export function SearchSelect({
   id,
   value,

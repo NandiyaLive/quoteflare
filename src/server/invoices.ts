@@ -380,6 +380,32 @@ export async function updateInvoice(
   return { ok: true, id, number: existing.number }
 }
 
+/**
+ * The update matches on the status the caller read, so a concurrent change
+ * makes it a no-op instead of an unchecked transition. It returns no row then.
+ * The caller checks that `from` may move to `to`.
+ */
+export const statusUpdate = (
+  db: Db,
+  id: string,
+  from: InvoiceStatus,
+  to: InvoiceStatus,
+  token: string,
+) =>
+  db
+    .update(invoices)
+    .set({
+      status: to,
+      ...(to === 'sent'
+        ? {
+            publicToken: sql`coalesce(${invoices.publicToken}, ${token})`,
+            sentAt: sql`coalesce(${invoices.sentAt}, ${new Date().toISOString()})`,
+          }
+        : {}),
+    })
+    .where(and(eq(invoices.id, id), eq(invoices.status, from)))
+    .returning({ status: invoices.status, publicToken: invoices.publicToken })
+
 export async function changeInvoiceStatus(
   db: Db,
   id: string,
@@ -395,22 +421,7 @@ export async function changeInvoiceStatus(
     }
   }
 
-  // The update matches on the status read above, so a concurrent change
-  // makes this a no-op instead of an unchecked transition.
-  const [updated] = await db
-    .update(invoices)
-    .set({
-      status: to,
-      ...(to === 'sent'
-        ? {
-            publicToken: sql`coalesce(${invoices.publicToken}, ${token})`,
-            sentAt: sql`coalesce(${invoices.sentAt}, ${new Date().toISOString()})`,
-          }
-        : {}),
-    })
-    .where(and(eq(invoices.id, id), eq(invoices.status, existing.status)))
-    .returning({ status: invoices.status, publicToken: invoices.publicToken })
-
+  const [updated] = await statusUpdate(db, id, existing.status, to, token)
   if (!updated) {
     return {
       ok: false,

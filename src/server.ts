@@ -105,8 +105,10 @@ export default {
     }
   },
 
-  async scheduled(event, env, ctx) {
+  // Awaited rather than passed to waitUntil, so a failed run rejects the
+  // handler and the invocation is reported as failed.
+  async scheduled(event, env) {
     console.log(`scheduled: ${event.cron}`)
-    ctx.waitUntil(runDailyJobs(env))
+    await runDailyJobs(env)
   },
 } satisfies ExportedHandler<Env>

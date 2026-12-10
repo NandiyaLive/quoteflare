@@ -1,16 +1,42 @@
 import { describe, expect, it } from 'vitest'
-import { quoteEditSchema, quotesToCsv, repriceQuote } from './quotes'
+import { totalsFor, type PricedLine, type PricingBreakdown } from './pricing'
+import {
+  buildQuoteBreakdown,
+  DEFAULT_QUOTE_SECTIONS,
+  quoteCreateSchema,
+  quoteEditSchema,
+  quoteInvoiceItems,
+  quoteItemValues,
+  quoteRecurringItems,
+  quoteSections,
+  quotesToCsv,
+} from './quotes'
 
 const parse = (items: unknown[], discount = '0') =>
-  quoteEditSchema.parse({ id: 'q1', items, discount, adminNote: '' })
+  quoteEditSchema.parse({
+    id: 'q1',
+    name: 'Jo',
+    email: 'jo@example.com',
+    items,
+    discount,
+    adminNote: '',
+  })
 
 const item = (over: Record<string, unknown> = {}) => ({
-  description: 'Logo',
+  name: 'Logo',
   quantity: '2',
   unitPrice: '100.50',
   taxable: true,
   ...over,
 })
+
+let n = 0
+const id = () => String(++n)
+
+const build = (items: unknown[], discount = '0', taxRateBps = 1000) => {
+  const edit = parse(items, discount)
+  return buildQuoteBreakdown(edit.items, edit.discount, taxRateBps, id)
+}
 
 describe('quoteEditSchema', () => {
   it('turns decimal strings into minor units', () => {
@@ -19,16 +45,54 @@ describe('quoteEditSchema', () => {
     expect(edit.discount).toBe(1000)
   })
 
+  it('fills the item and text defaults', () => {
+    const edit = parse([item()])
+    expect(edit.items[0]).toMatchObject({
+      details: '',
+      billing: 'one_time',
+      optional: false,
+    })
+    expect(edit).toMatchObject({
+      company: '',
+      projectTitle: '',
+      projectSubtitle: '',
+      intro: '',
+      terms: '',
+      sections: DEFAULT_QUOTE_SECTIONS,
+    })
+  })
+
+  it('fills toggles left out of a partial set', () => {
+    const edit = quoteCreateSchema.parse({
+      name: 'Jo',
+      email: 'jo@example.com',
+      items: [item()],
+      discount: '0',
+      adminNote: '',
+      sections: { logo: false, clientEmail: true },
+    })
+    expect(edit.sections).toEqual({
+      ...DEFAULT_QUOTE_SECTIONS,
+      logo: false,
+      clientEmail: true,
+    })
+  })
+
   it.each([
-    [{ description: ' ' }],
+    [{ name: ' ' }],
     [{ quantity: '0' }],
     [{ quantity: '1.5' }],
     [{ unitPrice: '1.234' }],
     [{ unitPrice: '-1' }],
+    [{ billing: 'daily' }],
+    [{ details: 'x'.repeat(2001) }],
+    [{ description: 'Old field' }],
   ])('rejects the item %j', (over) => {
     expect(
       quoteEditSchema.safeParse({
         id: 'q1',
+        name: 'Jo',
+        email: 'jo@example.com',
         items: [item(over)],
         discount: '0',
         adminNote: '',
@@ -36,37 +100,55 @@ describe('quoteEditSchema', () => {
     ).toBe(false)
   })
 
-  it('needs at least one item', () => {
+  it('rejects unknown toggles and needs at least one item', () => {
+    const base = {
+      id: 'q1',
+      name: 'Jo',
+      email: 'jo@example.com',
+      discount: '0',
+      adminNote: '',
+    }
+    expect(quoteEditSchema.safeParse({ ...base, items: [] }).success).toBe(
+      false,
+    )
     expect(
       quoteEditSchema.safeParse({
-        id: 'q1',
-        items: [],
-        discount: '0',
-        adminNote: '',
+        ...base,
+        items: [item()],
+        sections: { watermark: true },
       }).success,
     ).toBe(false)
   })
 })
 
-describe('repriceQuote', () => {
-  let n = 0
-  const id = () => String(++n)
+describe('quoteSections', () => {
+  it('gives quotes without toggles the defaults', () => {
+    expect(quoteSections(null)).toEqual(DEFAULT_QUOTE_SECTIONS)
+    expect(DEFAULT_QUOTE_SECTIONS).toMatchObject({
+      businessAddress: false,
+      clientEmail: false,
+      logo: true,
+      signature: true,
+    })
+  })
 
+  it('keeps stored booleans and ignores anything else', () => {
+    expect(quoteSections({ terms: false, tax: 'no', watermark: true })).toEqual(
+      { ...DEFAULT_QUOTE_SECTIONS, terms: false },
+    )
+  })
+})
+
+describe('buildQuoteBreakdown', () => {
   it('totals items, discount and tax on the taxable part', () => {
-    const edit = parse(
+    const result = build(
       [
         item(),
-        item({
-          description: 'Fee',
-          quantity: '1',
-          unitPrice: '50',
-          taxable: false,
-        }),
+        item({ name: 'Fee', quantity: '1', unitPrice: '50', taxable: false }),
       ],
       '25',
     )
-    const result = repriceQuote(edit, [], 1000, id)
-    // 2 x 100.50 taxable + 50 not taxable = 251.00, less 25.00 discount.
+    // 2 x 100.50 taxable + 50 not taxed = 251.00, less 25.00 discount.
     expect(result.subtotal).toBe(25100)
     expect(result.discountAmount).toBe(2500)
     // Discount reduces the taxable base pro rata: 20100 - 2004 = 18096, 10%.
@@ -76,24 +158,207 @@ describe('repriceQuote', () => {
     expect(result.lines[0].serviceId).not.toBe(result.lines[1].serviceId)
   })
 
-  it('caps the discount at the subtotal and keeps recurring lines', () => {
-    const recurring = [
-      {
-        serviceId: 'r',
+  it('splits required, recurring and optional items', () => {
+    const result = build([
+      item({
+        name: 'Site',
+        quantity: '1',
+        unitPrice: '1000',
+        details: 'Five pages',
+      }),
+      item({
         name: 'Hosting',
-        billing: 'monthly' as const,
-        quantity: 1,
-        unitPrice: 1000,
-        baseAmount: 1000,
-        options: [],
-        amount: 1000,
-        taxable: true,
-      },
-    ]
-    const result = repriceQuote(parse([item()], '9999'), recurring, 1000, id)
+        quantity: '1',
+        unitPrice: '20',
+        billing: 'monthly',
+      }),
+      item({ name: 'Blog', quantity: '1', unitPrice: '300', optional: true }),
+      item({
+        name: 'Care plan',
+        quantity: '1',
+        unitPrice: '50',
+        billing: 'yearly',
+        optional: true,
+      }),
+    ])
+    expect(result.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Site', 'Five pages'],
+    ])
+    expect(result.recurring.lines.map((l) => [l.name, l.billing])).toEqual([
+      ['Hosting', 'monthly'],
+    ])
+    expect(result.optional?.map((l) => [l.name, l.billing, l.amount])).toEqual([
+      ['Blog', 'one_time', 30000],
+      ['Care plan', 'yearly', 5000],
+    ])
+    // Optional items add nothing to either total.
+    expect(result).toMatchObject({
+      subtotal: 100000,
+      taxAmount: 10000,
+      total: 110000,
+    })
+    expect(result.recurring).toMatchObject({ subtotal: 2000, total: 2200 })
+    // Items without details store none.
+    expect('details' in result.recurring.lines[0]).toBe(false)
+  })
+
+  it('caps a discount larger than the subtotal', () => {
+    const result = build(
+      [
+        item(),
+        item({
+          name: 'Hosting',
+          quantity: '1',
+          unitPrice: '10',
+          billing: 'monthly',
+        }),
+        item({ name: 'Extra', unitPrice: '500', optional: true }),
+      ],
+      '9999',
+    )
     expect(result.discountAmount).toBe(result.subtotal)
+    expect(result.taxAmount).toBe(0)
     expect(result.total).toBe(0)
+    // The discount touches neither recurring nor optional lines.
     expect(result.recurring.total).toBe(1100)
+    expect(result.optional?.[0].amount).toBe(100000)
+  })
+
+  it('leaves optional items out of the invoice and schedule items', () => {
+    const result = build([
+      item({ name: 'Site', quantity: '1', unitPrice: '1000' }),
+      item({
+        name: 'Hosting',
+        quantity: '1',
+        unitPrice: '20',
+        billing: 'monthly',
+      }),
+      item({ name: 'Blog', quantity: '1', unitPrice: '300', optional: true }),
+      item({
+        name: 'Backups',
+        quantity: '1',
+        unitPrice: '5',
+        billing: 'monthly',
+        optional: true,
+      }),
+    ])
+    expect(quoteInvoiceItems(result).map((i) => i.description)).toEqual([
+      'Site',
+    ])
+    expect(
+      quoteRecurringItems(result, 'monthly').map((i) => i.description),
+    ).toEqual(['Hosting'])
+  })
+
+  it('gives back the items it was built from', () => {
+    const items = [
+      item({
+        name: 'Site',
+        quantity: '1',
+        unitPrice: '1000.00',
+        details: 'Five pages',
+      }),
+      item({
+        name: 'Hosting',
+        quantity: '1',
+        unitPrice: '20.00',
+        billing: 'monthly',
+        taxable: false,
+      }),
+      item({
+        name: 'Blog',
+        quantity: '3',
+        unitPrice: '300.25',
+        optional: true,
+      }),
+    ]
+    const values = quoteItemValues(build(items))
+    expect(values).toEqual([
+      { ...items[0], billing: 'one_time', optional: false },
+      { ...items[1], details: '', optional: false },
+      { ...items[2], details: '', billing: 'one_time' },
+    ])
+    expect(build(values)).toMatchObject({ total: build(items).total })
+  })
+})
+
+describe('a breakdown saved before optional lines and details', () => {
+  const line = (
+    name: string,
+    billing: PricedLine['billing'],
+    options: PricedLine['options'] = [],
+  ): PricedLine => ({
+    serviceId: name,
+    name,
+    billing,
+    quantity: 2,
+    unitPrice: 1000,
+    baseAmount: 2000,
+    options,
+    amount: 2000 + options.reduce((sum, o) => sum + o.amount, 0),
+    taxable: true,
+  })
+  // Stored JSON from before this change: no `optional` key, no `details`.
+  const stored: PricingBreakdown = JSON.parse(
+    JSON.stringify({
+      ...totalsFor(
+        [
+          line('Web', 'one_time', [
+            { optionId: 'o', name: 'Rush', amount: 500 },
+          ]),
+        ],
+        [line('Hosting', 'monthly')],
+        1000,
+        300,
+      ),
+      optional: undefined,
+    }),
+  )
+
+  it('reads as having no optional lines and empty details', () => {
+    expect(stored.optional).toBeUndefined()
+    expect(quoteItemValues(stored)).toEqual([
+      {
+        name: 'Web',
+        details: '',
+        quantity: '2',
+        unitPrice: '10.00',
+        taxable: true,
+        billing: 'one_time',
+        optional: false,
+      },
+      {
+        name: 'Web: Rush',
+        details: '',
+        quantity: '1',
+        unitPrice: '5.00',
+        taxable: true,
+        billing: 'one_time',
+        optional: false,
+      },
+      {
+        name: 'Hosting',
+        details: '',
+        quantity: '2',
+        unitPrice: '10.00',
+        taxable: true,
+        billing: 'monthly',
+        optional: false,
+      },
+    ])
+  })
+
+  it('rebuilds to the same totals and invoice items', () => {
+    const rebuilt = build(quoteItemValues(stored), '3')
+    expect(rebuilt).toMatchObject({
+      subtotal: stored.subtotal,
+      discountAmount: stored.discountAmount,
+      taxAmount: stored.taxAmount,
+      total: stored.total,
+      optional: [],
+    })
+    expect(rebuilt.recurring.total).toBe(stored.recurring.total)
+    expect(quoteInvoiceItems(stored)).toHaveLength(2)
   })
 })
 

@@ -16,7 +16,6 @@ import { leadCloseReasons } from '#/db/schema'
 
 export const DEFAULT_LEAD_TIME_ZONE = 'Asia/Colombo'
 
-/** Leads that still need work. */
 export const OPEN_LEAD_STATUSES = [
   'saved',
   'messaged',
@@ -67,10 +66,6 @@ export const LEAD_EVENT_LABELS = {
   note: 'Note',
 } as const satisfies Record<LeadEventType, string>
 
-// ---------------------------------------------------------------------------
-// Dates
-// ---------------------------------------------------------------------------
-
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export const isIsoDate = (value: string) => {
@@ -119,10 +114,6 @@ export const defaultNextActionOn = (
   const { date, hour } = localDateAndHour(now, timeZone)
   return hour < 12 ? date : addDays(date, 1)
 }
-
-// ---------------------------------------------------------------------------
-// Profile URL parsing
-// ---------------------------------------------------------------------------
 
 export type ParsedProfile = {
   platform: LeadPlatform
@@ -423,10 +414,6 @@ export const parseProfileUrl = (input: string): ParseProfileResult => {
   return platform ? parseKnown(platform, url, host) : parseOther(url, host)
 }
 
-// ---------------------------------------------------------------------------
-// Message links
-// ---------------------------------------------------------------------------
-
 type MessageLinkLead = {
   platform: LeadPlatform
   handle: string
@@ -452,17 +439,9 @@ export const messageLink = (lead: MessageLinkLead, text?: string) => {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Lifecycle
-// ---------------------------------------------------------------------------
-//
-//   saved -> messaged -> seen -> replied -> won
-//   any open status -> closed, won or closed -> saved (reopen)
-//
-// See the lifecycle table in PLAN-leads.md for each action's counters and
-// next action date.
+// saved -> messaged -> seen -> replied -> won
+// any open status -> closed, won or closed -> saved (reopen)
 
-/** The fields of a lead that the lifecycle reads and writes. */
 export type LeadState = {
   status: LeadStatus
   nextActionOn: string | null
@@ -500,7 +479,6 @@ export type LeadTransition =
 const isOpen = (status: LeadStatus) =>
   (OPEN_LEAD_STATUSES as readonly LeadStatus[]).includes(status)
 
-/** True for the statuses that still need work. */
 export const isOpenLead = isOpen
 
 const invalid = (action: string, status: LeadStatus): LeadTransition => ({

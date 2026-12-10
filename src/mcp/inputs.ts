@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { dateSchema } from '#/lib/invoices'
 import { MAX_PAGE_SIZE } from '#/lib/list-filters'
 
-/** Input fields that several tools declare. */
 export const pageShape = {
   limit: z
     .number()

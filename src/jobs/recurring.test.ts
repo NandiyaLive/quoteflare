@@ -1,10 +1,22 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { addInterval, nextRunAfter } from '#/lib/recurring'
 import { runDailyJobs } from './daily'
-import { MAX_SCHEDULES_PER_RUN, runRecurringSchedules } from './recurring'
+import {
+  MAX_SCHEDULE_CANDIDATES,
+  MAX_SCHEDULES_PER_RUN,
+  runRecurringSchedules,
+} from './recurring'
 
 let db: Db
 let d1: D1Database
@@ -200,6 +212,73 @@ describe('runRecurringSchedules', () => {
     const schedule = await addSchedule('2026-06-15')
     expect((await runRecurringSchedules(db, deps(), now)).created).toBe(0)
     expect((await scheduleOf(schedule.id)).nextRunDate).toBe('2026-06-15')
+  })
+
+  it('bills a live client when archived clients fill the per-run limit', async () => {
+    const [archived] = await db
+      .insert(schema.clients)
+      .values({ name: 'Gone', email: 'gone@example.test', archived: true })
+      .returning()
+    const stale = []
+    for (let i = 0; i < MAX_SCHEDULES_PER_RUN; i++) {
+      stale.push(await addSchedule('2026-01-01', { clientId: archived.id }))
+    }
+    const live = await addSchedule('2026-02-01')
+
+    const result = await runRecurringSchedules(
+      db,
+      deps(),
+      new Date('2026-03-10T03:30:00Z'),
+    )
+
+    expect(result.created).toBe(1)
+    const [invoice] = await allInvoices()
+    expect(invoice.clientId).toBe(clientId)
+    expect((await scheduleOf(live.id)).nextRunDate).toBe('2026-04-01')
+    for (const schedule of stale) {
+      expect((await scheduleOf(schedule.id)).nextRunDate).toBe('2026-01-01')
+    }
+  })
+
+  it('bills a live schedule in the same run when older ones fail', async () => {
+    const broken = []
+    for (let i = 0; i < MAX_SCHEDULE_CANDIDATES - MAX_SCHEDULES_PER_RUN; i++) {
+      // A quantity of 0 breaks the invoice_items check, so the batch fails.
+      broken.push(
+        await addSchedule('2026-01-01', {
+          items: [{ description: 'Bad', quantity: 0, unitPrice: 100 }],
+        }),
+      )
+    }
+    const live = await addSchedule('2026-06-15')
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const result = await runRecurringSchedules(db, deps(), now)
+    spy.mockRestore()
+
+    expect(result.created).toBe(1)
+    expect((await scheduleOf(live.id)).nextRunDate).toBe('2026-07-15')
+    for (const schedule of broken) {
+      expect(await scheduleOf(schedule.id)).toMatchObject({
+        active: true,
+        nextRunDate: '2026-01-01',
+      })
+    }
+    expect(await allInvoices()).toHaveLength(1)
+  })
+
+  it('takes the per-run cap from DAILY_RECURRING_LIMIT', async () => {
+    const total = MAX_SCHEDULES_PER_RUN + 5
+    for (let i = 0; i < total; i++) await addSchedule('2026-06-15')
+
+    const result = await runDailyJobs(
+      { ...env(), DAILY_RECURRING_LIMIT: String(total) },
+      now,
+      fakeResend().fetcher,
+    )
+
+    expect(result.recurringCreated).toBe(total)
+    expect(await allInvoices()).toHaveLength(total)
   })
 
   it('numbers several schedules consecutively', async () => {

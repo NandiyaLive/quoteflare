@@ -1,13 +1,14 @@
-import { and, asc, eq, gte, isNull, lte, ne } from 'drizzle-orm'
+import { and, asc, eq, gte, isNull, lte, not, sql, type SQL } from 'drizzle-orm'
 import { render } from '@react-email/render'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import { displayOf, moneyIn, moneyWithBase } from '#/lib/currencies'
 import { QuoteEmail, type QuoteEmailProps } from '#/emails/quote-email'
 import { createId, createPublicToken } from '#/lib/id'
-import { sendEmail, type EmailMessage } from './email'
+import { sendEmail, type EmailMessage, type SendEmailResult } from './email'
 import { z } from 'zod'
 import { addDays, toIsoDate } from '#/lib/invoices'
+import { batch } from './invoices'
 import { getQuote, logQuoteEvent, markQuoteSent } from './quotes'
 
 const { emailLog } = schema
@@ -266,23 +267,31 @@ export async function sendQuoteResponseEmail(
 }
 
 export const QUOTE_REMINDER_DAYS = 3
-export const MAX_QUOTE_REMINDERS_PER_RUN = 20
+export const MAX_QUOTE_REMINDERS_PER_RUN = 10
 
 /**
  * Reminds clients whose sent quote lapses within `QUOTE_REMINDER_DAYS`. Each
  * sending of a quote gets one reminder: a log row that is not `failed` and is
- * newer than the quote's `sent_at` blocks another.
+ * newer than the quote's `sent_at` blocks another, even a `pending` one from
+ * an interrupted run. Quotes whose reminder failed before go after the rest,
+ * so failures that keep failing cannot take every slot of the run.
+ *
+ * The cron has a fixed D1 budget, so writes go in two batches around the sends.
  */
 export async function sendQuoteReminders(
   db: Db,
   deps: QuoteEmailDeps,
   now: Date,
+  limit = MAX_QUOTE_REMINDERS_PER_RUN,
 ): Promise<{ sent: number; failed: number }> {
   const settings = await db.query.settings.findFirst()
   if (!settings?.sendReminders) return { sent: 0, failed: 0 }
 
   const { quotes } = schema
   const today = toIsoDate(now)
+  const reminderSince = (status: SQL) =>
+    sql`exists (select 1 from ${emailLog} where ${emailLog.quoteId} = ${quotes.id} and ${emailLog.type} = 'quote_reminder' and ${status} and ${emailLog.createdAt} >= ${quotes.sentAt})`
+  const failedBefore = reminderSince(sql`${emailLog.status} = 'failed'`)
   const candidates = await db
     .select()
     .from(quotes)
@@ -291,34 +300,42 @@ export async function sendQuoteReminders(
         eq(quotes.status, 'sent'),
         gte(quotes.validUntil, today),
         lte(quotes.validUntil, addDays(today, QUOTE_REMINDER_DAYS)),
+        not(reminderSince(sql`${emailLog.status} != 'failed'`)),
       ),
     )
-    .orderBy(asc(quotes.validUntil), asc(quotes.id))
-  if (candidates.length === 0) return { sent: 0, failed: 0 }
+    .orderBy(failedBefore, asc(quotes.validUntil), asc(quotes.id))
 
-  const logged = await db
-    .select({ quoteId: emailLog.quoteId, createdAt: emailLog.createdAt })
-    .from(emailLog)
-    .where(
-      and(eq(emailLog.type, 'quote_reminder'), ne(emailLog.status, 'failed')),
+  const due = candidates
+    .map((quote) => ({ quote, to: quote.contactEmail.trim() }))
+    .filter(
+      ({ quote, to }) =>
+        quote.publicToken && quote.sentAt && z.email().safeParse(to).success,
     )
+    .slice(0, limit)
+    .map((entry) => ({ ...entry, logId: createId() }))
+  if (due.length === 0) return { sent: 0, failed: 0 }
 
-  let sent = 0
-  let failed = 0
-  let attempted = 0
-  for (const quote of candidates) {
-    if (attempted >= MAX_QUOTE_REMINDERS_PER_RUN) break
-    const to = quote.contactEmail.trim()
-    if (!quote.publicToken || !quote.sentAt || !z.email().safeParse(to).success)
-      continue
-    const reminded = logged.some(
-      (row) => row.quoteId === quote.id && row.createdAt >= quote.sentAt!,
-    )
-    if (reminded) continue
+  await batch(
+    db,
+    due.map(({ quote, to, logId }) =>
+      db.insert(emailLog).values({
+        id: logId,
+        quoteId: quote.id,
+        type: 'quote_reminder',
+        toAddress: to,
+        status: 'pending',
+      }),
+    ),
+  )
 
-    attempted++
+  const outcomes: {
+    logId: string
+    quoteId: string
+    result: SendEmailResult
+  }[] = []
+  for (const { quote, to, logId } of due) {
     const label = quote.number ?? 'Quote'
-    const ok = await deliver(db, deps, quote.id, 'quote_reminder', {
+    const message: EmailMessage = {
       from: deps.from,
       to,
       replyTo: settings.replyToEmail || settings.email || undefined,
@@ -333,11 +350,34 @@ export async function sendQuoteReminders(
         url: `${deps.origin}/q/${quote.publicToken}`,
         preview: `Quote ${label} is valid until ${quote.validUntil}`,
       })),
+    }
+    outcomes.push({
+      logId,
+      quoteId: quote.id,
+      result: await sendEmail(deps.apiKey, message, logId, deps.fetcher),
     })
-    if (ok) {
-      sent++
-      await logQuoteEvent(db, quote.id, 'reminded')
-    } else failed++
   }
-  return { sent, failed }
+
+  await batch(
+    db,
+    outcomes.flatMap(({ logId, quoteId, result }) =>
+      result.ok
+        ? [
+            db
+              .update(emailLog)
+              .set({ status: 'sent', providerId: result.id })
+              .where(eq(emailLog.id, logId)),
+            logQuoteEvent(db, quoteId, 'reminded'),
+          ]
+        : [
+            db
+              .update(emailLog)
+              .set({ status: 'failed', error: result.error })
+              .where(eq(emailLog.id, logId)),
+          ],
+    ),
+  )
+
+  const sent = outcomes.filter((o) => o.result.ok).length
+  return { sent, failed: outcomes.length - sent }
 }

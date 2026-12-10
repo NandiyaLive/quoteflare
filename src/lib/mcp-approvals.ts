@@ -2,11 +2,11 @@ import type { InvoiceStatus, McpApprovalStatus, QuoteStatus } from '#/db/schema'
 import {
   PUBLIC_QUOTE_STATUSES,
   sameQuoteContent,
-  type QuoteEditInput,
+  type QuoteLineContent,
 } from './quotes'
 
 type InvoiceText = { notes: string; paymentLink: string }
-type QuoteContent = Pick<QuoteEditInput, 'items' | 'discount'>
+type QuoteContent = QuoteLineContent
 
 /** What each rule compares. `input` is what would be saved, after merging. */
 type Cases = {
@@ -87,7 +87,6 @@ export function approvalReason<Tool extends ApprovalTool>(
   return (rules[tool] as Rules[Tool])(input, current)
 }
 
-/** How long a request waits for the owner. */
 export const APPROVAL_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 /**

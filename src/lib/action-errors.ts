@@ -30,10 +30,7 @@ export function describeFailure(error: unknown, fallback: string): string {
   return fallback
 }
 
-/**
- * Runs a server call. If it throws, shows an error toast and returns null,
- * so callers handle `null` as "the request failed" and skip their success path.
- */
+/** Shows an error toast and returns null when the call throws. */
 export async function callAction<T>(
   action: () => Promise<T>,
   fallback: string,
