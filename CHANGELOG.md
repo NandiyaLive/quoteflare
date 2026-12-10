@@ -4,7 +4,7 @@ All notable changes are listed here, newest first. Versions follow semver.
 
 ## 1.10.0 - 2026-12-10
 
-Commits `3681655` to the release commit.
+Commits `0c4f7b1` to the release commit.
 
 ### Added
 
