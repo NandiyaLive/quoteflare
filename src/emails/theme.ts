@@ -1,9 +1,6 @@
 import type { TailwindConfig } from '@react-email/components'
 
-/**
- * Design tokens for every email. Colors are hex because many mail clients
- * do not support oklch. Change the look of all emails here.
- */
+/** Hex colours, because many mail clients do not support oklch. */
 export const emailTailwindConfig = {
   theme: {
     extend: {

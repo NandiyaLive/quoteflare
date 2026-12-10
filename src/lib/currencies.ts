@@ -23,10 +23,6 @@ export const formatConverted = (minor: number, currency: string) =>
 /** Currency a customer views amounts in and the rate from the base currency. */
 export type DisplayCurrency = { currency: string; rate: number }
 
-/**
- * The display currency stored on a quote, or null when the customer saw the
- * base currency.
- */
 export const displayOf = (row: {
   displayCurrency: string | null
   displayRate: number | null
@@ -44,6 +40,22 @@ export const moneyIn =
           display.currency,
         )
       : formatMinor(minor, base)
+
+/** Like `moneyIn`, without the currency symbol or code: "45,000.00". */
+export const amountIn =
+  (base: string, display: DisplayCurrency | null) => (minor: number) => {
+    const currency = display?.currency ?? base
+    const value = display
+      ? convertMinor(minor, display.rate, display.currency) /
+        10 ** digitsOf(currency)
+      : minor / 100
+    return currencyFormat(currency)
+      .formatToParts(value)
+      .filter((part) => part.type !== 'currency')
+      .map((part) => part.value)
+      .join('')
+      .trim()
+  }
 
 /** Like `moneyIn`, with the base amount after a converted one: "€92.00 ($100.00)". */
 export const moneyWithBase =

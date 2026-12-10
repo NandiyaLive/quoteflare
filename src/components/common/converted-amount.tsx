@@ -1,9 +1,5 @@
 import { displayOf, moneyIn } from '#/lib/currencies'
 
-/**
- * The amount in the currency the client sees, as a small note under the base
- * amount. Renders nothing when the record has no display currency.
- */
 export function ConvertedAmount({
   minor,
   currency,

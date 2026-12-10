@@ -37,6 +37,8 @@ import {
   getQuoteSchedulePrefill,
   listQuoteEvents,
   listQuotes,
+  loadQuoteEditorContext,
+  quoteBusiness,
   saveQuoteEdit,
   respondToQuote,
   setQuoteStatus,
@@ -117,14 +119,19 @@ export const getQuoteDetail = createServerFn()
     const db = createDb(env.DB)
     const quote = await getQuote(db, data)
     if (!quote) return null
+    const settings = await db.query.settings.findFirst()
     return {
       quote,
       invoice: (await getQuoteInvoice(db, data)) ?? null,
       events: await listQuoteEvents(db, data),
-      fallbackTaxRateBps:
-        (await db.query.settings.findFirst())?.taxRateBps ?? 0,
+      fallbackTaxRateBps: settings?.taxRateBps ?? 0,
+      business: quoteBusiness(settings),
     }
   })
+
+export const getQuoteEditorContext = createServerFn()
+  .middleware([requireAdmin])
+  .handler(() => loadQuoteEditorContext(createDb(env.DB)))
 
 export const setQuoteStatusAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => quoteStatusUpdateSchema.parse(input))
@@ -207,6 +214,7 @@ export const respondToQuoteAction = createServerFn({ method: 'POST' })
       data.token,
       data.response,
       toIsoDate(new Date()),
+      data.version,
     )
     if (result.ok) {
       await sendQuoteResponseEmail(

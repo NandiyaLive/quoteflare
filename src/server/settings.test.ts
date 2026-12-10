@@ -53,6 +53,9 @@ const input = {
   sendLeadDigest: true,
   leadOpenerTemplate: '',
   leadFollowUpTemplate: '',
+  phone: '+94 77 123 4567',
+  signerName: 'Sam Perera',
+  quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
 }
 
 beforeEach(async () => {
@@ -82,8 +85,12 @@ describe('settings persistence', () => {
       replyToEmail: 'replies@acme.example',
       currency: 'EUR',
       nextInvoiceNumber: 5,
+      phone: '+94 77 123 4567',
+      signerName: 'Sam Perera',
+      quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
     })
     expect((await loadSettings(db)).values.taxRate).toBe('10')
+    expect((await loadSettings(db)).values.signerName).toBe('Sam Perera')
   })
 })
 

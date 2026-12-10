@@ -43,6 +43,9 @@ const emptySettings: SettingsFormValues = {
   sendLeadDigest: true,
   leadOpenerTemplate: '',
   leadFollowUpTemplate: '',
+  phone: '',
+  signerName: '',
+  quoteTerms: '',
 }
 
 export async function loadSettings(db: Db) {
@@ -72,11 +75,13 @@ export async function loadSettings(db: Db) {
     sendLeadDigest: row.sendLeadDigest,
     leadOpenerTemplate: row.leadOpenerTemplate,
     leadFollowUpTemplate: row.leadFollowUpTemplate,
+    phone: row.phone,
+    signerName: row.signerName,
+    quoteTerms: row.quoteTerms,
   }
   return { values, logoKey: row.logoKey }
 }
 
-/** What a new invoice starts from. */
 export async function loadInvoiceDefaults(db: Db, fetcher?: typeof fetch) {
   const row = await db.query.settings.findFirst()
   const currency = row?.currency ?? DEFAULT_CURRENCY
@@ -126,6 +131,9 @@ export async function saveSettings(db: Db, data: SettingsData) {
     sendLeadDigest: data.sendLeadDigest,
     leadOpenerTemplate: data.leadOpenerTemplate,
     leadFollowUpTemplate: data.leadFollowUpTemplate,
+    phone: data.phone,
+    signerName: data.signerName,
+    quoteTerms: data.quoteTerms,
   }
   await db
     .insert(settings)

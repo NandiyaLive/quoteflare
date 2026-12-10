@@ -72,9 +72,7 @@ const quoteInput = (leadId?: string) =>
   quoteCreateForLeadSchema.parse({
     name: 'Studio X',
     email: 'x@example.com',
-    items: [
-      { description: 'Shoot', quantity: '1', unitPrice: '100', taxable: true },
-    ],
+    items: [{ name: 'Shoot', quantity: '1', unitPrice: '100', taxable: true }],
     discount: '0',
     adminNote: '',
     leadId,

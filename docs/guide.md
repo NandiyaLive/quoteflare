@@ -136,6 +136,18 @@ The file format is shown in `scripts/services.example.json`. Categories, option 
 
 `db:seed` loads the generic catalogue in `src/db/seed-services.json`. Keep your own catalogue in `local/services.json`, which git ignores, and import it with `bun run services:import local/services.json`.
 
+## Quotes
+
+A quote is laid out as a document, and the editor shows a preview of it as you type. The admin page, the public page at `/q/<token>` and the PDF all use the same layout. "Print" on the admin page and "Download PDF" on the public page open the browser's print dialog.
+
+Each quote can hold a company, a project title and subtitle, an intro paragraph and terms (one per line). An item can have a details line and can be marked optional. Optional items are listed with their prices, but no total counts them and they are left off the invoice.
+
+"Show on quote" turns parts of the layout on or off for one quote: the logo, business email, phone and address, client company and email, project, date, validity date, intro, item details, tax line, optional extras, terms and signature block. The public page does not receive a hidden part at all. Business address and client email start off.
+
+The phone number, signer name and default terms are set in `/admin/settings`. A new quote copies the default terms.
+
+A client's answer applies to the version of the quote they saw. If you change the quote while their page is open, accepting or declining is refused and the page reloads the new version. A declined or dismissed quote cannot be turned into an invoice.
+
 ## Saving leads
 
 `/admin/leads/new` saves a profile from a shared link. It reads `url` and `text` from the query string, parses whichever holds a profile link, and shows the platform and handle. A profile that is already saved opens its lead with an "Already saved" message. Anything that is not a profile link shows an error and a field to correct it.
@@ -174,7 +186,7 @@ javascript:(()=>{window.open('https://<your domain>/admin/leads/new?url='+encode
 
 ### Lead notifications on your phone (optional)
 
-The morning lead summary can also arrive as a push notification. It goes out in the same daily step as the email, once a day per device, and only when a lead is due and the "Send a morning lead summary" switch is on.
+The morning lead summary can also arrive as a push notification. It goes out in the same daily step as the email, once a day per device, and only when a lead is due and the "Send a morning lead summary" switch is on. A run pushes to at most 5 devices, the ones that waited longest first. A device counts as done for the day once a push to it is tried, even if the push service rejected it.
 
 1. Generate a key pair with `bun scripts/generate-vapid-keys.ts`.
 2. Set `VAPID_PUBLIC_KEY` as a variable in the Cloudflare dashboard, or in `wrangler.production.toml`.
@@ -203,7 +215,9 @@ The daily job (03:30 UTC) first marks every `sent` invoice whose due date is bef
 - `overdue_3`: an `overdue` invoice 3 to 9 days past due.
 - `overdue_10`: an `overdue` invoice 10 or more days past due.
 
-Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 40 emails, oldest due date first, and the next run picks up the rest. Sending a reminder sets `invoices.last_reminder_at`.
+Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 20 emails by default (see [Daily job limits](#daily-job-limits)), oldest due date first, and the next run picks up the rest. Reminders that failed before go after the others, so a reminder that keeps failing cannot hold back the rest. Sending a reminder sets `invoices.last_reminder_at`.
+
+Sent quotes get one reminder when they are within 3 days of their validity date, on the same switch. A run sends at most 10 by default and tries quotes whose reminder failed before last.
 
 Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `[vars]` example in `wrangler.toml` locally), because a cron run has no request to read the origin from.
 
@@ -213,7 +227,22 @@ Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `
 
 The invoice, its lines, the invoice number and the new run date are written in one D1 batch that applies only while the schedule still has the run date the job read, so a repeated run cannot create a second invoice for a period. If several periods were missed, the job creates one invoice and moves the run date to the first date after today. Month steps clamp to the last day of a shorter month and do not return to the original day afterwards.
 
-With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. A run handles at most 5 schedules to stay within the free plan's subrequest limit, and the rest are picked up the next day.
+With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. By default a run creates at most 2 invoices from the 6 oldest due schedules, and the rest are picked up the next day. If the batch for a schedule fails, the job logs the error and moves on to the next schedule. The schedule stays active and is tried again the next run.
+
+### Daily job limits
+
+The Workers Free plan allows 50 D1 queries (a batch counts as one) and 50 external subrequests per invocation. The default per-run caps keep the daily job's worst case at 45 queries and 39 fetches. The table in `src/jobs/daily.ts` lists each step, and a test in `src/jobs/daily.test.ts` fills every step past its cap and counts both.
+
+On a paid plan you can raise the caps with these vars. Set them in the Cloudflare dashboard, or in the `[vars]` block of `wrangler.production.toml`.
+
+| Var                            | Caps                              | Default | Maximum |
+| ------------------------------ | --------------------------------- | ------- | ------- |
+| `DAILY_RECURRING_LIMIT`        | Invoices created from schedules   | 2       | 100     |
+| `DAILY_INVOICE_REMINDER_LIMIT` | Invoice reminder emails           | 20      | 500     |
+| `DAILY_QUOTE_REMINDER_LIMIT`   | Quote reminder emails             | 10      | 500     |
+| `DAILY_PUSH_DEVICE_LIMIT`      | Devices sent the lead digest push | 5       | 90      |
+
+A value that is not a positive whole number is ignored, and one above the maximum is lowered to it. Both log a warning. The query and fetch counts above hold only for the defaults, so raising a cap on the free plan can stop the daily job partway. Emails go to Resend one after another, so its sending limits also apply to large caps.
 
 ## HTTP API
 
@@ -320,7 +349,7 @@ No result contains a public link token, a key hash, push subscription keys, the 
 | `change_invoice_status`     | Marks an invoice paid or void                          | invoices write                         |
 | `set_advance_paid`          | Marks an advance paid or unpaid. Always needs approval | invoices write                         |
 | `create_quote`              | Adds a quote. With `leadId`, wins the lead             | quotes write, and leads write for that |
-| `update_quote`              | Changes the items, discount or note                    | quotes write                           |
+| `update_quote`              | Changes the items, discount, note or quote text        | quotes write                           |
 | `dismiss_quotes`            | Dismisses quotes                                       | quotes write                           |
 | `reopen_quote`              | Reopens a dismissed quote                              | quotes write                           |
 | `convert_quote_to_invoice`  | Makes a draft invoice, and the client if needed        | quotes, invoices and clients write     |
@@ -364,7 +393,7 @@ These could lead to an email to a client, or change how you are paid or how much
 - Creating or editing a recurring schedule with auto send on, or resuming one. Turning auto send off runs at once.
 - Restoring a client who has an active auto send schedule.
 - Changing a client's email address.
-- Changing the items or discount of a sent or expired quote. A change to the admin note alone runs at once.
+- Changing the items, discount or a text field the client sees (company, project title and subtitle, intro, terms) on a sent or expired quote. A change to the admin note alone runs at once.
 - Setting, changing or clearing an invoice's notes or payment link.
 - Every `set_advance_paid` call.
 
@@ -406,7 +435,7 @@ A write that can need approval calls `requireApproval` from `src/mcp/approval.ts
 - `/api/public/*` and `/api/webhooks/*` reject bodies over 64 KB with a 413 before parsing them. The calculator's quote server function applies the same limit.
 - Unknown pages show a 404 page and unexpected errors show a generic 500 page. Neither shows error details. Errors are logged to the Worker console, which feeds observability.
 - `/robots.txt` disallows `/admin`, `/i/` and `/api/`.
-- If the daily job throws, it logs `daily: job failed` with the error and rethrows, so the cron invocation shows as failed in observability.
+- Each daily step runs even when an earlier one throws. A failed step logs `daily: <step> failed` with the error. After the last step the job logs `daily: job failed` and rejects with the error, or with an `AggregateError` when several steps failed, so the cron invocation shows as failed in observability.
 
 ## Backups
 

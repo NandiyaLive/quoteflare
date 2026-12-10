@@ -37,7 +37,6 @@ export async function getClient(db: Db, id: string) {
   return (await db.select().from(clients).where(eq(clients.id, id)).limit(1))[0]
 }
 
-/** The lead this client came from, if any. */
 export async function getClientLead(db: Db, clientId: string) {
   return (
     (

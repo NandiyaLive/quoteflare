@@ -70,7 +70,6 @@ export const emptyPackage: PackageFormValues = {
   items: [],
 }
 
-/** A saved package as the form schema takes it, to edit and save again. */
 export const toPackageFormValues = (pkg: PackageRow): PackageFormValues => ({
   id: pkg.id,
   name: pkg.name,

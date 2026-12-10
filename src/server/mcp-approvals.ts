@@ -29,7 +29,6 @@ export async function requestApproval(db: Db, request: NewRequest, now: Date) {
   return row
 }
 
-/** Marks pending requests past their time as expired. */
 export async function expireApprovals(db: Db, now: Date) {
   await db
     .update(mcpApprovals)
@@ -98,7 +97,6 @@ export async function getApproval(
   return row ?? null
 }
 
-/** Requests still waiting, for the sidebar. */
 export async function countPendingApprovals(db: Db, now: Date) {
   const [row] = await db
     .select({ count: sql<number>`count(*)` })

@@ -40,7 +40,6 @@ export const mcpCallerName = (row: {
 }) =>
   row.callerKind === 'access' ? `Access login (${row.callerId})` : row.keyName
 
-/** The newest writes, with the name of the caller that made each. */
 export async function listMcpWrites(db: Db, limit = 20) {
   const rows = await db
     .select({

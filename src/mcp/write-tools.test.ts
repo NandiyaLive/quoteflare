@@ -528,6 +528,48 @@ describe('quote tools', () => {
     )
   })
 
+  it('update_quote leaves recurring and optional lines and the text alone', async () => {
+    const extra = (name: string, billing: 'monthly' | 'one_time') => ({
+      ...line,
+      serviceId: name,
+      name,
+      billing,
+      options: [],
+      amount: 500,
+      baseAmount: 500,
+      unitPrice: 500,
+    })
+    const breakdown = totalsFor(
+      [{ ...line, details: 'Five pages' }],
+      [extra('Hosting', 'monthly')],
+      0,
+      0,
+      [extra('Blog', 'one_time')],
+    )
+    const id = await addQuote({
+      breakdown,
+      total: breakdown.total,
+      contactCompany: 'Lee Ltd',
+      intro: 'Hello',
+      terms: 'Net 14',
+      sections: { logo: false },
+    })
+    await wrote('update_quote', { id, items })
+    const row = await quoteRow(id)
+    expect(row.breakdown?.lines.map((l) => [l.name, l.details])).toEqual([
+      ['Design', undefined],
+    ])
+    expect(row.breakdown?.recurring).toEqual(breakdown.recurring)
+    expect(row.breakdown?.optional).toEqual(breakdown.optional)
+    expect(row).toMatchObject({
+      total: 250100,
+      contactCompany: 'Lee Ltd',
+      intro: 'Hello',
+      terms: 'Net 14',
+      sections: { logo: false },
+    })
+  })
+
   it('keeps the lines of a sent quote when only the note changes', async () => {
     const id = await addQuote({ status: 'sent' })
     const { breakdown } = await quoteRow(id)
@@ -556,6 +598,70 @@ describe('quote tools', () => {
     },
   )
 
+  it('create_quote and update_quote take the text fields', async () => {
+    const text = {
+      company: 'Lee Ltd',
+      projectTitle: 'Site',
+      projectSubtitle: 'Phase 1',
+      intro: 'Hello',
+      terms: 'Net 14',
+    }
+    const data = await wrote('create_quote', { ...quote, ...text })
+    const row = await quoteRow(data.quote.id)
+    expect(row).toMatchObject({
+      contactCompany: 'Lee Ltd',
+      projectTitle: 'Site',
+      projectSubtitle: 'Phase 1',
+      intro: 'Hello',
+      terms: 'Net 14',
+    })
+
+    // A text change alone keeps the lines, details included.
+    const breakdown = totalsFor([{ ...line, details: 'Five pages' }], [], 0, 0)
+    const id = await addQuote({ breakdown, total: breakdown.total })
+    await wrote('update_quote', { id, intro: 'Updated', company: 'Lee Inc' })
+    const updated = await quoteRow(id)
+    expect(updated).toMatchObject({
+      intro: 'Updated',
+      contactCompany: 'Lee Inc',
+    })
+    expect(updated.breakdown).toEqual(breakdown)
+
+    // New items leave the text fields that were not sent alone.
+    await wrote('update_quote', { id, items })
+    expect(await quoteRow(id)).toMatchObject({
+      intro: 'Updated',
+      contactCompany: 'Lee Inc',
+    })
+    await failed('update_quote', { id, intro: 'x'.repeat(5001) }, /Intro/)
+  })
+
+  it.each(['sent', 'expired'] as const)(
+    'holds a text change on a %s quote, and lets the same text through',
+    async (status) => {
+      const id = await addQuote({
+        status,
+        intro: 'Hello',
+        terms: 'Net 14',
+        contactCompany: 'Lee Ltd',
+      })
+      for (const change of [
+        { intro: 'Hi' },
+        { terms: 'Net 30' },
+        { company: 'Other' },
+        { projectTitle: 'New title' },
+        { projectSubtitle: 'New subtitle' },
+      ]) {
+        await waits('update_quote', { id, ...change })
+      }
+      await wrote('update_quote', { id, intro: 'Hello', adminNote: 'Same' })
+      expect(await quoteRow(id)).toMatchObject({
+        intro: 'Hello',
+        adminNote: 'Same',
+      })
+    },
+  )
+
   it('dismiss_quotes and reopen_quote', async () => {
     const first = await addQuote()
     const second = await addQuote({ status: 'sent' })
@@ -575,6 +681,16 @@ describe('quote tools', () => {
     await failed('reopen_quote', { id: accepted }, /Only a dismissed quote/)
     await failed('reopen_quote', { id: 'missing' }, /Quote not found/)
     await failed('reopen_quote', {}, /id/)
+  })
+
+  it('dismiss_quotes takes the 100 ids its input allows', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 100; i++) ids.push(await addQuote({ status: 'sent' }))
+    const data = await wrote('dismiss_quotes', { ids })
+    expect(data.dismissed).toHaveLength(100)
+    for (const id of [ids[0], ids[99]]) {
+      expect((await quoteRow(id)).status).toBe('dismissed')
+    }
   })
 
   it('convert_quote_to_invoice makes one draft', async () => {
@@ -608,6 +724,18 @@ describe('quote tools', () => {
       { id: await addQuote({ status: 'dismissed' }) },
       /Reopen this quote/,
     )
+  })
+
+  it('convert_quote_to_invoice refuses a declined quote', async () => {
+    const id = await addQuote({ status: 'declined' })
+    await failed('convert_quote_to_invoice', { id }, /declined/)
+    expect((await quoteRow(id)).status).toBe('declined')
+    expect(
+      await db
+        .select()
+        .from(schema.invoices)
+        .where(eq(schema.invoices.sourceQuoteId, id)),
+    ).toEqual([])
   })
 })
 

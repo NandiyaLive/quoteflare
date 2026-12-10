@@ -3,12 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { isCuid } from '#/lib/id'
-import { quoteRequestSchema } from '#/lib/quotes'
+import { quoteCreateSchema, quoteRequestSchema } from '#/lib/quotes'
 import { recurringSchema } from '#/lib/recurring'
 import { serviceSchema } from '#/lib/services'
 import { getInvoice } from './invoices'
 import {
   convertQuoteToInvoice,
+  createQuote,
   getQuote,
   getQuoteSchedulePrefill,
   setQuoteStatus,
@@ -416,5 +417,148 @@ describe('saving a schedule prefilled from a quote', () => {
       items: [{ description: 'x', quantity: '1', unitPrice: '1' }],
     })
     expect(parsed.success).toBe(false)
+  })
+})
+
+describe('converting a quote with optional items', () => {
+  it('leaves them off the invoice, so the totals match', async () => {
+    const created = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Pat',
+        email: 'pat@example.com',
+        items: [
+          { name: 'Site', quantity: '1', unitPrice: '1000', taxable: true },
+          { name: 'Fee', quantity: '2', unitPrice: '25', taxable: false },
+          {
+            name: 'Blog',
+            quantity: '1',
+            unitPrice: '300',
+            taxable: true,
+            optional: true,
+          },
+          {
+            name: 'Care plan',
+            quantity: '1',
+            unitPrice: '50',
+            taxable: true,
+            billing: 'monthly',
+            optional: true,
+          },
+        ],
+        discount: '0',
+        adminNote: '',
+      }),
+    )
+    if (!created.ok) throw new Error(created.error)
+    const quote = await getQuote(db, created.id)
+    expect(quote?.breakdown?.optional).toHaveLength(2)
+
+    const result = await convert(created.id)
+    if (!result.ok) throw new Error(result.error)
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(detail?.items.map((i) => i.description)).toEqual(['Site', 'Fee'])
+    // 1000 taxed at 10% plus 50 untaxed.
+    expect(quote?.total).toBe(115000)
+    expect(detail?.totals.total).toBe(quote?.total)
+  })
+})
+
+describe('converting a discounted quote', () => {
+  const discounted = async (discount: string) => {
+    const created = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Pat',
+        email: 'pat@example.com',
+        items: [
+          { name: 'Site', quantity: '1', unitPrice: '1000', taxable: true },
+          { name: 'Fee', quantity: '1', unitPrice: '200', taxable: false },
+          {
+            name: 'Blog',
+            quantity: '1',
+            unitPrice: '300',
+            taxable: true,
+            optional: true,
+          },
+        ],
+        discount,
+        adminNote: '',
+      }),
+    )
+    if (!created.ok) throw new Error(created.error)
+    return created.id
+  }
+
+  it('carries the discount, so the totals match', async () => {
+    const id = await discounted('120')
+    const quote = await getQuote(db, id)
+    const result = await convert(id)
+    if (!result.ok) throw new Error(result.error)
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(detail?.invoice.discount).toBe(12000)
+    // 1200 less 120 is 1080. The discount cuts the taxable 1000 pro rata to
+    // 900, taxed at 10%.
+    expect(quote?.total).toBe(117000)
+    expect(detail?.totals).toMatchObject({
+      discountAmount: 12000,
+      taxAmount: 9000,
+      total: quote?.total,
+    })
+  })
+
+  it('carries a discount capped at the subtotal', async () => {
+    const id = await discounted('5000')
+    const quote = await getQuote(db, id)
+    const result = await convert(id)
+    if (!result.ok) throw new Error(result.error)
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(detail?.invoice.discount).toBe(120000)
+    expect(quote?.total).toBe(0)
+    expect(detail?.totals.total).toBe(0)
+  })
+})
+
+describe('the tax rate of a converted quote', () => {
+  const quoteAt10 = async () => {
+    const created = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Pat',
+        email: 'pat@example.com',
+        items: [
+          { name: 'Site', quantity: '1', unitPrice: '1000', taxable: true },
+        ],
+        discount: '0',
+        adminNote: '',
+      }),
+    )
+    if (!created.ok) throw new Error(created.error)
+    return created.id
+  }
+
+  it('is the rate the quote was priced at, after settings change', async () => {
+    const id = await quoteAt10()
+    await db.update(schema.settings).set({ taxRateBps: 1500 })
+    const quote = await getQuote(db, id)
+    const result = await convert(id)
+    if (!result.ok) throw new Error(result.error)
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(detail?.invoice.taxRateBps).toBe(1000)
+    expect(detail?.totals.total).toBe(quote?.total)
+    expect(quote?.total).toBe(110000)
+  })
+
+  it('is the current rate for a quote saved without one', async () => {
+    const id = await quoteAt10()
+    await db
+      .update(schema.quotes)
+      .set({ taxRateBps: null })
+      .where(eq(schema.quotes.id, id))
+    await db.update(schema.settings).set({ taxRateBps: 1500 })
+    const result = await convert(id)
+    if (!result.ok) throw new Error(result.error)
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(detail?.invoice.taxRateBps).toBe(1500)
   })
 })
