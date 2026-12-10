@@ -14,7 +14,6 @@ export type QuoteDocumentBusiness = {
 }
 
 export type QuoteDocumentQuote = {
-  /** Null while the quote has no number yet. */
   number: string | null
   clientName: string
   clientEmail: string
@@ -89,11 +88,7 @@ function ItemName({
   )
 }
 
-/**
- * A quote as the client sees it. It takes plain props and fetches nothing, so
- * the editor preview, the public page and the admin page draw the same thing.
- * The colours are fixed light, whatever the app theme.
- */
+/** Takes plain props and fetches nothing, so the editor, public and admin pages draw the same thing. */
 export function QuoteDocument({
   business,
   quote,
@@ -302,7 +297,6 @@ export function QuoteDocument({
   )
 }
 
-/** Name and price, for lines that bill on their own schedule or are optional. */
 function PriceTable({
   lines,
   showDetails,

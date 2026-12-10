@@ -24,7 +24,7 @@ type StoredQuote = {
   breakdown: PricingBreakdown
 }
 
-/** A stored quote as the client sees it. An unsent quote shows today's date. */
+/** An unsent quote shows today's date. */
 export function StoredQuoteDocument({
   quote,
   business,

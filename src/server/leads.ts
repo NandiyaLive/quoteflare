@@ -52,7 +52,6 @@ export async function loadLeadTemplates(db: Db) {
   return { opener: row?.opener ?? '', followUp: row?.followUp ?? '' }
 }
 
-/** Every lead, with the settings and today's date the pages need to group them. */
 export async function loadLeads(db: Db, now: Date) {
   const [rows, leadSettings] = await Promise.all([
     db
@@ -69,7 +68,6 @@ export async function loadLeads(db: Db, now: Date) {
   }
 }
 
-/** Per-platform step counts for the last `days` days, taken from `lead_events`. */
 export async function loadLeadStats(db: Db, days: number, now: Date) {
   const since = new Date(now.getTime() - days * 86_400_000).toISOString()
   const events = await db
@@ -139,7 +137,6 @@ const toState = (lead: LeadRow): LeadState => ({
   closeReason: lead.closeReason,
 })
 
-/** Returns the ID of the saved lead for a link, or null when there is none. */
 export async function findLeadByInput(
   db: Db,
   input: string,

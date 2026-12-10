@@ -133,7 +133,6 @@ export type QuoteSource = (typeof quoteSources)[number]
 export type McpCallerKind = (typeof mcpCallerKinds)[number]
 export type McpApprovalStatus = (typeof mcpApprovalStatuses)[number]
 
-/** What the owner reads before approving: the change in plain words. */
 export type McpApprovalSummary = {
   title: string
   client: string | null
@@ -214,7 +213,6 @@ export const settings = sqliteTable(
       .notNull()
       .default(true),
     phone: text('phone').notNull().default(''),
-    // Name printed in the signature block of a quote.
     signerName: text('signer_name').notNull().default(''),
     // Terms a new quote starts with, one per line.
     quoteTerms: text('quote_terms').notNull().default(''),
@@ -444,7 +442,6 @@ export const quotes = sqliteTable(
     displayRate: real('display_rate'),
     total: integer('total').notNull(),
     status: text('status', { enum: quoteStatuses }).notNull().default('new'),
-    // Where the quote started: a visitor's calculator request or the admin.
     source: text('source', { enum: quoteSources })
       .notNull()
       .default('calculator'),

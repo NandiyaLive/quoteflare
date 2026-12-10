@@ -19,7 +19,6 @@ const SECTIONS = {
   approval: 'approvals',
 } as const
 
-/** Links to the admin page of a record, on the app's own origin. */
 export const adminUrls = (origin: string) => ({
   record: (kind: keyof typeof SECTIONS, id: string) =>
     `${origin}/admin/${SECTIONS[kind]}/${encodeURIComponent(id)}`,

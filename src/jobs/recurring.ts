@@ -33,11 +33,8 @@ export interface RecurringResult {
 }
 
 /**
- * Creates one draft invoice for every active schedule that is due and moves
- * its next run date past today. The invoice, its lines, the number counter
- * and the new run date are written in one batch that only applies while the
- * schedule still has the run date that was read, so a repeated or concurrent
- * run cannot create a second invoice for the same period.
+ * Writes in one batch guarded by the run date that was read, so a repeated or
+ * concurrent run cannot bill the same period twice.
  */
 export async function runRecurringSchedules(
   db: Db,

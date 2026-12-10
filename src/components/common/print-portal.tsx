@@ -5,10 +5,8 @@ import { createPortal } from 'react-dom'
 const subscribeNothing = () => () => {}
 
 /**
- * Opens the print dialog with only the PrintPortal content on the page. The
- * print CSS hides every other child of body while the attribute is set.
- * The browser names a saved PDF after the page title, so `title` replaces it
- * until the dialog closes.
+ * Print CSS hides every other child of body while the attribute is set. The
+ * browser names a saved PDF after the page title, so `title` replaces it.
  */
 export function printPortal(title?: string) {
   const root = document.documentElement
@@ -26,7 +24,6 @@ export function printPortal(title?: string) {
   window.print()
 }
 
-/** Content that is hidden on screen and printed alone by printPortal. */
 export function PrintPortal({
   className,
   children,

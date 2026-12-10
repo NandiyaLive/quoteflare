@@ -87,7 +87,6 @@ export function approvalReason<Tool extends ApprovalTool>(
   return (rules[tool] as Rules[Tool])(input, current)
 }
 
-/** How long a request waits for the owner. */
 export const APPROVAL_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 /**

@@ -332,7 +332,6 @@ const optionalQuoteText = {
 
 export type QuoteText = Partial<Record<QuoteTextKey, string>>
 
-/** One item of a quote, as the quote editor sends it. */
 export const quoteItemSchema = z.strictObject({
   name: z
     .string()
@@ -350,7 +349,6 @@ export const quoteItemSchema = z.strictObject({
 
 export type QuoteItem = z.output<typeof quoteItemSchema>
 
-/** Everything the admin writes on a quote. */
 export const quoteDocumentSchema = z.strictObject({
   ...quoteDetailsSchema.pick({ name: true, email: true }).shape,
   company: quoteTextShape.company.default(''),
@@ -369,19 +367,18 @@ export const quoteDocumentSchema = z.strictObject({
 
 export type QuoteDocumentInput = z.output<typeof quoteDocumentSchema>
 
-/** A quote the admin writes from scratch, for a client who did not use the calculator. */
 export const quoteCreateSchema = quoteDocumentSchema
 
 export type QuoteCreateInput = QuoteDocumentInput
 
-/** A quote written for a lead. Creating it marks the lead as won. */
+/** Creating it marks the lead as won. */
 export const quoteCreateForLeadSchema = quoteDocumentSchema.extend({
   leadId: z.string().min(1).max(64).optional(),
 })
 
 export type QuoteCreateForLeadInput = z.infer<typeof quoteCreateForLeadSchema>
 
-/** An admin edit of a stored quote. It replaces every item and text field. */
+/** Replaces every item and text field. */
 export const quoteEditSchema = quoteDocumentSchema.extend({
   id: z.string().min(1).max(64),
 })
@@ -401,7 +398,6 @@ type StoredQuoteDocument = {
   adminNote: string
 }
 
-/** A stored quote as `quoteDocumentSchema` takes it, with amounts as text. */
 export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
   name: quote.contactName,
   email: quote.contactEmail,
@@ -416,7 +412,6 @@ export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
   adminNote: quote.adminNote,
 })
 
-/** A stored quote as `quoteEditSchema` takes it. */
 export const toQuoteEditValues = (
   quote: StoredQuoteDocument & { id: string },
 ) => ({
@@ -540,7 +535,6 @@ export const quoteTextEditSchema = z.object({
   ...optionalQuoteText,
 })
 
-/** The text fields of a stored quote. */
 export const toQuoteText = (quote: {
   contactCompany: string
   projectTitle: string
@@ -555,7 +549,6 @@ export const toQuoteText = (quote: {
   terms: quote.terms,
 })
 
-/** A quote's required one-time lines, as `quoteLinesEditSchema` takes them. */
 export const toQuoteLinesEditValues = (quote: {
   id: string
   breakdown: PricingBreakdown

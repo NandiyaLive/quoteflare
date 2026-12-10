@@ -63,10 +63,6 @@ export type LeadClientInput = z.infer<typeof leadClientSchema>
 
 export type LeadActionInput = z.infer<typeof leadActionSchema>
 
-// ---------------------------------------------------------------------------
-// Today groups
-// ---------------------------------------------------------------------------
-
 export const TODAY_GROUPS = [
   {
     id: 'first_message',
@@ -112,10 +108,7 @@ export const isDue = (lead: DueLead, today: string) =>
 export const isOverdue = (lead: DueLead, today: string) =>
   isDue(lead, today) && (lead.nextActionOn as string) < today
 
-/**
- * Splits the due leads into the four Today groups. Within a group the most
- * overdue lead comes first.
- */
+/** Within a group the most overdue lead comes first. */
 export function groupTodayLeads<T extends DueLead & { id: string }>(
   leads: readonly T[],
   today: string,
@@ -139,10 +132,6 @@ export const daysSince = (from: string, today: string) => {
   const end = Date.parse(`${today}T00:00:00Z`)
   return Math.max(0, Math.round((end - start) / 86_400_000))
 }
-
-// ---------------------------------------------------------------------------
-// Step buttons
-// ---------------------------------------------------------------------------
 
 export type StepAction = {
   type: Exclude<LeadActionInput['type'], 'close' | 'reschedule' | 'reopen'>

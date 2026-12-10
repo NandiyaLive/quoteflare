@@ -13,7 +13,6 @@ import { overviewTools } from './tools/overview'
 import { quoteTools } from './tools/quotes'
 import { recurringTools } from './tools/recurring'
 
-/** Every tool, with the permissions it needs. */
 export const TOOLS: readonly Tool[] = [
   ...overviewTools,
   ...clientTools,
@@ -53,10 +52,7 @@ type Options = {
   now: () => Date
 }
 
-/**
- * A server for one request. A tool the key's permissions do not allow is not
- * registered, so it is neither listed nor callable.
- */
+/** A tool the key's permissions do not allow is not registered, so it is neither listed nor callable. */
 export function createQuoteflareMcp({ origin, ...options }: Options) {
   const server = new McpServer(
     {

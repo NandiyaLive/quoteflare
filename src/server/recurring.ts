@@ -30,7 +30,6 @@ export type RecurringRow = {
 export type SaveRecurringResult =
   { ok: true; id: string } | { ok: false; error: string }
 
-/** Every schedule, or only the one with `id`. */
 export async function listSchedules(
   db: Db,
   id?: string,

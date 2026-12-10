@@ -277,7 +277,6 @@ export const emptyService: ServiceFormValues = {
 const optionalNumber = (value: number | null) =>
   value === null ? '' : String(value)
 
-/** A saved service as the form schema takes it, to edit and save again. */
 export const toServiceFormValues = (
   service: ServiceRow,
 ): ServiceFormValues => ({

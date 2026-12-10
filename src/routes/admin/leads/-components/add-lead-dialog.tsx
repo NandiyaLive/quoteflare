@@ -17,7 +17,6 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
-/** Saves a lead from a pasted link, shared text or @handle. */
 export function AddLeadDialog({
   open,
   onClose,

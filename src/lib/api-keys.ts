@@ -89,7 +89,6 @@ export const generateApiKey = () =>
 
 export const apiKeyPrefix = (key: string) => key.slice(0, API_KEY_PREFIX_LENGTH)
 
-/** The key in an `Authorization: Bearer` header, or null if there is none. */
 export function parseBearerKey(header: string | null | undefined) {
   const match = /^Bearer +(\S+) *$/i.exec(header ?? '')
   return match && KEY_PATTERN.test(match[1]) ? match[1] : null

@@ -198,7 +198,6 @@ export const invoiceSchema = z
 export type InvoiceFormValues = z.input<typeof invoiceSchema>
 export type InvoiceData = z.output<typeof invoiceSchema>
 
-/** A saved invoice as the values the form and `invoiceSchema` take. */
 export const toInvoiceFormValues = ({
   invoice,
   items,
@@ -258,7 +257,7 @@ export type InvoiceTotals = {
 
 type TotalsItem = { quantity: number; unitPrice: number; taxable?: boolean }
 
-/** Prices invoice lines with the shared pricing function. Every line is a one-time, fixed-price line, taxable unless flagged otherwise. */
+/** Every line is a one-time, fixed-price line, taxable unless flagged otherwise. */
 export function computeInvoiceTotals(
   items: TotalsItem[],
   taxRateBps: number,
@@ -296,7 +295,7 @@ export function computeInvoiceTotals(
   return { subtotal, discountAmount, taxAmount, total }
 }
 
-/** Totals for a form that may be half filled in. Rows that do not parse are skipped. */
+/** Rows that do not parse are skipped. */
 export function previewTotals(values: InvoiceFormValues): InvoiceTotals {
   const items = values.items.flatMap((item) => {
     const quantity = invoiceItemSchema.shape.quantity.safeParse(item.quantity)

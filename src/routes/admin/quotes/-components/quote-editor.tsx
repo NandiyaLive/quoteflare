@@ -109,7 +109,6 @@ export const emptyQuoteItem = (): QuoteItemValues => ({
   optional: false,
 })
 
-/** The values a new quote starts with. */
 export const newQuoteValues = (
   context: Pick<QuoteEditorContext, 'defaultTerms'>,
   client?: { name: string; email: string; company: string },
@@ -157,7 +156,6 @@ export function QuoteEditor({
   savedMessage: string
   /** Saves the form values. The server validates them again. */
   onSave: (values: QuoteEditorValues) => Promise<QuoteSaveResult | undefined>
-  /** Takes the admin on after a save. */
   onSaved: (id: string) => Promise<void> | void
 }) {
   const { business, currency: baseCurrency } = context
