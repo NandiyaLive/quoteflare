@@ -81,11 +81,7 @@ function ClientPage() {
     <>
       <PageHeader
         back={
-          <BackButton
-            link={
-              <Link to="/admin/clients" search={{ q: '', status: 'active' }} />
-            }
-          >
+          <BackButton link={<Link to="/admin/clients" />}>
             Back to clients
           </BackButton>
         }
