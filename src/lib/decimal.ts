@@ -27,3 +27,12 @@ export function currencyFormat(currency: string) {
 
 export const formatMinor = (minor: number, currency: string) =>
   currencyFormat(currency).format(minor / 100)
+
+/** `formatMinor` without the currency, for columns that name it in the header. */
+export const formatMinorAmount = (minor: number, currency: string) =>
+  currencyFormat(currency)
+    .formatToParts(minor / 100)
+    .filter((part) => part.type !== 'currency')
+    .map((part) => part.value)
+    .join('')
+    .trim()
