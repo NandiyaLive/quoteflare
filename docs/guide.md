@@ -328,32 +328,32 @@ The client needs RFC 8707 support, because it must send the `resource` parameter
 
 ### Tools
 
-| Tool                       | Returns                                                               | The key needs                                |
-| -------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
-| `whoami`                   | The key or Access login, and its levels                               | any key                                      |
-| `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
-| `get_overview`             | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
-| `list_clients`             | Clients, with `query` and `status`                                    | clients read                                 |
-| `get_client`               | One client, plus its invoices and lead when the key can read those    | clients read                                 |
-| `list_invoices`            | Invoices with totals and days overdue                                 | invoices read                                |
-| `get_invoice`              | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
-| `list_quotes`              | Quotes, with `query`, `status` and creation dates                     | quotes read                                  |
-| `get_quote`                | One quote with message, items and history, plus its invoice           | quotes read                                  |
-| `export_quotes_csv`        | Matching quotes as the admin CSV, not paged                           | quotes read                                  |
-| `preview_quote_schedule`   | The schedule a quote's recurring items would start. Saves nothing     | quotes read                                  |
-| `list_recurring_schedules` | Schedules, with `query` and `status`                                  | recurring read                               |
-| `get_recurring_schedule`   | One schedule with its items                                           | recurring read                               |
-| `list_leads`               | Leads, with `query`, `status`, `due` and saved dates                  | leads read                                   |
-| `get_lead`                 | One lead with note and history, plus its client and quote             | leads read                                   |
-| `find_lead`                | The saved lead for a link, handle or number, or `null`                | leads read                                   |
-| `get_lead_stats`           | Steps and rates per platform over 30, 90 or 365 days                  | leads read                                   |
-| `list_services`            | Services and their categories                                         | catalogue read                               |
-| `get_service`              | One service with options and requirements                             | catalogue read                               |
-| `list_packages`            | Packages and their categories                                         | catalogue read                               |
-| `get_package`              | One package with the services it preselects                           | catalogue read                               |
-| `preview_calculator`       | The public calculator price for a selection or package                | catalogue read                               |
-| `list_approvals`           | The key's own approval requests, with `status`                        | any key                                      |
-| `get_approval`             | One of the key's requests, with the change and its result             | any key                                      |
+| Tool                       | Returns                                                                   | The key needs                                |
+| -------------------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
+| `whoami`                   | The key or Access login, and its levels                                   | any key                                      |
+| `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term     | any key                                      |
+| `get_overview`             | The dashboard figures, limited to the areas the key can read              | read on invoices, quotes, recurring or leads |
+| `list_clients`             | Clients, with `query` and `status`                                        | clients read                                 |
+| `get_client`               | One client, plus its invoices and lead when the key can read those        | clients read                                 |
+| `list_invoices`            | Invoices with totals and days overdue                                     | invoices read                                |
+| `get_invoice`              | One invoice with lines, totals, advance, notes, payment link and timeline | invoices read                                |
+| `list_quotes`              | Quotes, with `query`, `status` and creation dates                         | quotes read                                  |
+| `get_quote`                | One quote with message, items and timeline, plus its invoice              | quotes read                                  |
+| `export_quotes_csv`        | Matching quotes as the admin CSV, not paged                               | quotes read                                  |
+| `preview_quote_schedule`   | The schedule a quote's recurring items would start. Saves nothing         | quotes read                                  |
+| `list_recurring_schedules` | Schedules, with `query` and `status`                                      | recurring read                               |
+| `get_recurring_schedule`   | One schedule with its items                                               | recurring read                               |
+| `list_leads`               | Leads, with `query`, `status`, `due` and saved dates                      | leads read                                   |
+| `get_lead`                 | One lead with note and history, plus its client and quote                 | leads read                                   |
+| `find_lead`                | The saved lead for a link, handle or number, or `null`                    | leads read                                   |
+| `get_lead_stats`           | Steps and rates per platform over 30, 90 or 365 days                      | leads read                                   |
+| `list_services`            | Services and their categories                                             | catalogue read                               |
+| `get_service`              | One service with options and requirements                                 | catalogue read                               |
+| `list_packages`            | Packages and their categories                                             | catalogue read                               |
+| `get_package`              | One package with the services it preselects                               | catalogue read                               |
+| `preview_calculator`       | The public calculator price for a selection or package                    | catalogue read                               |
+| `list_approvals`           | The key's own approval requests, with `status`                            | any key                                      |
+| `get_approval`             | One of the key's requests, with the change and its result                 | any key                                      |
 
 All of those only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
 
