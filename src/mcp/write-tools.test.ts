@@ -683,6 +683,16 @@ describe('quote tools', () => {
     await failed('reopen_quote', {}, /id/)
   })
 
+  it('dismiss_quotes takes the 100 ids its input allows', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 100; i++) ids.push(await addQuote({ status: 'sent' }))
+    const data = await wrote('dismiss_quotes', { ids })
+    expect(data.dismissed).toHaveLength(100)
+    for (const id of [ids[0], ids[99]]) {
+      expect((await quoteRow(id)).status).toBe('dismissed')
+    }
+  })
+
   it('convert_quote_to_invoice makes one draft', async () => {
     const id = await addQuote()
     const data = await wrote('convert_quote_to_invoice', {
@@ -714,6 +724,18 @@ describe('quote tools', () => {
       { id: await addQuote({ status: 'dismissed' }) },
       /Reopen this quote/,
     )
+  })
+
+  it('convert_quote_to_invoice refuses a declined quote', async () => {
+    const id = await addQuote({ status: 'declined' })
+    await failed('convert_quote_to_invoice', { id }, /declined/)
+    expect((await quoteRow(id)).status).toBe('declined')
+    expect(
+      await db
+        .select()
+        .from(schema.invoices)
+        .where(eq(schema.invoices.sourceQuoteId, id)),
+    ).toEqual([])
   })
 })
 

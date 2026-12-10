@@ -140,6 +140,8 @@ export const INVOICEABLE_QUOTE_STATUSES = [
 export const quoteResponseSchema = z.strictObject({
   token: z.string().min(1).max(64),
   response: z.enum(['accepted', 'declined']),
+  // The version of the quote the client was shown, from `getPublicQuote`.
+  version: z.string().regex(/^[0-9a-f]{64}$/),
 })
 
 export const sendQuoteSchema = z.strictObject({

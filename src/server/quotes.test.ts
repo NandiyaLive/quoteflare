@@ -473,6 +473,14 @@ describe('quote lifecycle', () => {
     if (!result.ok) throw new Error(result.error)
     return (await getQuote(db, quoteId))!
   }
+  // The version the public page showed, which an answer has to send back.
+  const versionOf = async (token: string, today: string) =>
+    (await getPublicQuote(db, token, today))?.quote.version ?? ''
+  const answer = async (
+    token: string,
+    response: 'accepted' | 'declined',
+    today: string,
+  ) => respondToQuote(db, token, response, today, await versionOf(token, today))
 
   it('emails the link, sets the validity date and marks the quote sent', async () => {
     const sent: { to: string[]; html: string }[] = []
@@ -537,7 +545,7 @@ describe('quote lifecycle', () => {
         projectSubtitle: 'Phase 1',
         intro: 'Hello',
         terms: 'Net 14',
-        sections: { logo: false },
+        sections: { logo: false, clientEmail: true },
         taxRateBps: 1500,
       })
       .where(eq(schema.quotes.id, quoteId))
@@ -564,6 +572,113 @@ describe('quote lifecycle', () => {
     expect(view?.breakdown.optional ?? []).toEqual([])
   })
 
+  it('leaves out of the public page every part the toggles hide', async () => {
+    const quoteId = await submit()
+    const stored = (await getQuote(db, quoteId))!.breakdown!
+    const extra = {
+      ...stored.lines[0],
+      serviceId: 'extra-1',
+      name: 'HIDDEN-EXTRA',
+      details: 'HIDDEN-EXTRA-DETAILS',
+    }
+    await db
+      .update(schema.quotes)
+      .set({
+        contactEmail: 'hidden-client@example.test',
+        contactCompany: 'HIDDEN-COMPANY',
+        projectTitle: 'HIDDEN-PROJECT',
+        projectSubtitle: 'HIDDEN-SUBTITLE',
+        intro: 'HIDDEN-INTRO',
+        terms: 'HIDDEN-TERMS',
+        taxRateBps: 1500,
+        breakdown: {
+          ...stored,
+          lines: stored.lines.map((line) => ({
+            ...line,
+            details: 'HIDDEN-DETAILS',
+          })),
+          optional: [extra],
+        },
+        sections: Object.fromEntries(
+          Object.keys(DEFAULT_QUOTE_SECTIONS).map((key) => [key, false]),
+        ),
+      })
+      .where(eq(schema.quotes.id, quoteId))
+    await db.update(schema.settings).set({
+      email: 'hidden-business@example.test',
+      phone: 'HIDDEN-PHONE',
+      address: 'HIDDEN-ADDRESS',
+      signerName: 'HIDDEN-SIGNER',
+      logoKey: 'logo.png',
+    })
+    const quote = await sendOut(quoteId)
+    const view = (await getPublicQuote(db, quote.publicToken!, '2026-06-02'))!
+    expect(JSON.stringify(view)).not.toMatch(/HIDDEN|hidden-/)
+    expect(JSON.stringify(view)).not.toContain(quote.sentAt!)
+    expect(JSON.stringify(view)).not.toContain('2026-07-01')
+    expect(view.quote).toMatchObject({
+      taxRateBps: 0,
+      sentAt: null,
+      validUntil: null,
+      // What the page still shows stays.
+      number: quote.number,
+      total: quote.total,
+    })
+    expect(view.contactName).toBe('Jo')
+    expect(view.business).toMatchObject({ name: 'Acme', hasLogo: false })
+    expect(view.breakdown.taxAmount).toBe(0)
+    expect(view.breakdown.lines.map((line) => line.name)).toEqual(
+      stored.lines.map((line) => line.name),
+    )
+    expect(view.breakdown.optional).toEqual([])
+  })
+
+  it('refuses an answer to a quote that changed after the client opened it', async () => {
+    const quote = await sendOut(await submit())
+    const token = quote.publicToken!
+    const seen = await versionOf(token, '2026-06-02')
+    expect(seen).toMatch(/^[0-9a-f]{64}$/)
+
+    // A note only the admin sees leaves the version alone.
+    expect(await saveQuoteNote(db, quote.id, 'Call on Monday')).toEqual({
+      ok: true,
+    })
+    expect(await versionOf(token, '2026-06-02')).toBe(seen)
+
+    // A new price, or new terms at the same price, does not.
+    for (const change of [
+      { total: quote.total + 5000 },
+      { terms: 'Payment in full up front' },
+    ]) {
+      await db
+        .update(schema.quotes)
+        .set(change)
+        .where(eq(schema.quotes.id, quote.id))
+      const result = await respondToQuote(
+        db,
+        token,
+        'accepted',
+        '2026-06-02',
+        seen,
+      )
+      expect(result).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('changed'),
+      })
+      expect(await getQuote(db, quote.id)).toMatchObject({
+        status: 'sent',
+        respondedAt: null,
+      })
+    }
+
+    const latest = await versionOf(token, '2026-06-02')
+    expect(latest).not.toBe(seen)
+    expect(
+      await respondToQuote(db, token, 'accepted', '2026-06-02', latest),
+    ).toMatchObject({ ok: true, status: 'accepted' })
+    expect((await getQuote(db, quote.id))?.status).toBe('accepted')
+  })
+
   it('reports a lapsed quote as expired before the daily job runs', async () => {
     const quote = await sendOut(await submit())
     const view = await getPublicQuote(db, quote.publicToken!, '2026-07-02')
@@ -573,26 +688,19 @@ describe('quote lifecycle', () => {
   it('accepts on the last valid day and records the answer once', async () => {
     const quote = await sendOut(await submit())
     const token = quote.publicToken!
-    expect(
-      await respondToQuote(db, token, 'accepted', '2026-07-01'),
-    ).toMatchObject({
+    expect(await answer(token, 'accepted', '2026-07-01')).toMatchObject({
       ok: true,
       status: 'accepted',
     })
     expect((await getQuote(db, quote.id))?.respondedAt).not.toBeNull()
-    const again = await respondToQuote(db, token, 'declined', '2026-07-01')
+    const again = await answer(token, 'declined', '2026-07-01')
     expect(again).toMatchObject({ ok: false })
     expect((await getQuote(db, quote.id))?.status).toBe('accepted')
   })
 
   it('refuses an answer after the validity date', async () => {
     const quote = await sendOut(await submit())
-    const result = await respondToQuote(
-      db,
-      quote.publicToken!,
-      'accepted',
-      '2026-07-02',
-    )
+    const result = await answer(quote.publicToken!, 'accepted', '2026-07-02')
     expect(result).toMatchObject({
       ok: false,
       error: expect.stringContaining('expired'),
@@ -604,7 +712,7 @@ describe('quote lifecycle', () => {
     const quoteId = await submit()
     await db.update(schema.quotes).set({ publicToken: 'b'.repeat(32) })
     expect(
-      await respondToQuote(db, 'b'.repeat(32), 'accepted', '2026-06-01'),
+      await answer('b'.repeat(32), 'accepted', '2026-06-01'),
     ).toMatchObject({
       ok: false,
       error: 'Quote not found.',
@@ -643,7 +751,7 @@ describe('quote lifecycle', () => {
   it('tells the business how the client answered', async () => {
     await db.update(schema.settings).set({ email: 'owner@example.com' })
     const quote = await sendOut(await submit())
-    await respondToQuote(db, quote.publicToken!, 'accepted', '2026-06-02')
+    await answer(quote.publicToken!, 'accepted', '2026-06-02')
     const sent: { to: string[]; html: string }[] = []
     await sendQuoteResponseEmail(db, deps(sent), quote.id)
     expect(sent.map((m) => m.to)).toEqual([['owner@example.com']])
@@ -653,10 +761,25 @@ describe('quote lifecycle', () => {
 
   it('converts an accepted quote to an invoice', async () => {
     const quote = await sendOut(await submit())
-    await respondToQuote(db, quote.publicToken!, 'accepted', '2026-06-02')
+    await answer(quote.publicToken!, 'accepted', '2026-06-02')
     const result = await convertQuoteToInvoice(db, quote.id, '2026-06-03')
     expect(result).toMatchObject({ ok: true, created: true })
     expect((await getQuote(db, quote.id))?.status).toBe('converted')
+  })
+
+  it('does not invoice a declined quote', async () => {
+    const quote = await sendOut(await submit())
+    await answer(quote.publicToken!, 'declined', '2026-06-02')
+    const result = await convertQuoteToInvoice(db, quote.id, '2026-06-03')
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('declined'),
+    })
+    expect(await db.select().from(schema.invoices)).toEqual([])
+    expect((await getQuote(db, quote.id))?.status).toBe('declined')
+    expect(
+      (await listQuoteEvents(db, quote.id)).map((event) => event.type),
+    ).not.toContain('converted')
   })
 })
 
@@ -1091,6 +1214,30 @@ describe('dismissing quotes in bulk', () => {
     expect((await getQuote(db, ids[3]))?.status).toBe('converted')
     expect((await listQuoteEvents(db, ids[0]))[0].type).toBe('dismissed')
     expect(await dismissQuotes(db, ids)).toEqual([])
+  })
+
+  // D1 binds at most 100 values per statement, and the list allows 100 ids.
+  it('dismisses the largest selection the list allows', async () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `bulk-${i}`)
+    for (const id of ids) {
+      await db.insert(schema.quotes).values({
+        id,
+        contactName: 'Jo',
+        contactEmail: 'jo@example.com',
+        selection: [],
+        total: 100,
+      })
+    }
+    const dismissed = await dismissQuotes(db, ids)
+    expect(dismissed.sort()).toEqual([...ids].sort())
+    const events = await db
+      .select()
+      .from(schema.quoteEvents)
+      .where(eq(schema.quoteEvents.type, 'dismissed'))
+    expect(events.map((event) => event.quoteId).sort()).toEqual([...ids].sort())
+    expect(
+      (await listQuotes(db, 'dismissed')).map((quote) => quote.id).sort(),
+    ).toEqual([...ids].sort())
   })
 })
 

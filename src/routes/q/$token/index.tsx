@@ -62,11 +62,15 @@ function PublicQuotePage() {
     setBusy(true)
     try {
       const result = await callAction(
-        () => respondToQuoteAction({ data: { token, response } }),
+        () =>
+          respondToQuoteAction({
+            data: { token, response, version: quote.version },
+          }),
         'Could not send your answer. Try again.',
       )
       if (!result) return
       if (!result.ok) toast.error(result.error)
+      // Loads the answer, or the updated quote when it changed.
       await router.invalidate()
     } finally {
       setBusy(false)
