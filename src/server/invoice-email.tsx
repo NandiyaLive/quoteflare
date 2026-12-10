@@ -15,7 +15,7 @@ import { InvoiceEmail } from '#/emails/invoice-email'
 import { createId, createPublicToken } from '#/lib/id'
 import { amountDue, EMAILABLE_STATUSES } from '#/lib/invoices'
 import { sendEmail } from './email'
-import { changeInvoiceStatus, getInvoice } from './invoices'
+import { getInvoice, statusUpdate } from './invoices'
 
 const { emailLog } = schema
 
@@ -141,19 +141,25 @@ export async function sendInvoiceEmail(
     return { ok: false, error: `The email was not sent. ${sent.error}` }
   }
 
-  await db
+  const logSent = db
     .update(emailLog)
     .set({ status: 'sent', providerId: sent.id })
     .where(eq(emailLog.id, logId))
-
-  if (invoice.status !== 'draft')
+  if (invoice.status !== 'draft') {
+    await logSent
     return { ok: true, status: invoice.status, to }
+  }
 
-  const changed = await changeInvoiceStatus(db, invoice.id, 'sent', token)
-  if (!changed.ok) {
+  // One batch with the log update, because the daily cron counts D1 queries.
+  const [, marked] = await db.batch([
+    logSent,
+    statusUpdate(db, invoice.id, 'draft', 'sent', token),
+  ])
+  if (marked.length === 0) {
     return {
       ok: false,
-      error: `The email was sent but the invoice could not be marked as sent. ${changed.error}`,
+      error:
+        'The email was sent but the invoice could not be marked as sent. The invoice status changed meanwhile. Reload and try again.',
     }
   }
   return { ok: true, status: 'sent', to }

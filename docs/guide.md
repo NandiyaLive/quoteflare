@@ -174,7 +174,7 @@ javascript:(()=>{window.open('https://<your domain>/admin/leads/new?url='+encode
 
 ### Lead notifications on your phone (optional)
 
-The morning lead summary can also arrive as a push notification. It goes out in the same daily step as the email, once a day per device, and only when a lead is due and the "Send a morning lead summary" switch is on.
+The morning lead summary can also arrive as a push notification. It goes out in the same daily step as the email, once a day per device, and only when a lead is due and the "Send a morning lead summary" switch is on. A run pushes to at most 5 devices, the ones that waited longest first. A device counts as done for the day once a push to it is tried, even if the push service rejected it.
 
 1. Generate a key pair with `bun scripts/generate-vapid-keys.ts`.
 2. Set `VAPID_PUBLIC_KEY` as a variable in the Cloudflare dashboard, or in `wrangler.production.toml`.
@@ -203,7 +203,9 @@ The daily job (03:30 UTC) first marks every `sent` invoice whose due date is bef
 - `overdue_3`: an `overdue` invoice 3 to 9 days past due.
 - `overdue_10`: an `overdue` invoice 10 or more days past due.
 
-Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 40 emails, oldest due date first, and the next run picks up the rest. Sending a reminder sets `invoices.last_reminder_at`.
+Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 20 emails, oldest due date first, and the next run picks up the rest. Reminders that failed before go after the others, so a reminder that keeps failing cannot hold back the rest. Sending a reminder sets `invoices.last_reminder_at`.
+
+Sent quotes get one reminder when they are within 3 days of their validity date, on the same switch. A run sends at most 10 and tries quotes whose reminder failed before last.
 
 Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `[vars]` example in `wrangler.toml` locally), because a cron run has no request to read the origin from.
 
@@ -213,7 +215,11 @@ Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `
 
 The invoice, its lines, the invoice number and the new run date are written in one D1 batch that applies only while the schedule still has the run date the job read, so a repeated run cannot create a second invoice for a period. If several periods were missed, the job creates one invoice and moves the run date to the first date after today. Month steps clamp to the last day of a shorter month and do not return to the original day afterwards.
 
-With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. A run handles at most 5 schedules to stay within the free plan's subrequest limit, and the rest are picked up the next day.
+With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. A run creates at most 2 invoices from the 6 oldest due schedules, and the rest are picked up the next day. If the batch for a schedule fails, the job logs the error and moves on to the next schedule. The schedule stays active and is tried again the next run.
+
+### Daily job limits
+
+The Workers Free plan allows 50 D1 queries (a batch counts as one) and 50 external subrequests per invocation. The per-run caps in this guide keep the daily job's worst case at 45 queries and 39 fetches. The table in `src/jobs/daily.ts` lists each step, and a test in `src/jobs/daily.test.ts` fills every step past its cap and counts both.
 
 ## HTTP API
 
@@ -406,7 +412,7 @@ A write that can need approval calls `requireApproval` from `src/mcp/approval.ts
 - `/api/public/*` and `/api/webhooks/*` reject bodies over 64 KB with a 413 before parsing them. The calculator's quote server function applies the same limit.
 - Unknown pages show a 404 page and unexpected errors show a generic 500 page. Neither shows error details. Errors are logged to the Worker console, which feeds observability.
 - `/robots.txt` disallows `/admin`, `/i/` and `/api/`.
-- If the daily job throws, it logs `daily: job failed` with the error and rethrows, so the cron invocation shows as failed in observability.
+- Each daily step runs even when an earlier one throws. A failed step logs `daily: <step> failed` with the error. After the last step the job logs `daily: job failed` and rejects with the error, or with an `AggregateError` when several steps failed, so the cron invocation shows as failed in observability.
 
 ## Backups
 

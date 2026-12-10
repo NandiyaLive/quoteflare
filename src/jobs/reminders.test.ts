@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { createId } from '#/lib/id'
+import { MAX_REMINDERS_PER_RUN } from '#/lib/reminders'
 import { runDailyJobs } from './daily'
 
 let db: Db
@@ -193,8 +194,9 @@ describe('automatic reminders', () => {
     expect(sent).toHaveLength(1)
   })
 
-  it('caps a run at 40 emails and sends the rest on the next run', async () => {
-    for (let i = 0; i < 60; i++) {
+  it('caps a run and sends the rest on the next run', async () => {
+    const total = MAX_REMINDERS_PER_RUN + 10
+    for (let i = 0; i < total; i++) {
       const [client] = await db
         .insert(schema.clients)
         .values({ name: `C${i}`, email: `c${i}@example.test` })
@@ -204,16 +206,37 @@ describe('automatic reminders', () => {
     const { sent, fetcher } = fakeResend()
 
     const first = await runDailyJobs(env(), now, fetcher)
-    expect(first.remindersSent).toBe(40)
-    expect(sent).toHaveLength(40)
+    expect(first.remindersSent).toBe(MAX_REMINDERS_PER_RUN)
+    expect(sent).toHaveLength(MAX_REMINDERS_PER_RUN)
 
     const second = await runDailyJobs(env(), now, fetcher)
-    expect(second.remindersSent).toBe(20)
-    expect(sent).toHaveLength(60)
-    expect(new Set(sent.map((s) => s.to[0])).size).toBe(60)
+    expect(second.remindersSent).toBe(10)
+    expect(sent).toHaveLength(total)
+    expect(new Set(sent.map((s) => s.to[0])).size).toBe(total)
 
     const third = await runDailyJobs(env(), now, fetcher)
     expect(third.remindersSent).toBe(0)
+  })
+
+  it('tries fresh reminders before ones that failed earlier', async () => {
+    const [bad] = await db
+      .insert(schema.clients)
+      .values({ name: 'Bad', email: 'bad@example.test' })
+      .returning()
+    // Older due dates, so they would come first by date alone.
+    for (let i = 0; i < MAX_REMINDERS_PER_RUN; i++) {
+      await addInvoice('overdue', '2026-06-01', { clientId: bad.id })
+    }
+    const failing = fakeResend({ failFor: 'bad@example.test' })
+    const first = await runDailyJobs(env(), now, failing.fetcher)
+    expect(first.remindersFailed).toBe(MAX_REMINDERS_PER_RUN)
+
+    const fresh = await addInvoice('sent', '2026-06-16')
+    const second = await runDailyJobs(env(), now, failing.fetcher)
+    expect(second.remindersSent).toBe(1)
+    expect(second.remindersFailed).toBe(MAX_REMINDERS_PER_RUN - 1)
+    expect(failing.sent.map((s) => s.to[0])).toEqual(['client@example.test'])
+    expect((await logFor(fresh.id))[0].status).toBe('sent')
   })
 
   it('picks up an invoice left over by the cap on a later day', async () => {

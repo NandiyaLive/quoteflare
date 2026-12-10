@@ -51,6 +51,7 @@ import {
   incrementInvoiceNumber,
   invoiceNumberSql,
   isDuplicateNumber,
+  rowCount,
 } from './invoices'
 
 const { quotes, quoteEvents, invoices, invoiceItems, clients, settings } =
@@ -656,22 +657,25 @@ export async function respondToQuote(
   }
 }
 
+/**
+ * One D1 batch whatever the number of quotes: the events are copied from the
+ * same rows the update then changes, so the cron's query count stays fixed.
+ */
 export async function expireQuotes(db: Db, today: string): Promise<number> {
-  const rows = await db
-    .update(quotes)
-    .set({ status: 'expired' })
-    .where(and(eq(quotes.status, 'sent'), lt(quotes.validUntil, today)))
-    .returning({ id: quotes.id })
-  // D1 allows 100 bound values per statement, and each event binds three.
-  for (let i = 0; i < rows.length; i += 30) {
-    await db.insert(quoteEvents).values(
-      rows.slice(i, i + 30).map((row) => ({
-        quoteId: row.id,
-        type: 'expired' as const,
-      })),
-    )
-  }
-  return rows.length
+  const lapsed = and(eq(quotes.status, 'sent'), lt(quotes.validUntil, today))
+  const [, expired] = await batch(db, [
+    db
+      .insert(quoteEvents)
+      .select(
+        sql`select lower(hex(randomblob(12))), ${quotes.id}, 'expired', '', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') from ${quotes} where ${lapsed}`,
+      ),
+    db
+      .update(quotes)
+      .set({ status: 'expired' })
+      .where(lapsed)
+      .returning({ id: quotes.id }),
+  ])
+  return rowCount(expired)
 }
 
 export type SaveQuoteEditResult = { ok: true } | { ok: false; error: string }

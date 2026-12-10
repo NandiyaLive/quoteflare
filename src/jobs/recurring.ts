@@ -16,8 +16,19 @@ import {
 
 const { recurringSchedules, invoices, invoiceItems, clients } = schema
 
-/** Keeps a run inside the free plan's subrequest limit; the rest run the next day. */
-export const MAX_SCHEDULES_PER_RUN = 5
+/**
+ * An auto-sent schedule costs 8 D1 queries and one Resend call, and the whole
+ * daily cron must stay under the free plan's 50 queries. The rest run the next
+ * day.
+ */
+export const MAX_SCHEDULES_PER_RUN = 2
+
+/**
+ * A failed creation batch costs one query and takes no slot, so a few broken
+ * schedules cannot hold back the rest. Worst case for the run: 4 failed
+ * batches and 2 auto-sent invoices, 20 queries.
+ */
+export const MAX_SCHEDULE_CANDIDATES = 6
 
 export interface RecurringDeps {
   apiKey: string | undefined
@@ -34,7 +45,8 @@ export interface RecurringResult {
 
 /**
  * Writes in one batch guarded by the run date that was read, so a repeated or
- * concurrent run cannot bill the same period twice.
+ * concurrent run cannot bill the same period twice. A schedule whose batch
+ * fails stays active and is retried the next run.
  */
 export async function runRecurringSchedules(
   db: Db,
@@ -48,28 +60,23 @@ export async function runRecurringSchedules(
   if (!config) return result
 
   const due = await db
-    .select({
-      schedule: recurringSchedules,
-      archived: clients.archived,
-    })
+    .select({ schedule: recurringSchedules })
     .from(recurringSchedules)
     .innerJoin(clients, eq(clients.id, recurringSchedules.clientId))
     .where(
       and(
         eq(recurringSchedules.active, true),
+        eq(clients.archived, false),
         lte(recurringSchedules.nextRunDate, today),
       ),
     )
     .orderBy(asc(recurringSchedules.nextRunDate), asc(recurringSchedules.id))
-    .limit(MAX_SCHEDULES_PER_RUN)
+    .limit(MAX_SCHEDULE_CANDIDATES)
 
-  for (const { schedule, archived } of due) {
-    if (archived) {
-      console.log(`recurring: skipped ${schedule.id}, client is archived`)
-      continue
-    }
+  for (const { schedule } of due) {
+    if (result.created >= MAX_SCHEDULES_PER_RUN) break
+    const invoiceId = createId()
     try {
-      const invoiceId = createId()
       const claimed = sql`exists (select 1 from ${recurringSchedules} where ${recurringSchedules.id} = ${schedule.id} and ${recurringSchedules.active} = 1 and ${recurringSchedules.nextRunDate} = ${schedule.nextRunDate})`
       const created = sql`exists (select 1 from ${invoices} where ${invoices.id} = ${invoiceId})`
       const number = invoiceNumberSql(today)
@@ -106,10 +113,15 @@ export async function runRecurringSchedules(
           ),
       ])
       if (rowCount(inserted) === 0) continue
+    } catch (error) {
+      console.error(`recurring: ${schedule.id} failed`, error)
+      continue
+    }
 
-      result.created++
-      if (!schedule.autoSend) continue
+    result.created++
+    if (!schedule.autoSend) continue
 
+    try {
       const sent: SendInvoiceResult = await sendInvoiceEmail(
         db,
         deps,
@@ -122,7 +134,8 @@ export async function runRecurringSchedules(
         console.error(`recurring: ${schedule.id} not sent. ${sent.error}`)
       }
     } catch (error) {
-      console.error(`recurring: ${schedule.id} failed`, error)
+      result.failed++
+      console.error(`recurring: ${schedule.id} not sent`, error)
     }
   }
 

@@ -638,7 +638,8 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   p256dh: text('p256dh').notNull(),
   auth: text('auth').notNull(),
   userAgent: text('user_agent').notNull().default(''),
-  // `YYYY-MM-DD` in the lead time zone of the last digest sent to this device.
+  // `YYYY-MM-DD` in the lead time zone of the last digest push tried for this
+  // device, whether or not it arrived.
   lastPushedOn: text('last_pushed_on'),
   createdAt: createdAt(),
 })

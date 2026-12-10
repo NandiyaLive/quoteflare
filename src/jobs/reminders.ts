@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import { schema, type Db } from '#/db'
 import { displayOf, moneyWithBase } from '#/lib/currencies'
@@ -39,8 +39,10 @@ const NONE: ReminderResult = { sent: 0, failed: 0 }
 
 /**
  * A log row that is not `failed` blocks a repeat, even a `pending` one from an
- * interrupted run: a missed reminder beats a duplicate. The free plan allows
- * 50 subrequests per invocation, so only the Resend calls go one per email.
+ * interrupted run: a missed reminder beats a duplicate. Reminders that failed
+ * before go after the rest, so failures that keep failing cannot take every
+ * slot of the run. The cron has a fixed D1 budget, so only the Resend calls go
+ * one per email.
  */
 export async function sendDueReminders(
   db: Db,
@@ -89,35 +91,44 @@ export async function sendDueReminders(
       .innerJoin(invoices, eq(invoices.id, invoiceItems.invoiceId))
       .where(candidateFilter),
     db
-      .select({ invoiceId: emailLog.invoiceId, type: emailLog.type })
+      .select({
+        invoiceId: emailLog.invoiceId,
+        type: emailLog.type,
+        status: emailLog.status,
+      })
       .from(emailLog)
       .innerJoin(invoices, eq(invoices.id, emailLog.invoiceId))
-      .where(
-        and(
-          candidateFilter,
-          inArray(emailLog.type, [...REMINDER_TYPES]),
-          ne(emailLog.status, 'failed'),
-        ),
-      ),
+      .where(and(candidateFilter, inArray(emailLog.type, [...REMINDER_TYPES]))),
   ])
 
-  const alreadySent = new Set(logged.map((l) => `${l.invoiceId}:${l.type}`))
+  const keyOf = (l: (typeof logged)[number]) => `${l.invoiceId}:${l.type}`
+  const alreadySent = new Set(
+    logged.filter((l) => l.status !== 'failed').map(keyOf),
+  )
+  const failedBefore = new Set(
+    logged.filter((l) => l.status === 'failed').map(keyOf),
+  )
   const itemsByInvoice = groupBy(items, (item) => item.invoiceId)
 
-  const due: {
+  const eligible: {
     invoice: (typeof candidates)[number]
     type: ReminderType
     to: string
-    logId: string
+    retry: boolean
   }[] = []
   for (const invoice of candidates) {
-    if (due.length >= MAX_REMINDERS_PER_RUN) break
     const type = reminderFor(invoice.status, invoice.dueDate, today)
-    if (!type || alreadySent.has(`${invoice.id}:${type}`)) continue
+    if (!type) continue
+    const key = `${invoice.id}:${type}`
+    if (alreadySent.has(key)) continue
     const to = invoice.clientEmail.trim()
     if (!invoice.publicToken || !z.email().safeParse(to).success) continue
-    due.push({ invoice, type, to, logId: createId() })
+    eligible.push({ invoice, type, to, retry: failedBefore.has(key) })
   }
+  const due = eligible
+    .sort((a, b) => Number(a.retry) - Number(b.retry))
+    .slice(0, MAX_REMINDERS_PER_RUN)
+    .map((entry) => ({ ...entry, logId: createId() }))
   if (due.length === 0) return NONE
 
   await batch(
