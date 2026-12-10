@@ -107,6 +107,14 @@ describe('buildInvoiceEmail', () => {
   })
 })
 
+const eventsOf = async (invoiceId: string) =>
+  (
+    await db
+      .select()
+      .from(schema.invoiceEvents)
+      .where(eq(schema.invoiceEvents.invoiceId, invoiceId))
+  ).map((event) => [event.type, event.detail])
+
 describe('sendInvoiceEmail', () => {
   it('sends the email, logs it as sent and marks a draft as sent', async () => {
     const { calls, fetcher } = stubFetch(
@@ -142,6 +150,13 @@ describe('sendInvoiceEmail', () => {
     const headers = calls[0].init.headers as Record<string, string>
     expect(headers.Authorization).toBe('Bearer re_key')
     expect(headers['Idempotency-Key']).toBe(log.id)
+    expect(await eventsOf(invoiceId)).toEqual(
+      expect.arrayContaining([
+        ['emailed', 'To client@example.com'],
+        ['sent', 'By email'],
+      ]),
+    )
+    expect(await eventsOf(invoiceId)).toHaveLength(2)
   })
 
   it('sets reply_to from settings and omits it when blank', async () => {
@@ -219,6 +234,11 @@ describe('sendInvoiceEmail', () => {
     )
     expect((await invoiceRow()).publicToken).toBe(token)
     expect(await logs()).toHaveLength(2)
+    expect((await eventsOf(invoiceId)).map(([type]) => type).sort()).toEqual([
+      'emailed',
+      'emailed',
+      'sent',
+    ])
   })
 
   it('refuses a second send while the first is still pending', async () => {

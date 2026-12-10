@@ -410,3 +410,138 @@ describe('mcp approvals migration', () => {
     expect(row?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 })
+
+describe('invoice polish migration', () => {
+  it('keeps invoices, items and quote events and adds the new columns', async () => {
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+    const target = files.findIndex((f) => f.startsWith('0031_'))
+    const fresh = new Miniflare({
+      modules: true,
+      script: 'export default { fetch() { return new Response(null) } }',
+      d1Databases: { DB: createId() },
+    })
+    const db = await fresh.getD1Database('DB')
+    const run = async (file: string) => {
+      const statements = readFileSync(join(migrationsDir, file), 'utf8')
+        .split('--> statement-breakpoint')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      await db.batch(statements.map((s) => db.prepare(s)))
+    }
+    for (const file of files.slice(0, target)) await run(file)
+
+    const quoteId = createId()
+    const clientId = createId()
+    const invoiceId = createId()
+    const itemId = createId()
+    await db.batch([
+      db
+        .prepare(
+          "insert into quotes (id, contact_name, contact_email, selection, total, status) values (?, 'Jo', 'jo@example.com', '[]', 100, 'converted')",
+        )
+        .bind(quoteId),
+      db
+        .prepare(
+          "insert into quote_events (id, quote_id, type) values (?, ?, 'converted')",
+        )
+        .bind(createId(), quoteId),
+      db
+        .prepare("insert into clients (id, name) values (?, 'Jo')")
+        .bind(clientId),
+      db
+        .prepare(
+          "insert into invoices (id, number, client_id, source_quote_id, status, issue_date, due_date, currency) values (?, 'INV-1', ?, ?, 'paid', '2026-01-01', '2026-01-15', 'LKR')",
+        )
+        .bind(invoiceId, clientId, quoteId),
+      db
+        .prepare(
+          "insert into invoice_items (id, invoice_id, description, quantity, unit_price) values (?, ?, 'Site', 1, 100)",
+        )
+        .bind(itemId, invoiceId),
+    ])
+
+    await run(files[target])
+
+    expect(
+      await db
+        .prepare('select * from invoices where id = ?')
+        .bind(invoiceId)
+        .first(),
+    ).toMatchObject({
+      status: 'paid',
+      source_quote_id: quoteId,
+      paid_on: null,
+      payment_method: null,
+      payment_reference: '',
+      viewed_at: null,
+      last_viewed_at: null,
+      view_count: 0,
+    })
+    expect(
+      await db
+        .prepare('select details from invoice_items where id = ?')
+        .bind(itemId)
+        .first(),
+    ).toEqual({ details: '' })
+    expect(
+      await db
+        .prepare(
+          'select viewed_at, last_viewed_at, view_count from quotes where id = ?',
+        )
+        .bind(quoteId)
+        .first(),
+    ).toEqual({ viewed_at: null, last_viewed_at: null, view_count: 0 })
+    expect(
+      await db
+        .prepare('select type from quote_events where quote_id = ?')
+        .bind(quoteId)
+        .all(),
+    ).toMatchObject({ results: [{ type: 'converted' }] })
+
+    await db
+      .prepare(
+        "insert into quote_events (id, quote_id, type) values (?, ?, 'viewed')",
+      )
+      .bind(createId(), quoteId)
+      .run()
+    await db
+      .prepare(
+        "update invoices set payment_method = 'bank_transfer' where id = ?",
+      )
+      .bind(invoiceId)
+      .run()
+    await expect(
+      db
+        .prepare("update invoices set payment_method = 'crypto' where id = ?")
+        .bind(invoiceId)
+        .run(),
+    ).rejects.toThrow()
+    await expect(
+      db
+        .prepare(
+          "insert into invoice_events (id, invoice_id, type) values (?, ?, 'refunded')",
+        )
+        .bind(createId(), invoiceId)
+        .run(),
+    ).rejects.toThrow()
+
+    await db
+      .prepare(
+        "insert into invoice_events (id, invoice_id, type) values (?, ?, 'paid')",
+      )
+      .bind(createId(), invoiceId)
+      .run()
+    await db.batch([
+      db
+        .prepare('delete from invoice_items where invoice_id = ?')
+        .bind(invoiceId),
+      db.prepare('delete from invoices where id = ?').bind(invoiceId),
+    ])
+    expect(
+      await db.prepare('select count(*) as n from invoice_events').first(),
+    ).toEqual({ n: 0 })
+    await fresh.dispose()
+  })
+})

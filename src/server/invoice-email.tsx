@@ -15,7 +15,13 @@ import { InvoiceEmail } from '#/emails/invoice-email'
 import { createId, createPublicToken } from '#/lib/id'
 import { amountDue, EMAILABLE_STATUSES } from '#/lib/invoices'
 import { sendEmail } from './email'
-import { getInvoice, statusUpdate } from './invoices'
+import {
+  batch,
+  getInvoice,
+  logInvoiceEvent,
+  statusEvent,
+  statusUpdate,
+} from './invoices'
 
 const { emailLog } = schema
 
@@ -145,14 +151,17 @@ export async function sendInvoiceEmail(
     .update(emailLog)
     .set({ status: 'sent', providerId: sent.id })
     .where(eq(emailLog.id, logId))
+  const emailed = logInvoiceEvent(db, invoice.id, 'emailed', `To ${to}`)
   if (invoice.status !== 'draft') {
-    await logSent
+    await batch(db, [logSent, emailed])
     return { ok: true, status: invoice.status, to }
   }
 
   // One batch with the log update, because the daily cron counts D1 queries.
-  const [, marked] = await db.batch([
+  const [, , , marked] = await db.batch([
     logSent,
+    emailed,
+    statusEvent(db, invoice.id, 'draft', 'sent', 'By email'),
     statusUpdate(db, invoice.id, 'draft', 'sent', token),
   ])
   if (marked.length === 0) {

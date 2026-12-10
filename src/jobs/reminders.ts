@@ -12,6 +12,7 @@ import {
 import { groupBy } from '#/lib/utils'
 import {
   MAX_REMINDERS_PER_RUN,
+  REMINDER_LABELS,
   REMINDER_TEMPLATES,
   REMINDER_TYPES,
   reminderFor,
@@ -19,7 +20,7 @@ import {
 } from '#/lib/reminders'
 import { sendEmail } from '#/server/email'
 import { buildInvoiceEmail } from '#/server/invoice-email'
-import { batch } from '#/server/invoices'
+import { batch, logInvoiceEvent } from '#/server/invoices'
 
 const { emailLog, invoices, invoiceItems, clients } = schema
 
@@ -145,8 +146,12 @@ export async function sendDueReminders(
     ),
   )
 
-  const outcomes: { logId: string; invoiceId: string; result: SendOutcome }[] =
-    []
+  const outcomes: {
+    logId: string
+    invoiceId: string
+    type: ReminderType
+    result: SendOutcome
+  }[] = []
   for (const { invoice, type, to, logId } of due) {
     const totals = computeInvoiceTotals(
       itemsByInvoice.get(invoice.id) ?? [],
@@ -174,6 +179,7 @@ export async function sendDueReminders(
     outcomes.push({
       logId,
       invoiceId: invoice.id,
+      type,
       result: await sendEmail(deps.apiKey, message, logId, deps.fetcher),
     })
   }
@@ -181,7 +187,7 @@ export async function sendDueReminders(
   const sentAt = now.toISOString()
   await batch(
     db,
-    outcomes.flatMap(({ logId, invoiceId, result }) =>
+    outcomes.flatMap(({ logId, invoiceId, type, result }) =>
       result.ok
         ? [
             db
@@ -192,6 +198,7 @@ export async function sendDueReminders(
               .update(invoices)
               .set({ lastReminderAt: sentAt })
               .where(eq(invoices.id, invoiceId)),
+            logInvoiceEvent(db, invoiceId, 'reminded', REMINDER_LABELS[type]),
           ]
         : [
             db

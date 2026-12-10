@@ -432,6 +432,7 @@ describe('quotes', () => {
       terms: 'Net 14',
       sections: { logo: false, businessPhone: true, signature: true },
       history: [{ type: 'received' }],
+      views: { count: 0, firstViewedAt: null, lastViewedAt: null },
       invoice: { number: 'INV-1' },
       adminUrl: `${ORIGIN}/admin/quotes/${ids.quote}`,
     })

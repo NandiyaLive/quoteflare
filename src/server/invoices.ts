@@ -3,19 +3,71 @@ import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { Db } from '#/db'
 import { schema } from '#/db'
-import type { InvoiceStatus } from '#/db/schema'
+import type {
+  InvoiceEventType,
+  InvoiceStatus,
+  PaymentMethod,
+} from '#/db/schema'
 import {
   advanceFor,
   canTransition,
   computeInvoiceTotals,
+  invoicePaymentSchema,
+  PAYMENT_METHOD_LABELS,
+  paidOnProblem,
+  STATUS_EVENTS,
+  toIsoDate,
   type InvoiceAdvance,
   type InvoiceData,
+  type InvoicePaymentInput,
   type InvoiceTotals,
 } from '#/lib/invoices'
 import { createId, createPublicToken, isPublicToken } from '#/lib/id'
 import { groupBy } from '#/lib/utils'
 
-const { invoices, invoiceItems, clients, settings } = schema
+const { invoices, invoiceItems, invoiceEvents, clients, settings } = schema
+
+const nowSql = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+
+// Returns an unexecuted insert so callers can add it to a batch or await it.
+export const logInvoiceEvent = (
+  db: Db,
+  invoiceId: string,
+  type: InvoiceEventType,
+  detail = '',
+) => db.insert(invoiceEvents).values({ invoiceId, type, detail })
+
+/**
+ * An event written only while `condition` holds. Placed before the update it
+ * describes in the same batch, so it is written exactly when that update's
+ * matching condition holds.
+ */
+export const logInvoiceEventIf = (
+  db: Db,
+  invoiceId: string,
+  type: InvoiceEventType,
+  detail: string,
+  condition: SQL,
+) =>
+  db
+    .insert(invoiceEvents)
+    .select(
+      sql`select ${createId()}, ${invoiceId}, ${type}, ${detail}, ${nowSql} where ${condition}`,
+    )
+
+const hasStatus = (id: string, status: InvoiceStatus | InvoiceStatus[]) =>
+  sql`exists (select 1 from ${invoices} where ${invoices.id} = ${id} and ${
+    Array.isArray(status)
+      ? inArray(invoices.status, status)
+      : eq(invoices.status, status)
+  })`
+
+export const listInvoiceEvents = (db: Db, invoiceId: string) =>
+  db
+    .select()
+    .from(invoiceEvents)
+    .where(eq(invoiceEvents.invoiceId, invoiceId))
+    .orderBy(desc(invoiceEvents.createdAt), desc(invoiceEvents.id))
 
 export type InvoiceListRow = {
   id: string
@@ -34,6 +86,7 @@ export type InvoiceListRow = {
 type InvoiceItemRow = {
   id: string
   description: string
+  details: string
   quantity: number
   unitPrice: number
   taxable: boolean
@@ -172,6 +225,7 @@ export async function getInvoice(
       .select({
         id: invoiceItems.id,
         description: invoiceItems.description,
+        details: invoiceItems.details,
         quantity: invoiceItems.quantity,
         unitPrice: invoiceItems.unitPrice,
         taxable: invoiceItems.taxable,
@@ -293,6 +347,7 @@ export async function createInvoice(
         db.insert(invoiceItems).values({
           invoiceId: id,
           description: item.description,
+          details: item.details,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           sortOrder: index,
@@ -300,6 +355,7 @@ export async function createInvoice(
         }),
       ),
       incrementInvoiceNumber(db),
+      logInvoiceEvent(db, id, 'created'),
     ])
   } catch (error) {
     if (isDuplicateNumber(error)) {
@@ -343,9 +399,10 @@ export async function updateInvoice(
 
   // Every statement re-checks the draft status so a status change between the
   // read above and the batch cannot leave a half-edited invoice.
-  const stillDraft = sql`exists (select 1 from ${invoices} where ${invoices.id} = ${id} and ${invoices.status} = 'draft')`
+  const stillDraft = hasStatus(id, 'draft')
 
-  const [updated] = await batch(db, [
+  const [, updated] = await batch(db, [
+    logInvoiceEventIf(db, id, 'edited', '', stillDraft),
     db
       .update(invoices)
       .set({
@@ -369,7 +426,7 @@ export async function updateInvoice(
       db
         .insert(invoiceItems)
         .select(
-          sql`select ${createId()}, ${id}, ${item.description}, ${item.quantity}, ${item.unitPrice}, ${index}, ${item.taxable ? 1 : 0} where ${stillDraft}`,
+          sql`select ${createId()}, ${id}, ${item.description}, ${item.quantity}, ${item.unitPrice}, ${index}, ${item.taxable ? 1 : 0}, ${item.details} where ${stillDraft}`,
         ),
     ),
   ])
@@ -380,10 +437,17 @@ export async function updateInvoice(
   return { ok: true, id, number: existing.number }
 }
 
+export type RecordedPayment = {
+  paidOn: string
+  method: PaymentMethod | null
+  reference: string
+}
+
 /**
  * The update matches on the status the caller read, so a concurrent change
  * makes it a no-op instead of an unchecked transition. It returns no row then.
- * The caller checks that `from` may move to `to`.
+ * The caller checks that `from` may move to `to`. A move to sent clears the
+ * payment, which only a paid invoice has.
  */
 export const statusUpdate = (
   db: Db,
@@ -391,6 +455,7 @@ export const statusUpdate = (
   from: InvoiceStatus,
   to: InvoiceStatus,
   token: string,
+  payment?: RecordedPayment,
 ) =>
   db
     .update(invoices)
@@ -400,35 +465,139 @@ export const statusUpdate = (
         ? {
             publicToken: sql`coalesce(${invoices.publicToken}, ${token})`,
             sentAt: sql`coalesce(${invoices.sentAt}, ${new Date().toISOString()})`,
+            paidOn: null,
+            paymentMethod: null,
+            paymentReference: '',
+          }
+        : {}),
+      ...(to === 'paid' && payment
+        ? {
+            paidOn: payment.paidOn,
+            paymentMethod: payment.method,
+            paymentReference: payment.reference,
           }
         : {}),
     })
     .where(and(eq(invoices.id, id), eq(invoices.status, from)))
     .returning({ status: invoices.status, publicToken: invoices.publicToken })
 
+/**
+ * The event for a move from `from` to `to`, written only if the invoice still
+ * has `from`. Put it right before `statusUpdate` in the same batch.
+ */
+export const statusEvent = (
+  db: Db,
+  id: string,
+  from: InvoiceStatus,
+  to: Exclude<InvoiceStatus, 'draft'>,
+  detail = '',
+) =>
+  logInvoiceEventIf(
+    db,
+    id,
+    from === 'paid' && to === 'sent' ? 'unpaid' : STATUS_EVENTS[to],
+    detail,
+    hasStatus(id, from),
+  )
+
+/** The payment as an event detail, for example "2026-12-10, Cash, ref 42". */
+export const paymentDetail = ({ paidOn, method, reference }: RecordedPayment) =>
+  [
+    paidOn,
+    method && PAYMENT_METHOD_LABELS[method],
+    reference && `ref ${reference}`,
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+const STATUS_CHANGED = {
+  ok: false,
+  error: 'The invoice status changed meanwhile. Reload and try again.',
+} as const
+
+async function moveStatus(
+  db: Db,
+  existing: { id: string; status: InvoiceStatus },
+  to: Exclude<InvoiceStatus, 'draft'>,
+  token: string,
+  payment?: RecordedPayment,
+): Promise<ChangeStatusResult> {
+  const [, [updated]] = await batch(db, [
+    statusEvent(
+      db,
+      existing.id,
+      existing.status,
+      to,
+      payment ? paymentDetail(payment) : '',
+    ),
+    statusUpdate(db, existing.id, existing.status, to, token, payment),
+  ])
+  if (!updated) return STATUS_CHANGED
+  return {
+    ok: true,
+    ...(updated as { status: InvoiceStatus; publicToken: string | null }),
+  }
+}
+
+export type ChangeStatusOptions = {
+  token?: string
+  /** For a move to paid. Without a date it records `today`. */
+  payment?: InvoicePaymentInput
+  /** `YYYY-MM-DD`. Defaults to the UTC date. */
+  today?: string
+}
+
+/**
+ * Moves a sent or overdue invoice to paid and records the day the money
+ * arrived, how it was paid and an optional reference. The date cannot be
+ * before the issue date or after `today`.
+ */
+export async function markInvoicePaid(
+  db: Db,
+  id: string,
+  payment: InvoicePaymentInput,
+  today = toIsoDate(new Date()),
+): Promise<ChangeStatusResult> {
+  const parsed = invoicePaymentSchema.safeParse(payment)
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0].message }
+  }
+  const existing = await findInvoice(db, id)
+  if (!existing) return { ok: false, error: 'Invoice not found.' }
+  if (!canTransition(existing.status, 'paid')) {
+    return {
+      ok: false,
+      error: `An invoice cannot move from ${existing.status} to paid.`,
+    }
+  }
+  const paidOn = parsed.data.paidOn ?? today
+  const problem = paidOnProblem(paidOn, existing.issueDate, today)
+  if (problem) return { ok: false, error: problem }
+
+  return moveStatus(db, existing, 'paid', '', {
+    paidOn,
+    method: parsed.data.method,
+    reference: parsed.data.reference,
+  })
+}
+
 export async function changeInvoiceStatus(
   db: Db,
   id: string,
   to: InvoiceStatus,
-  token = createPublicToken(),
+  { token = createPublicToken(), payment, today }: ChangeStatusOptions = {},
 ): Promise<ChangeStatusResult> {
+  if (to === 'paid') return markInvoicePaid(db, id, payment ?? {}, today)
+
   const existing = await findInvoice(db, id)
   if (!existing) return { ok: false, error: 'Invoice not found.' }
-  if (!canTransition(existing.status, to)) {
+  if (to === 'draft' || !canTransition(existing.status, to)) {
     return {
       ok: false,
       error: `An invoice cannot move from ${existing.status} to ${to}.`,
     }
   }
-
-  const [updated] = await statusUpdate(db, id, existing.status, to, token)
-  if (!updated) {
-    return {
-      ok: false,
-      error: 'The invoice status changed meanwhile. Reload and try again.',
-    }
-  }
-  return { ok: true, ...updated }
+  return moveStatus(db, existing, to, token)
 }
 
 export async function getPublicInvoice(
@@ -451,6 +620,7 @@ export async function getPublicInvoice(
       .select({
         id: invoiceItems.id,
         description: invoiceItems.description,
+        details: invoiceItems.details,
         quantity: invoiceItems.quantity,
         unitPrice: invoiceItems.unitPrice,
         taxable: invoiceItems.taxable,
@@ -523,18 +693,22 @@ export async function setAdvancePaid(
   if (problem) return { ok: false, error: problem }
 
   const paidAt = paid ? now.toISOString() : null
-  const [updated] = await db
-    .update(invoices)
-    .set({ advancePaidAt: paidAt })
-    .where(
-      and(eq(invoices.id, id), inArray(invoices.status, ['sent', 'overdue'])),
-    )
-    .returning({ id: invoices.id })
-  if (!updated) {
-    return {
-      ok: false,
-      error: 'The invoice status changed meanwhile. Reload and try again.',
-    }
-  }
+  const [, [updated]] = await batch(db, [
+    logInvoiceEventIf(
+      db,
+      id,
+      paid ? 'advance_paid' : 'advance_unpaid',
+      '',
+      hasStatus(id, ['sent', 'overdue']),
+    ),
+    db
+      .update(invoices)
+      .set({ advancePaidAt: paidAt })
+      .where(
+        and(eq(invoices.id, id), inArray(invoices.status, ['sent', 'overdue'])),
+      )
+      .returning({ id: invoices.id }),
+  ])
+  if (!updated) return STATUS_CHANGED
   return { ok: true, paidAt }
 }
