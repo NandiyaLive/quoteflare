@@ -374,3 +374,23 @@ export function getActiveFilters<TFilterItem extends ColumnFilterItem>(
 ): TFilterItem[] {
   return filters.filter(getIsActiveFilter)
 }
+
+/**
+ * Removes URL values that match no option, such as `?status=all` from an old
+ * bookmark. A filter left with no values is removed.
+ */
+export function dropUnknownOptions<TFilterItem extends ColumnFilterItem>(
+  filters: TFilterItem[],
+  optionsById: ReadonlyMap<string, ReadonlySet<string>>,
+): TFilterItem[] {
+  return getActiveFilters(
+    filters.map((filter) => {
+      const options = optionsById.get(filter.id)
+      if (!options || !Array.isArray(filter.value)) return filter
+      return {
+        ...filter,
+        value: filter.value.filter((value) => options.has(value)),
+      }
+    }),
+  )
+}

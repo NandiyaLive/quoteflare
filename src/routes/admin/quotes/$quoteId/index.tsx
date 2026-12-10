@@ -197,9 +197,7 @@ function QuotePage() {
     <div className="flex w-full flex-col gap-8">
       <PageHeader
         back={
-          <BackButton
-            link={<Link to="/admin/quotes" search={{ status: 'all' }} />}
-          >
+          <BackButton link={<Link to="/admin/quotes" />}>
             Back to quotes
           </BackButton>
         }
