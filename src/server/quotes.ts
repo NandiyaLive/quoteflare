@@ -3,6 +3,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gte,
   inArray,
   isNull,
@@ -10,6 +11,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import type { QuoteEventType, RecurringInterval } from '#/db/schema'
@@ -332,6 +334,16 @@ export async function convertQuoteToInvoice(
   if (quote.status === 'dismissed') {
     return { ok: false, error: 'Reopen this quote before creating an invoice.' }
   }
+  // The batch below only moves an invoiceable quote to `converted`. Without
+  // this check a declined quote would get an invoice and keep its status.
+  if (
+    !(INVOICEABLE_QUOTE_STATUSES as readonly string[]).includes(quote.status)
+  ) {
+    return {
+      ok: false,
+      error: `A ${quote.status} quote cannot be turned into an invoice.`,
+    }
+  }
   if (!quote.breakdown || quote.breakdown.lines.length === 0) {
     return {
       ok: false,
@@ -531,8 +543,17 @@ export type PublicQuote = {
   quote: {
     number: string | null
     status: (typeof PUBLIC_QUOTE_STATUSES)[number]
-    /** When the quote was sent, or created for a quote sent before dates were kept. */
-    sentAt: string
+    /**
+     * Fingerprint of the quote as the client sees it: these fields apart from
+     * the status, the contact name and the breakdown. An answer sends it back,
+     * so the client cannot accept a version they never saw.
+     */
+    version: string
+    /**
+     * When the quote was sent, or created for a quote sent before dates were
+     * kept. Null when the date is hidden.
+     */
+    sentAt: string | null
     validUntil: string | null
     taxRateBps: number
     currency: string
@@ -559,73 +580,220 @@ const isLapsed = (
   quote.validUntil !== null &&
   quote.validUntil < today
 
+type PublicQuoteRow = typeof quotes.$inferSelect & {
+  // The JSON columns as stored, so an answer can check they did not change.
+  breakdownJson: string | null
+  sectionsJson: string | null
+}
+
+const findPublicQuoteRow = async (
+  db: Db,
+  token: string,
+): Promise<PublicQuoteRow | undefined> =>
+  (
+    await db
+      .select({
+        ...getTableColumns(quotes),
+        breakdownJson: sql<string | null>`${quotes.breakdown}`,
+        sectionsJson: sql<string | null>`${quotes.sections}`,
+      })
+      .from(quotes)
+      .where(
+        and(
+          eq(quotes.publicToken, token),
+          inArray(quotes.status, [...PUBLIC_QUOTE_STATUSES]),
+        ),
+      )
+      .limit(1)
+  )[0]
+
+const withoutDetails = (lines: PricedLine[]) =>
+  lines.map((line) => {
+    const copy = { ...line }
+    delete copy.details
+    return copy
+  })
+
+/**
+ * What the public page receives. A part the quote's toggles hide is left out
+ * here rather than only when the page renders, so it never reaches the client.
+ */
+async function toPublicQuote(
+  quote: typeof quotes.$inferSelect & { breakdown: PricingBreakdown },
+  businessRow: (BusinessRow & { taxRateBps: number }) | undefined,
+  today: string,
+): Promise<PublicQuote> {
+  const sections = quoteSections(quote.sections)
+  const business = quoteBusiness(businessRow)
+  const lines = (items: PricedLine[]) =>
+    sections.itemDetails ? items : withoutDetails(items)
+  const { breakdown } = quote
+  const content = {
+    number: quote.number,
+    sentAt: sections.date ? (quote.sentAt ?? quote.createdAt) : null,
+    validUntil: sections.validUntil ? quote.validUntil : null,
+    // A quote keeps the rate it was priced at. Older ones take the current one.
+    taxRateBps: sections.tax
+      ? (quote.taxRateBps ?? businessRow?.taxRateBps ?? 0)
+      : 0,
+    currency: quote.currency,
+    display: displayOf(quote),
+    total: quote.total,
+    clientEmail: sections.clientEmail ? quote.contactEmail : '',
+    clientCompany: sections.clientCompany ? quote.contactCompany : '',
+    projectTitle: sections.project ? quote.projectTitle : '',
+    projectSubtitle: sections.project ? quote.projectSubtitle : '',
+    intro: sections.intro ? quote.intro : '',
+    terms: sections.terms ? quote.terms : '',
+    sections,
+  }
+  const publicBreakdown: PricingBreakdown = {
+    ...breakdown,
+    lines: lines(breakdown.lines),
+    // The tax row is the only place the page shows the tax amount.
+    taxAmount: sections.tax ? breakdown.taxAmount : 0,
+    recurring: {
+      ...breakdown.recurring,
+      lines: lines(breakdown.recurring.lines),
+      taxAmount: sections.tax ? breakdown.recurring.taxAmount : 0,
+    },
+    optional: sections.optionalExtras ? lines(breakdown.optional ?? []) : [],
+  }
+  const publicBusiness = {
+    ...business,
+    email: sections.businessEmail ? business.email : '',
+    phone: sections.businessPhone ? business.phone : '',
+    address: sections.businessAddress ? business.address : '',
+    signerName: sections.signature ? business.signerName : '',
+    hasLogo: sections.logo && business.hasLogo,
+  }
+  return {
+    quote: {
+      ...content,
+      // The daily job flips lapsed quotes to `expired`; until it runs, the
+      // page must not let the client accept one.
+      status: isLapsed(quote, today)
+        ? 'expired'
+        : (quote.status as PublicQuote['quote']['status']),
+      version: await quoteVersion({
+        content,
+        contactName: quote.contactName,
+        breakdown: publicBreakdown,
+      }),
+    },
+    contactName: quote.contactName,
+    breakdown: publicBreakdown,
+    business: publicBusiness,
+  }
+}
+
+/** SHA-256 of the quote as the client sees it, business details aside. */
+async function quoteVersion(seen: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(JSON.stringify(seen)),
+  )
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
 export async function getPublicQuote(
   db: Db,
   token: string,
   today: string,
 ): Promise<PublicQuote | null> {
   if (!isPublicToken(token)) return null
-  const [quote] = await db
-    .select()
-    .from(quotes)
-    .where(
-      and(
-        eq(quotes.publicToken, token),
-        inArray(quotes.status, [...PUBLIC_QUOTE_STATUSES]),
-      ),
-    )
-    .limit(1)
+  const quote = await findPublicQuoteRow(db, token)
   if (!quote?.breakdown) return null
-
-  const business = await db.query.settings.findFirst()
-  return {
-    quote: {
-      number: quote.number,
-      // The daily job flips lapsed quotes to `expired`; until it runs, the
-      // page must not let the client accept one.
-      status: isLapsed(quote, today)
-        ? 'expired'
-        : (quote.status as PublicQuote['quote']['status']),
-      sentAt: quote.sentAt ?? quote.createdAt,
-      validUntil: quote.validUntil,
-      // A quote keeps the rate it was priced at. Older ones take the current one.
-      taxRateBps: quote.taxRateBps ?? business?.taxRateBps ?? 0,
-      currency: quote.currency,
-      display: displayOf(quote),
-      total: quote.total,
-      clientEmail: quote.contactEmail,
-      clientCompany: quote.contactCompany,
-      projectTitle: quote.projectTitle,
-      projectSubtitle: quote.projectSubtitle,
-      intro: quote.intro,
-      terms: quote.terms,
-      sections: quoteSections(quote.sections),
-    },
-    contactName: quote.contactName,
-    breakdown: quote.breakdown,
-    business: quoteBusiness(business),
-  }
+  return toPublicQuote(
+    { ...quote, breakdown: quote.breakdown },
+    await db.query.settings.findFirst(),
+    today,
+  )
 }
 
 export type RespondResult =
   | { ok: true; id: string; status: 'accepted' | 'declined' }
-  | { ok: false; error: string }
+  | { ok: false; error: string; changed?: true }
 
+const QUOTE_CHANGED = {
+  ok: false,
+  error:
+    'This quote changed after you opened it. Check the updated quote and answer again.',
+  changed: true,
+} as const
+
+// Why a quote that is no longer `sent` and valid cannot take an answer.
+const closedQuoteError = (
+  quote: { status: string; validUntil: string | null },
+  today: string,
+): RespondResult | null => {
+  if (quote.status === 'expired' || isLapsed(quote, today)) {
+    return { ok: false, error: 'This quote has expired. Ask us for a new one.' }
+  }
+  if (quote.status !== 'sent') {
+    return { ok: false, error: 'This quote has already been answered.' }
+  }
+  return null
+}
+
+/**
+ * Records the client's answer. `version` is what the public page showed. An
+ * answer to an older version is refused, so a client cannot accept a price or
+ * terms that changed while the page was open.
+ */
 export async function respondToQuote(
   db: Db,
   token: string,
   response: 'accepted' | 'declined',
   today: string,
+  version: string,
 ): Promise<RespondResult> {
-  if (!isPublicToken(token)) return { ok: false, error: 'Quote not found.' }
+  const notFound = { ok: false, error: 'Quote not found.' } as const
+  if (!isPublicToken(token)) return notFound
+  const quote = await findPublicQuoteRow(db, token)
+  if (!quote?.breakdown) return notFound
+  const closed = closedQuoteError(quote, today)
+  if (closed) return closed
+  const current = await toPublicQuote(
+    { ...quote, breakdown: quote.breakdown },
+    await db.query.settings.findFirst(),
+    today,
+  )
+  if (current.quote.version !== version) return QUOTE_CHANGED
+
+  // The version was checked against the row read above. The update only
+  // applies if the columns behind it still hold the same values, so an edit
+  // that lands in between is refused too.
+  const same = (column: SQLiteColumn, value: unknown) =>
+    sql`${column} is ${value}`
   const [updated] = await db
     .update(quotes)
     .set({ status: response, respondedAt: new Date().toISOString() })
     .where(
       and(
+        eq(quotes.id, quote.id),
         eq(quotes.publicToken, token),
         eq(quotes.status, 'sent'),
         or(isNull(quotes.validUntil), gte(quotes.validUntil, today)),
+        same(quotes.number, quote.number),
+        same(quotes.contactName, quote.contactName),
+        same(quotes.contactEmail, quote.contactEmail),
+        same(quotes.contactCompany, quote.contactCompany),
+        same(quotes.projectTitle, quote.projectTitle),
+        same(quotes.projectSubtitle, quote.projectSubtitle),
+        same(quotes.intro, quote.intro),
+        same(quotes.terms, quote.terms),
+        same(quotes.sections, quote.sectionsJson),
+        same(quotes.breakdown, quote.breakdownJson),
+        same(quotes.taxRateBps, quote.taxRateBps),
+        same(quotes.currency, quote.currency),
+        same(quotes.displayCurrency, quote.displayCurrency),
+        same(quotes.displayRate, quote.displayRate),
+        same(quotes.total, quote.total),
+        same(quotes.sentAt, quote.sentAt),
+        same(quotes.validUntil, quote.validUntil),
       ),
     )
     .returning({ id: quotes.id })
@@ -634,27 +802,9 @@ export async function respondToQuote(
     return { ok: true, id: updated.id, status: response }
   }
 
-  const [quote] = await db
-    .select({ status: quotes.status, validUntil: quotes.validUntil })
-    .from(quotes)
-    .where(
-      and(
-        eq(quotes.publicToken, token),
-        inArray(quotes.status, [...PUBLIC_QUOTE_STATUSES]),
-      ),
-    )
-    .limit(1)
-  if (!quote) return { ok: false, error: 'Quote not found.' }
-  if (quote.status === 'expired' || isLapsed(quote, today)) {
-    return {
-      ok: false,
-      error: 'This quote has expired. Ask us for a new one.',
-    }
-  }
-  return {
-    ok: false,
-    error: 'This quote has already been answered.',
-  }
+  const fresh = await findPublicQuoteRow(db, token)
+  if (!fresh) return notFound
+  return closedQuoteError(fresh, today) ?? QUOTE_CHANGED
 }
 
 /**
@@ -874,24 +1024,39 @@ async function findRecentDuplicate(
 
 const DISMISSABLE_STATUSES = ['new', 'sent', 'expired', 'declined'] as const
 
+// D1 binds at most 100 values per statement. Each chunk also binds the
+// statuses and the new status.
+const DISMISS_CHUNK = 50
+
+/**
+ * One D1 batch, so either every quote is dismissed or none is. Each chunk
+ * logs its events from the rows its update is about to change, which keeps
+ * every statement under D1's bound-value limit.
+ */
 export async function dismissQuotes(db: Db, ids: string[]): Promise<string[]> {
-  const rows = await db
-    .update(quotes)
-    .set({ status: 'dismissed' })
-    .where(
-      and(
-        inArray(quotes.id, ids),
-        inArray(quotes.status, [...DISMISSABLE_STATUSES]),
-      ),
+  const unique = [...new Set(ids)]
+  if (unique.length === 0) return []
+  const statements = []
+  for (let i = 0; i < unique.length; i += DISMISS_CHUNK) {
+    const dismissable = and(
+      inArray(quotes.id, unique.slice(i, i + DISMISS_CHUNK)),
+      inArray(quotes.status, [...DISMISSABLE_STATUSES]),
     )
-    .returning({ id: quotes.id })
-  for (let i = 0; i < rows.length; i += 30) {
-    await db.insert(quoteEvents).values(
-      rows.slice(i, i + 30).map((row) => ({
-        quoteId: row.id,
-        type: 'dismissed' as const,
-      })),
+    statements.push(
+      db
+        .insert(quoteEvents)
+        .select(
+          sql`select lower(hex(randomblob(12))), ${quotes.id}, 'dismissed', '', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') from ${quotes} where ${dismissable}`,
+        ),
+      db
+        .update(quotes)
+        .set({ status: 'dismissed' })
+        .where(dismissable)
+        .returning({ id: quotes.id }),
     )
   }
-  return rows.map((row) => row.id)
+  const results = await batch(db, statements)
+  return results.flatMap((result, index) =>
+    index % 2 === 1 ? (result as { id: string }[]).map((row) => row.id) : [],
+  )
 }

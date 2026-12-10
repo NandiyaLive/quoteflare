@@ -214,6 +214,7 @@ export const respondToQuoteAction = createServerFn({ method: 'POST' })
       data.token,
       data.response,
       toIsoDate(new Date()),
+      data.version,
     )
     if (result.ok) {
       await sendQuoteResponseEmail(
