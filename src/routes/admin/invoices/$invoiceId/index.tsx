@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { displayOf } from '#/lib/currencies'
 import { advanceFor } from '#/lib/invoices'
+import { DuplicateInvoiceButton } from '../-components/duplicate-invoice-button'
+import { PaymentCard } from '../-components/payment-card'
 import { AdvancePaymentCard } from '../-components/advance-payment-card'
 import { PublicLinkCard } from '../-components/public-link-card'
 import { InvoiceStatusActions } from '../-components/invoice-status-actions'
@@ -37,7 +39,14 @@ export const Route = createFileRoute('/admin/invoices/$invoiceId/')({
 function InvoicePage() {
   const { invoice: detail, context } = Route.useLoaderData()
   if (detail.invoice.status === 'draft') {
-    return <InvoiceEditor context={context} invoice={detail} />
+    // Keyed so a copy made from this draft opens with its own form state.
+    return (
+      <InvoiceEditor
+        key={detail.invoice.id}
+        context={context}
+        invoice={detail}
+      />
+    )
   }
   const { invoice, client, items, totals } = detail
   const advance = advanceFor(
@@ -47,7 +56,8 @@ function InvoicePage() {
   )
   const showAdvance =
     advance !== null && invoice.status !== 'paid' && invoice.status !== 'void'
-  const hasSidebar = showAdvance || Boolean(invoice.publicToken)
+  const paid = invoice.status === 'paid'
+  const hasSidebar = paid || showAdvance || Boolean(invoice.publicToken)
 
   const invoiceDocument = (
     <InvoiceDocument
@@ -86,7 +96,15 @@ function InvoicePage() {
           <PrinterIcon data-icon="inline-start" />
           Print
         </Button>
-        <InvoiceStatusActions invoiceId={invoice.id} status={invoice.status} />
+        <DuplicateInvoiceButton
+          invoiceId={invoice.id}
+          number={invoice.number}
+        />
+        <InvoiceStatusActions
+          invoiceId={invoice.id}
+          status={invoice.status}
+          issueDate={invoice.issueDate}
+        />
       </PageHeader>
       <div
         className={
@@ -104,6 +122,13 @@ function InvoicePage() {
         </Card>
         {hasSidebar && (
           <div className="flex flex-col gap-6">
+            {paid && (
+              <PaymentCard
+                paidOn={invoice.paidOn}
+                method={invoice.paymentMethod}
+                reference={invoice.paymentReference}
+              />
+            )}
             {showAdvance && (
               <AdvancePaymentCard
                 invoiceId={invoice.id}

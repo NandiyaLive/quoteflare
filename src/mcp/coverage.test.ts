@@ -35,6 +35,9 @@ const COVERAGE: Record<string, Coverage> = {
   },
   changeInvoiceStatusAction: { tools: ['change_invoice_status'] },
   setAdvancePaidAction: { tools: ['set_advance_paid'] },
+  duplicateInvoiceAction: {
+    without: 'Not built yet. get_invoice and create_invoice_draft make a copy.',
+  },
   sendInvoiceEmailAction: { without: SENDING },
   getPublicInvoiceAction: { without: TOKEN },
 
@@ -51,6 +54,9 @@ const COVERAGE: Record<string, Coverage> = {
   dismissQuotesAction: { tools: ['dismiss_quotes'] },
   setQuoteStatusAction: { tools: ['reopen_quote'] },
   convertQuoteAction: { tools: ['convert_quote_to_invoice'] },
+  duplicateQuoteAction: {
+    without: 'Not built yet. get_quote and create_quote make a copy.',
+  },
   sendQuoteAction: { without: SENDING },
   getQuoteConfig: { without: VISITOR },
   submitQuoteAction: { without: VISITOR },

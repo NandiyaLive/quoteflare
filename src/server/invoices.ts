@@ -9,11 +9,14 @@ import type {
   PaymentMethod,
 } from '#/db/schema'
 import {
+  addDays,
   advanceFor,
   canTransition,
   computeInvoiceTotals,
   invoicePaymentSchema,
+  invoiceStatusChangeSchema,
   PAYMENT_METHOD_LABELS,
+  paymentOf,
   paidOnProblem,
   STATUS_EVENTS,
   toIsoDate,
@@ -24,6 +27,7 @@ import {
 } from '#/lib/invoices'
 import { createId, createPublicToken, isPublicToken } from '#/lib/id'
 import { groupBy } from '#/lib/utils'
+import type { z } from 'zod'
 
 const { invoices, invoiceItems, invoiceEvents, clients, settings } = schema
 
@@ -343,28 +347,51 @@ export async function createInvoice(
   const displayError = checkDisplayCurrency(business, data)
   if (displayError) return { ok: false, error: displayError }
 
-  const id = createId()
-  const number = invoiceNumberSql(data.issueDate)
-  const currency = sql<string>`(select ${settings.currency} from ${settings} where ${settings.id} = 'main')`
+  return insertInvoice(
+    db,
+    {
+      clientId: data.clientId,
+      issueDate: data.issueDate,
+      dueDate: data.dueDate,
+      currency: sql<string>`(select ${settings.currency} from ${settings} where ${settings.id} = 'main')`,
+      displayCurrency: data.displayCurrency,
+      displayRate: data.displayCurrency ? data.displayRate : null,
+      taxRateBps: data.taxRate,
+      discount: data.discount,
+      advanceBps: data.advance,
+      notes: data.notes,
+      paymentLink: data.paymentLink,
+    },
+    data.items,
+  )
+}
 
+type NewInvoice = Omit<
+  typeof invoices.$inferInsert,
+  'id' | 'number' | 'currency'
+> & {
+  issueDate: string
+  // A new invoice reads the base currency from settings inside the batch.
+  currency: string | SQL<string>
+}
+
+/**
+ * Inserts a draft with the next number, its items and its `created` event in
+ * one batch.
+ */
+async function insertInvoice(
+  db: Db,
+  values: NewInvoice,
+  items: Omit<InvoiceItemRow, 'id'>[],
+  createdDetail = '',
+): Promise<SaveInvoiceResult> {
+  const id = createId()
   try {
     await batch(db, [
-      db.insert(invoices).values({
-        id,
-        number,
-        clientId: data.clientId,
-        issueDate: data.issueDate,
-        dueDate: data.dueDate,
-        currency,
-        displayCurrency: data.displayCurrency,
-        displayRate: data.displayCurrency ? data.displayRate : null,
-        taxRateBps: data.taxRate,
-        discount: data.discount,
-        advanceBps: data.advance,
-        notes: data.notes,
-        paymentLink: data.paymentLink,
-      }),
-      ...data.items.map((item, index) =>
+      db
+        .insert(invoices)
+        .values({ ...values, id, number: invoiceNumberSql(values.issueDate) }),
+      ...items.map((item, index) =>
         db.insert(invoiceItems).values({
           invoiceId: id,
           description: item.description,
@@ -376,7 +403,7 @@ export async function createInvoice(
         }),
       ),
       incrementInvoiceNumber(db),
-      logInvoiceEvent(db, id, 'created'),
+      logInvoiceEvent(db, id, 'created', createdDetail),
     ])
   } catch (error) {
     if (isDuplicateNumber(error)) {
@@ -394,6 +421,46 @@ export async function createInvoice(
     .from(invoices)
     .where(eq(invoices.id, id))
   return { ok: true, id, number: created[0].number }
+}
+
+/**
+ * A new draft with the next number and the source's client, items, discount,
+ * tax rate, currency, notes, payment link and advance percentage. It is issued
+ * `today` and due after the payment terms in settings.
+ */
+export async function duplicateInvoice(
+  db: Db,
+  id: string,
+  today: string,
+): Promise<SaveInvoiceResult> {
+  const source = await getInvoice(db, id)
+  if (!source) return { ok: false, error: 'Invoice not found.' }
+  const { invoice } = source
+  const clientError = await checkClient(db, invoice.clientId)
+  if (clientError) return { ok: false, error: clientError }
+  const business = await db.query.settings.findFirst()
+  if (!business) {
+    return {
+      ok: false,
+      error: 'Save your business details in settings before creating invoices.',
+    }
+  }
+  return insertInvoice(
+    db,
+    {
+      clientId: invoice.clientId,
+      issueDate: today,
+      dueDate: addDays(today, business.paymentTermDays),
+      currency: invoice.currency,
+      taxRateBps: invoice.taxRateBps,
+      discount: invoice.discount,
+      advanceBps: invoice.advanceBps,
+      notes: invoice.notes,
+      paymentLink: invoice.paymentLink,
+    },
+    source.items,
+    `Copied from ${invoice.number}`,
+  )
 }
 
 export async function updateInvoice(
@@ -620,6 +687,18 @@ export async function changeInvoiceStatus(
   }
   return moveStatus(db, existing, to, token)
 }
+
+/** A status change as the admin action receives it, payment fields included. */
+export const applyStatusChange = (
+  db: Db,
+  change: z.output<typeof invoiceStatusChangeSchema>,
+  token?: string,
+) =>
+  changeInvoiceStatus(db, change.id, change.status, {
+    token,
+    payment: paymentOf(change),
+    today: change.today,
+  })
 
 export async function getPublicInvoice(
   db: Db,

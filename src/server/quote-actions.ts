@@ -31,6 +31,7 @@ import {
   convertQuoteToInvoice,
   createQuote,
   dismissQuotes,
+  duplicateQuote,
   getQuote,
   getQuoteInvoice,
   getPublicQuote,
@@ -246,3 +247,8 @@ export const dismissQuotesAction = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => ({
     dismissed: (await dismissQuotes(createDb(env.DB), data.ids)).length,
   }))
+
+export const duplicateQuoteAction = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => sendQuoteSchema.parse(input))
+  .middleware([requireAdmin])
+  .handler(({ data }) => duplicateQuote(createDb(env.DB), data.id))

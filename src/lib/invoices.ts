@@ -135,6 +135,12 @@ export const advancePaidSchema = z.strictObject({
   paid: z.boolean(),
 })
 
+export const duplicateInvoiceSchema = z.strictObject({
+  id: z.string().min(1).max(64),
+  // The caller's date, `YYYY-MM-DD`, which the copy is issued on.
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+})
+
 export const invoiceIdSchema = z.strictObject({
   id: z.string().min(1).max(64),
 })
@@ -190,6 +196,44 @@ export function paidOnProblem(
   if (paidOn > today) return 'The paid date cannot be in the future.'
   return null
 }
+
+/** What the Mark paid dialog collects. */
+export type MarkPaidForm = {
+  paidOn: string
+  method: PaymentMethod | ''
+  reference: string
+}
+
+/** Why the Mark paid dialog cannot be submitted yet, and which field it is about. */
+export function markPaidFormProblem(
+  form: MarkPaidForm,
+  issueDate: string,
+  today: string,
+): { field: keyof MarkPaidForm; message: string } | null {
+  const dateProblem = paidOnProblem(form.paidOn, issueDate, today)
+  if (dateProblem) return { field: 'paidOn', message: dateProblem }
+  if (!form.method) {
+    return { field: 'method', message: 'Choose how the invoice was paid.' }
+  }
+  if (form.reference.trim().length > MAX_PAYMENT_REFERENCE) {
+    return {
+      field: 'reference',
+      message: `Reference must be ${MAX_PAYMENT_REFERENCE} characters or fewer`,
+    }
+  }
+  return null
+}
+
+/** The status change the Mark paid dialog sends. */
+export const markPaidChange = (id: string, form: MarkPaidForm, today: string) =>
+  invoiceStatusChangeSchema.parse({
+    id,
+    status: 'paid',
+    paidOn: form.paidOn,
+    paymentMethod: form.method || undefined,
+    paymentReference: form.reference.trim(),
+    today,
+  })
 
 const moneySchema = (max: number, label: string) =>
   z

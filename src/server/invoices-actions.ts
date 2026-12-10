@@ -5,10 +5,10 @@ import { getRequest, getRequestUrl } from '@tanstack/react-start/server'
 import { createDb } from '#/db'
 import {
   advancePaidSchema,
+  duplicateInvoiceSchema,
   invoiceIdSchema,
   invoiceSchema,
   invoiceStatusChangeSchema,
-  paymentOf,
 } from '#/lib/invoices'
 import { requireAdmin } from './admin-middleware'
 import { listActiveClients } from './clients'
@@ -19,8 +19,9 @@ import {
   tooManyRequests,
 } from './rate-limit'
 import {
-  changeInvoiceStatus,
+  applyStatusChange,
   createInvoice,
+  duplicateInvoice,
   getPublicInvoice,
   getInvoice,
   listInvoices,
@@ -60,14 +61,19 @@ export const getInvoiceFormContext = createServerFn()
         name: c.name,
         company: c.company,
         email: c.email,
+        address: c.address,
       })),
-      services: services.map((s) => ({
-        id: s.id,
-        name: s.name,
-        unitPrice: s.unitPrice,
-        minQuantity: s.minQuantity,
-        taxable: s.taxable,
-      })),
+      // Invoice lines are one-time, so recurring services are left out.
+      services: services
+        .filter((s) => s.billing === 'one_time')
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          unitPrice: s.unitPrice,
+          minQuantity: s.minQuantity,
+          taxable: s.taxable,
+        })),
       ...defaults,
       business,
     }
@@ -92,11 +98,13 @@ export const saveInvoiceAction = createServerFn({ method: 'POST' })
 export const changeInvoiceStatusAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => invoiceStatusChangeSchema.parse(input))
   .middleware([requireAdmin])
+  .handler(({ data }) => applyStatusChange(createDb(env.DB), data))
+
+export const duplicateInvoiceAction = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => duplicateInvoiceSchema.parse(input))
+  .middleware([requireAdmin])
   .handler(({ data }) =>
-    changeInvoiceStatus(createDb(env.DB), data.id, data.status, {
-      payment: paymentOf(data),
-      today: data.today,
-    }),
+    duplicateInvoice(createDb(env.DB), data.id, data.today),
   )
 
 export const setAdvancePaidAction = createServerFn({ method: 'POST' })

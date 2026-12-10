@@ -34,8 +34,10 @@ import {
   SENDABLE_QUOTE_STATUSES,
 } from '#/lib/quotes'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
+import { DuplicateButton } from '@/components/common/duplicate-button'
 import {
   convertQuoteAction,
+  duplicateQuoteAction,
   sendQuoteAction,
   setQuoteStatusAction,
 } from '#/server/quote-actions'
@@ -45,6 +47,8 @@ import { callAction } from '#/lib/action-errors'
 
 export const Route = createFileRoute('/admin/quotes/$quoteId/')({
   staticData: { breadcrumb: 'Quote' },
+  // A duplicate opens on this route, so its page starts with fresh state.
+  remountDeps: ({ params }) => params.quoteId,
   loader: async ({ params }) => {
     const detail = await getQuoteDetail({ data: params.quoteId })
     if (!detail) throw notFound()
@@ -247,6 +251,19 @@ function QuotePage() {
             <PrinterIcon data-icon="inline-start" />
             Print
           </Button>
+        )}
+        {breakdown && (
+          <DuplicateButton
+            title="Duplicate this quote?"
+            description="The copy is a new unsent quote with the same client details, text, settings and items. You can edit it before sending."
+            duplicate={() => duplicateQuoteAction({ data: { id: quote.id } })}
+            onCopied={(id) =>
+              navigate({
+                to: '/admin/quotes/$quoteId',
+                params: { quoteId: id },
+              })
+            }
+          />
         )}
         {canDismiss && (
           <Button
