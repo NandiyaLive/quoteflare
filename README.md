@@ -22,6 +22,7 @@ It does not take payments. Invoices carry a status that you set yourself.
 - **Quote documents.** Write a quote with a project title, intro, terms and optional extras, choose which parts the client sees, and print it or save it as a PDF.
 - **Quotes to invoices.** Convert a submitted quote into an invoice. Invoice numbers follow `<prefix>-YYYY-NNNN`, and the prefix defaults to `INV`. Advance payments are supported.
 - **Email through Resend.** Send an invoice with a link to a public page at `/i/<token>`. A webhook records delivery, bounces and complaints.
+- **Views and timeline.** See when a client opens an invoice or quote, and follow each one's events and email delivery.
 - **Reminders.** A daily cron job marks unpaid invoices overdue. It also emails clients before and after an invoice is due, which is off by default.
 - **Recurring invoices.** Schedules create, and optionally send, invoices weekly, monthly, quarterly or yearly.
 - **Admin dashboard.** Clients, services, packages, quotes, invoices, schedules and business settings, behind Cloudflare Access.

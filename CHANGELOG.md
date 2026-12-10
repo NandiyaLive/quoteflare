@@ -2,15 +2,41 @@
 
 All notable changes are listed here, newest first. Versions follow semver.
 
-## Unreleased
+## 1.10.0 - 2026-12-10
+
+Commits `3681655` to the release commit.
+
+### Added
+
+- Invoices use the quote's document layout. The admin page, the public page at `/i/$token` and the PDF share it, and each line can have details.
+- The invoice editor shows a live preview, adds lines from your services, and asks before you leave with unsaved changes.
+- "Mark as paid" records the payment date, method and an optional reference. The admin invoice page shows them in a Payment card.
+- "Duplicate" on invoices and quotes.
+- Views of client links. Quoteflare counts when a client opens an invoice or quote, and sends a push on the first view if push is set up. The invoice and quote lists have an optional "Last viewed" column.
+- A Timeline card on invoices and an Activity card on quotes, with events, emails and their delivery status.
+- Totals per currency on the client page: billed, paid, outstanding and average days to pay.
+- MCP: invoice lines take details, marking paid takes `paidOn`, `paymentMethod` and `paymentReference`, `get_invoice` and `get_quote` return views and a timeline, and `get_client` returns totals.
 
 ### Changed
 
+- The sidebar is regrouped into Sales, Billing and Catalog, with Settings and "View public site" at the bottom.
+- "Add from a service" on invoices lists one-time services only.
+- The MCP `get_quote` result has `timeline` in place of `history`.
 - The reply-to email moved from the General settings to the "Invoice email" card on the Invoicing tab. The saved address is kept.
 
 ### Removed
 
-- Opener and follow-up message templates for leads. "Chat" opens the conversation without copying or prefilling a message. The database columns stay, so no migration is needed.
+- Opener and follow-up message templates for leads. "Chat" opens the conversation without copying or prefilling a message. The database columns stay.
+
+### Fixed
+
+- List pages ignore filter values in the URL that match no option, such as `?status=all` from an old bookmark.
+
+### Upgrading
+
+- Apply migration `0031` with `bun run db:migrate:remote` before you deploy. It adds columns to `invoices`, `quotes` and `invoice_items`, creates `invoice_events`, and rebuilds `quote_events` with its rows copied over. Export the database first with `bun run db:export`.
+- Invoices already marked paid show "Paid" without a date.
+- A browser that has opened `/admin` is not counted as a view. Your other devices are.
 
 ## 1.9.0 - 2026-12-10
 
