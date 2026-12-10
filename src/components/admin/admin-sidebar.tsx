@@ -23,11 +23,11 @@ import {
   LayoutDashboardIcon,
   MegaphoneIcon,
   LogOutIcon,
-  PackageIcon,
   ReceiptTextIcon,
   RepeatIcon,
   SettingsIcon,
   UsersIcon,
+  WrenchIcon,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -48,9 +48,8 @@ type NavItem = {
   exact?: boolean
 }
 
-const navGroups: { label: string; items: NavItem[] }[] = [
+const navGroups: { label?: string; items: NavItem[] }[] = [
   {
-    label: 'Overview',
     items: [
       {
         title: 'Dashboard',
@@ -58,23 +57,38 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         icon: LayoutDashboardIcon,
         exact: true,
       },
-      { title: 'Leads', to: '/admin/leads', icon: MegaphoneIcon },
-      { title: 'Quotes', to: '/admin/quotes', icon: InboxIcon },
-      { title: 'Invoices', to: '/admin/invoices', icon: ReceiptTextIcon },
-      { title: 'Recurring', to: '/admin/recurring', icon: RepeatIcon },
-      { title: 'Clients', to: '/admin/clients', icon: UsersIcon },
       { title: 'Approvals', to: '/admin/approvals', icon: BadgeCheckIcon },
     ],
   },
   {
-    label: 'Configure',
+    label: 'Sales',
     items: [
-      { title: 'Services', to: '/admin/services', icon: PackageIcon },
+      { title: 'Leads', to: '/admin/leads', icon: MegaphoneIcon },
+      { title: 'Quotes', to: '/admin/quotes', icon: InboxIcon },
+    ],
+  },
+  {
+    label: 'Billing',
+    items: [
+      { title: 'Invoices', to: '/admin/invoices', icon: ReceiptTextIcon },
+      { title: 'Recurring', to: '/admin/recurring', icon: RepeatIcon },
+      { title: 'Clients', to: '/admin/clients', icon: UsersIcon },
+    ],
+  },
+  {
+    label: 'Catalog',
+    items: [
+      { title: 'Services', to: '/admin/services', icon: WrenchIcon },
       { title: 'Packages', to: '/admin/packages', icon: LayersIcon },
-      { title: 'Settings', to: '/admin/settings', icon: SettingsIcon },
     ],
   },
 ]
+
+const settingsItem: NavItem = {
+  title: 'Settings',
+  to: '/admin/settings',
+  icon: SettingsIcon,
+}
 
 // Cloudflare Access serves this path on every host it protects. It clears the
 // CF_Authorization cookie and ends the Access session. Local dev has no Access.
@@ -86,6 +100,25 @@ export function AdminSidebar() {
   const matchRoute = useMatchRoute()
   const { isMobile, setOpenMobile } = useSidebar()
   const { pendingApprovals } = adminRoute.useLoaderData()
+  const closeMobile = () => isMobile && setOpenMobile(false)
+
+  const navItem = (item: NavItem) => (
+    <SidebarMenuItem key={item.to}>
+      <SidebarMenuButton
+        tooltip={item.title}
+        isActive={Boolean(matchRoute({ to: item.to, fuzzy: !item.exact }))}
+        render={<Link to={item.to} onClick={closeMobile} />}
+      >
+        <item.icon />
+        <span>{item.title}</span>
+      </SidebarMenuButton>
+      {item.to === '/admin/approvals' && pendingApprovals > 0 && (
+        <SidebarMenuBadge aria-label={`${pendingApprovals} pending`}>
+          {pendingApprovals}
+        </SidebarMenuBadge>
+      )}
+    </SidebarMenuItem>
+  )
 
   return (
     <Sidebar collapsible="icon">
@@ -105,60 +138,13 @@ export function AdminSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip="View public site"
-                  render={
-                    <Link
-                      to="/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => isMobile && setOpenMobile(false)}
-                    />
-                  }
-                >
-                  <GlobeIcon />
-                  <span>View public site</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
         {navGroups.map((group) => (
-          <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+          <SidebarGroup key={group.label ?? 'top'}>
+            {group.label && (
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            )}
             <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) => (
-                  <SidebarMenuItem key={item.to}>
-                    <SidebarMenuButton
-                      tooltip={item.title}
-                      isActive={Boolean(
-                        matchRoute({ to: item.to, fuzzy: !item.exact }),
-                      )}
-                      render={
-                        <Link
-                          to={item.to}
-                          onClick={() => isMobile && setOpenMobile(false)}
-                        />
-                      }
-                    >
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </SidebarMenuButton>
-                    {item.to === '/admin/approvals' && pendingApprovals > 0 && (
-                      <SidebarMenuBadge
-                        aria-label={`${pendingApprovals} pending`}
-                      >
-                        {pendingApprovals}
-                      </SidebarMenuBadge>
-                    )}
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
+              <SidebarMenu>{group.items.map(navItem)}</SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
@@ -166,6 +152,23 @@ export function AdminSidebar() {
 
       <SidebarFooter>
         <SidebarMenu>
+          {navItem(settingsItem)}
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="View public site"
+              render={
+                <Link
+                  to="/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={closeMobile}
+                />
+              }
+            >
+              <GlobeIcon />
+              <span>View public site</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           {!import.meta.env.DEV && (
             <SidebarMenuItem>
               <SidebarMenuButton
