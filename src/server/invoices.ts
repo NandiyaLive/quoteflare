@@ -85,6 +85,7 @@ export type InvoiceListRow = {
   currency: string
   displayCurrency: string | null
   displayRate: number | null
+  lastViewedAt: string | null
 } & InvoiceTotals
 
 type InvoiceItemRow = {
@@ -202,6 +203,7 @@ export async function listInvoices(db: Db): Promise<InvoiceListRow[]> {
         currency: invoices.currency,
         displayCurrency: invoices.displayCurrency,
         displayRate: invoices.displayRate,
+        lastViewedAt: invoices.lastViewedAt,
         taxRateBps: invoices.taxRateBps,
         discount: invoices.discount,
       })

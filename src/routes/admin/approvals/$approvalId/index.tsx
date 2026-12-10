@@ -28,7 +28,7 @@ import {
   rejectApprovalAction,
 } from '#/server/mcp-approvals-actions'
 import { ApprovalStatusBadge } from '../-components/approval-status-badge'
-import { moment } from '../-components/moment'
+import { formatMoment } from '#/lib/format'
 
 export const Route = createFileRoute('/admin/approvals/$approvalId/')({
   staticData: { breadcrumb: 'Request' },
@@ -205,15 +205,17 @@ function ApprovalPage() {
               {approval.callerName ?? approval.callerKind}, with{' '}
               <code className="font-mono text-xs">{approval.tool}</code>
             </Detail>
-            <Detail label="Asked (UTC)">{moment(approval.createdAt)}</Detail>
+            <Detail label="Asked (UTC)">
+              {formatMoment(approval.createdAt)}
+            </Detail>
             {pending ? (
               <Detail label="Expires (UTC)">
-                {moment(approval.expiresAt)}
+                {formatMoment(approval.expiresAt)}
               </Detail>
             ) : (
               approval.decidedAt && (
                 <Detail label="Decided (UTC)">
-                  {moment(approval.decidedAt)}
+                  {formatMoment(approval.decidedAt)}
                 </Detail>
               )
             )}

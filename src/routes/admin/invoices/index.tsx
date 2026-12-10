@@ -4,6 +4,10 @@ import { useMemo } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { CircleDotIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import PageHeader from '@/components/common/page-header'
+import {
+  HIDE_LAST_VIEWED,
+  lastViewedColumn,
+} from '@/components/common/last-viewed-column'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -115,6 +119,7 @@ function InvoicesPage() {
           formatDate(`${row.original.dueDate}T00:00:00`, { month: 'short' }),
         meta: { label: 'Due date' },
       },
+      lastViewedColumn<InvoiceListRow>(),
     ],
     [],
   )
@@ -124,7 +129,10 @@ function InvoicesPage() {
     columns,
     mode: 'client',
     getRowId: (invoice) => invoice.id,
-    initialState: { pagination: { pageSize: 20, pageIndex: 0 } },
+    initialState: {
+      pagination: { pageSize: 20, pageIndex: 0 },
+      columnVisibility: HIDE_LAST_VIEWED,
+    },
   })
 
   return (

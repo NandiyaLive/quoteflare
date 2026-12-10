@@ -8,6 +8,7 @@ import {
   isInvoiceLinkRequest,
   isMcpRequest,
   isQuoteRequest,
+  isViewBeaconRequest,
   isRateLimited,
   tooManyRequests,
 } from '#/server/rate-limit'
@@ -72,7 +73,7 @@ export default {
       return withSecurityHeaders(tooManyRequests())
     }
     if (
-      isInvoiceLinkRequest(request) &&
+      (isInvoiceLinkRequest(request) || isViewBeaconRequest(request)) &&
       (await isRateLimited(env.INVOICE_LIMITER, request))
     ) {
       return withSecurityHeaders(tooManyRequests())

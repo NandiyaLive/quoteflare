@@ -21,6 +21,7 @@ import {
   getPublicQuoteAction,
   respondToQuoteAction,
 } from '#/server/quote-actions'
+import { useViewBeacon } from '@/hooks/use-view-beacon'
 
 export const Route = createFileRoute('/q/$token/')({
   loader: async ({ params }) => {
@@ -51,6 +52,7 @@ function PublicQuotePage() {
   const { token } = Route.useParams()
   const { quote, contactName, breakdown, business } = Route.useLoaderData()
   const router = useRouter()
+  useViewBeacon('quote', token)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState<'accepted' | 'declined' | null>(
     null,

@@ -11,6 +11,7 @@ import { requireAdmin } from './admin-middleware'
 import {
   getClient,
   getClientLead,
+  getClientTotals,
   listClientInvoices,
   listClients,
   saveClient,
@@ -32,11 +33,12 @@ export const getClientDetail = createServerFn()
     const db = createDb(env.DB)
     const client = await getClient(db, data)
     if (!client) return null
-    const [invoices, lead] = await Promise.all([
+    const [invoices, lead, totals] = await Promise.all([
       listClientInvoices(db, data),
       getClientLead(db, data),
+      getClientTotals(db, data),
     ])
-    return { client, invoices, lead }
+    return { client, invoices, lead, totals }
   })
 
 export const saveClientAction = createServerFn({ method: 'POST' })

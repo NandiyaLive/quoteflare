@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { createDb } from '#/db'
@@ -8,6 +8,7 @@ import { loadCalculatorCatalog } from '#/server/calculator'
 import { sendQuoteEmails } from '#/server/quote-email'
 import { submitQuote } from '#/server/quotes'
 import { verifyTurnstile } from '#/server/turnstile'
+import { recordView, sendViewPush, viewBeaconSchema } from '#/server/views'
 import { applyEmailEvent } from './email-events'
 import { verifyWebhookSignature } from './webhook-signature'
 
@@ -18,6 +19,15 @@ const parseAllowedOrigins = (value: string | undefined) =>
     .split(',')
     .map((origin) => origin.trim().replace(/\/$/, ''))
     .filter(Boolean)
+
+/** Runs the work after the response. Without an execution context (tests) it is left to finish on its own. */
+const waitUntil = (c: Context, work: Promise<unknown>) => {
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    void work
+  }
+}
 
 export function createApi({ fetcher = fetch }: Deps = {}) {
   const app = new Hono<{ Bindings: Env }>().basePath('/api')
@@ -41,6 +51,7 @@ export function createApi({ fetcher = fetch }: Deps = {}) {
   })
   app.use('/public/*', tooLarge)
   app.use('/webhooks/*', tooLarge)
+  app.use('/views', tooLarge)
 
   // Checks its own Host, Origin, key and body size. No CORS.
   app.all('/mcp', (c) => handleMcp(c.req.raw, c.env, { fetcher }))
@@ -66,6 +77,31 @@ export function createApi({ fetcher = fetch }: Deps = {}) {
     }
     const result = await applyEmailEvent(createDb(c.env.DB), payload)
     return c.json({ result })
+  })
+
+  // The beacon the /i/ and /q/ pages send after they load. It answers 204
+  // whatever happened, so it says nothing about which tokens exist.
+  app.post('/views', async (c) => {
+    let input: unknown
+    try {
+      input = JSON.parse(await c.req.text())
+    } catch {
+      return c.body(null, 204)
+    }
+    const parsed = viewBeaconSchema.safeParse(input)
+    if (!parsed.success) return c.body(null, 204)
+    const db = createDb(c.env.DB)
+    const view = await recordView(db, parsed.data)
+    if (view?.first) {
+      const push = sendViewPush(db, view, {
+        vapidPublicKey: c.env.VAPID_PUBLIC_KEY,
+        vapidPrivateKey: c.env.VAPID_PRIVATE_KEY,
+        origin: c.env.APP_ORIGIN || new URL(c.req.url).origin,
+        fetcher,
+      }).catch((error: unknown) => console.error('view push failed', error))
+      waitUntil(c, push)
+    }
+    return c.body(null, 204)
   })
 
   app.get('/public/services', async (c) => {

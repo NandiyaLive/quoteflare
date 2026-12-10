@@ -3,6 +3,7 @@ import type {
   ToolAnnotations,
 } from '@modelcontextprotocol/server'
 import { formatMinor } from '#/lib/decimal'
+import type { TimelineEntry } from '#/lib/timeline'
 
 /** `amount` is in minor units. */
 export const money = (amount: number, currency: string) => ({
@@ -75,3 +76,21 @@ export const CHANGE: ToolAnnotations = {
   destructiveHint: true,
   idempotentHint: true,
 }
+
+/** A timeline entry as a tool returns it. `email` is the email log type. */
+export const timelineResult = (entry: TimelineEntry) =>
+  entry.kind === 'event'
+    ? {
+        kind: entry.kind,
+        type: entry.type,
+        detail: entry.detail,
+        createdAt: entry.createdAt,
+      }
+    : {
+        kind: entry.kind,
+        email: entry.type,
+        to: entry.to,
+        status: entry.status,
+        error: entry.error,
+        createdAt: entry.createdAt,
+      }
