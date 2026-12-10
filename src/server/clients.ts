@@ -1,10 +1,17 @@
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm'
 import type { Db } from '#/db'
 import { schema } from '#/db'
-import type { ClientFilter, ClientFormValues } from '#/lib/clients'
+import {
+  summarizeClientInvoices,
+  type ClientCurrencyTotals,
+  type ClientFilter,
+  type ClientFormValues,
+} from '#/lib/clients'
+import { computeInvoiceTotals } from '#/lib/invoices'
+import { groupBy } from '#/lib/utils'
 import { createId } from '#/lib/id'
 
-const { clients, invoices, leads } = schema
+const { clients, invoices, invoiceItems, leads } = schema
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&')
 
@@ -67,6 +74,50 @@ export async function listClientInvoices(db: Db, clientId: string) {
     .from(invoices)
     .where(eq(invoices.clientId, clientId))
     .orderBy(desc(invoices.issueDate), desc(invoices.number))
+}
+
+/** What the client was billed, paid and owes, per currency. */
+export async function getClientTotals(
+  db: Db,
+  clientId: string,
+): Promise<ClientCurrencyTotals[]> {
+  const [rows, items] = await Promise.all([
+    db
+      .select({
+        id: invoices.id,
+        currency: invoices.currency,
+        status: invoices.status,
+        issueDate: invoices.issueDate,
+        paidOn: invoices.paidOn,
+        taxRateBps: invoices.taxRateBps,
+        discount: invoices.discount,
+        advanceBps: invoices.advanceBps,
+        advancePaidAt: invoices.advancePaidAt,
+      })
+      .from(invoices)
+      .where(eq(invoices.clientId, clientId)),
+    db
+      .select({
+        invoiceId: invoiceItems.invoiceId,
+        quantity: invoiceItems.quantity,
+        unitPrice: invoiceItems.unitPrice,
+        taxable: invoiceItems.taxable,
+      })
+      .from(invoiceItems)
+      .innerJoin(invoices, eq(invoices.id, invoiceItems.invoiceId))
+      .where(eq(invoices.clientId, clientId)),
+  ])
+  const byInvoice = groupBy(items, (item) => item.invoiceId)
+  return summarizeClientInvoices(
+    rows.map((row) => ({
+      ...row,
+      total: computeInvoiceTotals(
+        byInvoice.get(row.id) ?? [],
+        row.taxRateBps,
+        row.discount,
+      ).total,
+    })),
+  )
 }
 
 export type ClientInvoiceRow = Awaited<

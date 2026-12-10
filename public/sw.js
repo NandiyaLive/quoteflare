@@ -1,4 +1,4 @@
-// Service worker for lead notifications. It handles push only and does not
+// Service worker for lead and link-view notifications. It handles push only and does not
 // cache anything or intercept requests.
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) =>
@@ -17,7 +17,8 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(message.title || 'Leads due today', {
       body: message.body || '',
       icon: '/icon-192.png',
-      tag: 'lead-digest',
+      // A view notice has its own tag, so it does not replace the digest.
+      tag: message.tag || 'lead-digest',
       data: { url: message.url || '/admin/leads' },
     }),
   )

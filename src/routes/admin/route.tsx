@@ -13,6 +13,8 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
+import { useEffect } from 'react'
+import { markOwnerBrowser } from '#/lib/view-beacon'
 
 const getAdminIdentity = createServerFn()
   .middleware([requireAdmin])
@@ -29,6 +31,8 @@ export const Route = createFileRoute('/admin')({
 })
 
 function AdminRoute() {
+  // So the client link pages do not count the owner's own visits.
+  useEffect(markOwnerBrowser, [])
   return (
     <TooltipProvider>
       <SidebarProvider>

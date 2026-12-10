@@ -10,6 +10,7 @@ import {
   invoiceSchema,
   invoiceStatusChangeSchema,
 } from '#/lib/invoices'
+import { getInvoiceTimeline } from './timeline'
 import { requireAdmin } from './admin-middleware'
 import { listActiveClients } from './clients'
 import { sendInvoiceEmail } from './invoice-email'
@@ -43,7 +44,14 @@ export const getInvoices = createServerFn()
 export const getInvoiceDetail = createServerFn()
   .validator((input: unknown) => String(input))
   .middleware([requireAdmin])
-  .handler(({ data }) => getInvoice(createDb(env.DB), data))
+  .handler(async ({ data }) => {
+    const db = createDb(env.DB)
+    const [detail, timeline] = await Promise.all([
+      getInvoice(db, data),
+      getInvoiceTimeline(db, data),
+    ])
+    return detail && { ...detail, timeline }
+  })
 
 export const getInvoiceFormContext = createServerFn()
   .middleware([requireAdmin])

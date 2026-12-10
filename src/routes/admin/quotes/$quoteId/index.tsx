@@ -35,6 +35,7 @@ import {
 } from '#/lib/quotes'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
 import { DuplicateButton } from '@/components/common/duplicate-button'
+import { TimelineCard } from '@/components/common/timeline-card'
 import {
   convertQuoteAction,
   duplicateQuoteAction,
@@ -61,7 +62,7 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/')({
 })
 
 function QuotePage() {
-  const { quote, invoice, events, business, fallbackTaxRateBps } =
+  const { quote, invoice, timeline, business, fallbackTaxRateBps } =
     Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
@@ -367,33 +368,12 @@ function QuotePage() {
             </Card>
           )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Activity</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ol
-                className="flex flex-col gap-3 text-sm"
-                data-testid="quote-activity"
-              >
-                {events.map((event) => (
-                  <li key={event.id} className="flex flex-col">
-                    <span className="font-medium">
-                      {QUOTE_EVENT_LABELS[event.type]}
-                    </span>
-                    {event.detail && (
-                      <span className="text-muted-foreground">
-                        {event.detail}
-                      </span>
-                    )}
-                    <span className="text-muted-foreground">
-                      {formatDate(event.createdAt, { month: 'short' })}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </CardContent>
-          </Card>
+          <TimelineCard
+            title="Activity"
+            entries={timeline}
+            eventLabels={QUOTE_EVENT_LABELS}
+            testId="quote-activity"
+          />
 
           {showLink && (
             <Card>

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { InvoiceStatus } from '#/db/schema'
+import { advanceFor } from './invoices'
 
 const CLIENT_STATUS_FILTERS = ['active', 'archived', 'all'] as const
 
@@ -60,3 +62,82 @@ export const toClientFormValues = (
   address: client.address,
   notes: client.notes,
 })
+
+export type ClientTotalsInvoice = {
+  currency: string
+  status: InvoiceStatus
+  issueDate: string
+  paidOn: string | null
+  total: number
+  advanceBps: number | null
+  advancePaidAt: string | null
+}
+
+/** A client's totals in one currency. Amounts are minor units. */
+export type ClientCurrencyTotals = {
+  currency: string
+  /** Invoices that are not draft or void. */
+  billed: number
+  /** Paid invoices in full, plus paid advances on sent and overdue ones. */
+  paid: number
+  outstanding: number
+  /** Issue date to paid date, over invoices with a recorded paid date. */
+  averageDaysToPay: number | null
+  /** How many invoices the average is taken over. */
+  timedPayments: number
+}
+
+const BILLED_STATUSES: readonly InvoiceStatus[] = ['sent', 'overdue', 'paid']
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+const daysBetween = (from: string, to: string) =>
+  Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+      MS_PER_DAY,
+  )
+
+/**
+ * One set of totals for each currency the client has invoices in, in
+ * alphabetical order. The average is rounded to one decimal place.
+ */
+export function summarizeClientInvoices(
+  invoices: ClientTotalsInvoice[],
+): ClientCurrencyTotals[] {
+  const byCurrency = new Map<
+    string,
+    { billed: number; paid: number; days: number; timed: number }
+  >()
+  for (const invoice of invoices) {
+    const sums = byCurrency.get(invoice.currency) ?? {
+      billed: 0,
+      paid: 0,
+      days: 0,
+      timed: 0,
+    }
+    byCurrency.set(invoice.currency, sums)
+    if (!BILLED_STATUSES.includes(invoice.status)) continue
+    sums.billed += invoice.total
+    if (invoice.status === 'paid') {
+      sums.paid += invoice.total
+      if (invoice.paidOn) {
+        sums.days += daysBetween(invoice.issueDate, invoice.paidOn)
+        sums.timed++
+      }
+    } else if (invoice.advancePaidAt) {
+      sums.paid +=
+        advanceFor(invoice.total, invoice.advanceBps, invoice.advancePaidAt)
+          ?.advanceAmount ?? 0
+    }
+  }
+  return [...byCurrency.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, sums]) => ({
+      currency,
+      billed: sums.billed,
+      paid: sums.paid,
+      outstanding: sums.billed - sums.paid,
+      averageDaysToPay:
+        sums.timed > 0 ? Math.round((sums.days / sums.timed) * 10) / 10 : null,
+      timedPayments: sums.timed,
+    }))
+}

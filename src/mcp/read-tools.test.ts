@@ -412,7 +412,7 @@ describe('quotes', () => {
     expect(page.quotes[0]).not.toHaveProperty('message')
   })
 
-  it('get_quote returns items, history and the invoice', async () => {
+  it('get_quote returns items, timeline and the invoice', async () => {
     const { quote } = await ok(await clientWith(), 'get_quote', {
       id: ids.quote,
     })
@@ -431,7 +431,7 @@ describe('quotes', () => {
       intro: 'Thanks for asking.',
       terms: 'Net 14',
       sections: { logo: false, businessPhone: true, signature: true },
-      history: [{ type: 'received' }],
+      timeline: [{ kind: 'event', type: 'received' }],
       views: { count: 0, firstViewedAt: null, lastViewedAt: null },
       invoice: { number: 'INV-1' },
       adminUrl: `${ORIGIN}/admin/quotes/${ids.quote}`,

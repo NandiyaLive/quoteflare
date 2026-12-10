@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { PrintPortal, printPortal } from '@/components/common/print-portal'
 import { InvoiceDocument } from '@/components/invoice/invoice-document'
 import { INVOICE_STATUS_LABELS } from '#/lib/invoices'
+import { useViewBeacon } from '@/hooks/use-view-beacon'
 
 export const Route = createFileRoute('/i/$token/')({
   loader: async ({ params }) => {
@@ -31,8 +32,10 @@ export const Route = createFileRoute('/i/$token/')({
 })
 
 function PublicInvoicePage() {
+  const { token } = Route.useParams()
   const { invoice, client, business, items, totals, advance } =
     Route.useLoaderData()
+  useViewBeacon('invoice', token)
 
   const invoiceDocument = (
     <InvoiceDocument

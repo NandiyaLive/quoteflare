@@ -21,6 +21,7 @@ import {
 } from '#/lib/quotes'
 import { toIsoDate } from '#/lib/invoices'
 import { z } from 'zod'
+import { getQuoteTimeline } from './timeline'
 import { requireAdmin } from './admin-middleware'
 import {
   isInvoiceLinkRequest,
@@ -36,7 +37,6 @@ import {
   getQuoteInvoice,
   getPublicQuote,
   getQuoteSchedulePrefill,
-  listQuoteEvents,
   listQuotes,
   loadQuoteEditorContext,
   quoteBusiness,
@@ -124,7 +124,7 @@ export const getQuoteDetail = createServerFn()
     return {
       quote,
       invoice: (await getQuoteInvoice(db, data)) ?? null,
-      events: await listQuoteEvents(db, data),
+      timeline: await getQuoteTimeline(db, data),
       fallbackTaxRateBps: settings?.taxRateBps ?? 0,
       business: quoteBusiness(settings),
     }

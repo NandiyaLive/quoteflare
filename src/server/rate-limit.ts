@@ -44,3 +44,7 @@ export const isQuoteRequest = (request: Request) =>
  */
 export const isInvoiceLinkRequest = (request: Request) =>
   /^\/[iq]\//.test(getPath(request).toLowerCase())
+
+/** The view beacon the /i/ and /q/ pages send. It shares their limit. */
+export const isViewBeaconRequest = (request: Request) =>
+  request.method === 'POST' && getPath(request) === '/api/views'

@@ -12,7 +12,8 @@ import { InvoiceDocument } from '@/components/invoice/invoice-document'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { displayOf } from '#/lib/currencies'
-import { advanceFor } from '#/lib/invoices'
+import { advanceFor, INVOICE_EVENT_LABELS } from '#/lib/invoices'
+import { TimelineCard } from '@/components/common/timeline-card'
 import { DuplicateInvoiceButton } from '../-components/duplicate-invoice-button'
 import { PaymentCard } from '../-components/payment-card'
 import { AdvancePaymentCard } from '../-components/advance-payment-card'
@@ -48,7 +49,7 @@ function InvoicePage() {
       />
     )
   }
-  const { invoice, client, items, totals } = detail
+  const { invoice, client, items, totals, timeline } = detail
   const advance = advanceFor(
     totals.total,
     invoice.advanceBps,
@@ -57,7 +58,6 @@ function InvoicePage() {
   const showAdvance =
     advance !== null && invoice.status !== 'paid' && invoice.status !== 'void'
   const paid = invoice.status === 'paid'
-  const hasSidebar = paid || showAdvance || Boolean(invoice.publicToken)
 
   const invoiceDocument = (
     <InvoiceDocument
@@ -106,13 +106,7 @@ function InvoicePage() {
           issueDate={invoice.issueDate}
         />
       </PageHeader>
-      <div
-        className={
-          hasSidebar
-            ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]'
-            : 'grid items-start gap-6'
-        }
-      >
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         <Card>
           <CardContent>
             <div data-testid="invoice-preview" className="overflow-x-auto">
@@ -120,28 +114,32 @@ function InvoicePage() {
             </div>
           </CardContent>
         </Card>
-        {hasSidebar && (
-          <div className="flex flex-col gap-6">
-            {paid && (
-              <PaymentCard
-                paidOn={invoice.paidOn}
-                method={invoice.paymentMethod}
-                reference={invoice.paymentReference}
-              />
-            )}
-            {showAdvance && (
-              <AdvancePaymentCard
-                invoiceId={invoice.id}
-                status={invoice.status}
-                currency={invoice.currency}
-                advance={advance}
-              />
-            )}
-            {invoice.publicToken && (
-              <PublicLinkCard token={invoice.publicToken} />
-            )}
-          </div>
-        )}
+        <div className="flex flex-col gap-6">
+          {paid && (
+            <PaymentCard
+              paidOn={invoice.paidOn}
+              method={invoice.paymentMethod}
+              reference={invoice.paymentReference}
+            />
+          )}
+          {showAdvance && (
+            <AdvancePaymentCard
+              invoiceId={invoice.id}
+              status={invoice.status}
+              currency={invoice.currency}
+              advance={advance}
+            />
+          )}
+          {invoice.publicToken && (
+            <PublicLinkCard token={invoice.publicToken} />
+          )}
+          <TimelineCard
+            title="Timeline"
+            entries={timeline}
+            eventLabels={INVOICE_EVENT_LABELS}
+            testId="invoice-timeline"
+          />
+        </div>
       </div>
       <PrintPortal>{invoiceDocument}</PrintPortal>
     </>
