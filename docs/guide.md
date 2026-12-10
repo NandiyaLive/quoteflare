@@ -154,6 +154,14 @@ Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components
 
 An invoice has no show and hide switches. A part with no value is left out: tax when the rate is 0, the discount when there is none, and how to pay when there is no payment link, instructions or bank details. A paid invoice shows "Paid on" and the paid date, or "Paid" when the date was not recorded, and drops the payment link. A void invoice shows "Void" and drops how to pay. An invoice with an advance shows the advance and the amount still due.
 
+## Writing and paying invoices
+
+A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved.
+
+"Mark as paid" asks for the date the money arrived (today by default), the method and an optional reference. The date cannot be before the issue date or after today. The admin invoice page shows all three in a Payment card. "Undo paid" moves the invoice back to sent and clears them.
+
+"Duplicate" on an invoice makes a new draft with the next number. It keeps the client, lines, discount, tax rate, currency, notes, payment link and advance percentage. It is issued today and is due after the payment terms in settings. The display currency is not copied. "Duplicate" on a quote makes a new unsent quote with every field, switch and item of the original. Each copy's "created" history entry names the invoice or quote it came from.
+
 ## Saving leads
 
 `/admin/leads/new` saves a profile from a shared link. It reads `url` and `text` from the query string, parses whichever holds a profile link, and shows the platform and handle. A profile that is already saved opens its lead with an "Already saved" message. Anything that is not a profile link shows an error and a field to correct it.

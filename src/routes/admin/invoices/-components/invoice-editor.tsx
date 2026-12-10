@@ -1,75 +1,223 @@
-import { useState } from 'react'
-import { useForm } from '@tanstack/react-form'
-import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import {
+  Link,
+  useBlocker,
+  useNavigate,
+  useRouter,
+} from '@tanstack/react-router'
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  PlusIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import BackButton from '@/components/common/back-button'
 import PageHeader from '@/components/common/page-header'
 import { SearchSelect } from '@/components/common/search-select'
+import { InvoiceDocument } from '@/components/invoice/invoice-document'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import {
   Field,
   FieldDescription,
   FieldError,
-  FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import { callAction, toastFormErrors } from '#/lib/action-errors'
 import { bpsToPercent, formatMinor, minorToDecimal } from '#/lib/decimal'
 import {
-  advanceFor,
-  MAX_INVOICE_ITEMS,
   addDays,
+  advanceFor,
+  dateSchema,
   emptyInvoiceItem,
   invoiceItemSchema,
   invoiceSchema,
+  MAX_INVOICE_ITEMS,
   previewTotals,
   todayIso,
   toInvoiceFormValues,
   type InvoiceFormValues,
 } from '#/lib/invoices'
 import type { InvoiceDetail } from '#/server/invoices'
-import {
-  getInvoiceFormContext,
-  saveInvoiceAction,
-} from '#/server/invoices-actions'
+import type { getInvoiceFormContext } from '#/server/invoices-actions'
+import { saveInvoiceAction } from '#/server/invoices-actions'
+import { DuplicateInvoiceButton } from './duplicate-invoice-button'
 import { InvoiceStatusActions } from './invoice-status-actions'
-import { InvoiceTotalsList } from '@/components/common/invoice-totals-list'
-import { toast } from 'sonner'
-import { callAction, toastFormErrors } from '#/lib/action-errors'
-import { cn } from '@/lib/utils'
 
 type Context = Awaited<ReturnType<typeof getInvoiceFormContext>>
+
+type ItemValues = {
+  description: string
+  details: string
+  quantity: string
+  unitPrice: string
+  taxable: boolean
+}
+
+/** The form state. Every field is a string the inputs edit directly. */
+type EditorValues = {
+  id?: string
+  clientId: string
+  issueDate: string
+  dueDate: string
+  taxRate: string
+  discount: string
+  advance: string
+  notes: string
+  paymentLink: string
+  displayCurrency: string
+  displayRate: string
+  items: ItemValues[]
+}
+
+const blankItem = (): ItemValues => ({
+  description: emptyInvoiceItem.description,
+  details: emptyInvoiceItem.details ?? '',
+  quantity: emptyInvoiceItem.quantity,
+  unitPrice: emptyInvoiceItem.unitPrice,
+  taxable: emptyInvoiceItem.taxable ?? true,
+})
+
+const toEditorValues = (values: InvoiceFormValues): EditorValues => ({
+  ...(values.id ? { id: values.id } : {}),
+  clientId: values.clientId,
+  issueDate: values.issueDate,
+  dueDate: values.dueDate,
+  taxRate: values.taxRate,
+  discount: values.discount,
+  advance: values.advance ?? '',
+  notes: values.notes ?? '',
+  paymentLink: values.paymentLink ?? '',
+  displayCurrency: values.displayCurrency ?? '',
+  displayRate: values.displayRate ?? '',
+  items: values.items.map((item) => ({
+    description: item.description,
+    details: item.details ?? '',
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    taxable: item.taxable ?? true,
+  })),
+})
 
 const initialValues = (
   context: Context,
   invoice: InvoiceDetail | null,
-): InvoiceFormValues => {
-  if (!invoice) {
-    const issueDate = todayIso()
-    return {
-      clientId: '',
-      issueDate,
-      dueDate: addDays(issueDate, context.paymentTermDays),
-      taxRate: bpsToPercent(context.taxRateBps),
-      discount: '0',
-      advance: '',
-      notes: '',
-      paymentLink: '',
-      displayCurrency: '',
-      displayRate: '',
-      items: [{ ...emptyInvoiceItem }],
-    }
+): EditorValues => {
+  if (invoice) return toEditorValues(toInvoiceFormValues(invoice))
+  const issueDate = todayIso()
+  return {
+    clientId: '',
+    issueDate,
+    dueDate: addDays(issueDate, context.paymentTermDays),
+    taxRate: bpsToPercent(context.taxRateBps),
+    discount: '0',
+    advance: '',
+    notes: '',
+    paymentLink: '',
+    displayCurrency: '',
+    displayRate: '',
+    items: [blankItem()],
   }
-  return toInvoiceFormValues(invoice)
+}
+
+const isStarterRow = (items: ItemValues[]) =>
+  items.length === 1 &&
+  items[0].description === '' &&
+  items[0].details === '' &&
+  items[0].quantity === '1' &&
+  (items[0].unitPrice === '' || items[0].unitPrice === '0')
+
+const valueOf = <T,>(
+  result: { success: true; data: T } | { success: false },
+) => (result.success ? result.data : null)
+
+/**
+ * What the preview draws from the form as it stands. Rows whose quantity or
+ * price do not parse yet are left out, as they are from the totals, and a
+ * field that does not parse is drawn empty, so the preview never waits for a
+ * valid form.
+ */
+function buildPreview(
+  values: EditorValues,
+  context: Context,
+  clients: Context['clients'],
+  invoice: InvoiceDetail | null,
+  currency: string,
+) {
+  const shape = invoiceSchema.shape
+  const client = clients.find((c) => c.id === values.clientId)
+  const items = values.items.flatMap((item) => {
+    const quantity = valueOf(
+      invoiceItemSchema.shape.quantity.safeParse(item.quantity),
+    )
+    const unitPrice = valueOf(
+      invoiceItemSchema.shape.unitPrice.safeParse(item.unitPrice),
+    )
+    return quantity === null || unitPrice === null
+      ? []
+      : [
+          {
+            description: item.description.trim(),
+            details: item.details,
+            quantity,
+            unitPrice,
+          },
+        ]
+  })
+  const totals = previewTotals(values)
+  const displayCurrency = valueOf(
+    shape.displayCurrency.safeParse(values.displayCurrency),
+  )
+  const displayRate = valueOf(shape.displayRate.safeParse(values.displayRate))
+  return {
+    business: context.business,
+    invoice: {
+      number: invoice?.invoice.number ?? null,
+      status: invoice?.invoice.status ?? 'draft',
+      issueDate: valueOf(dateSchema.safeParse(values.issueDate)) ?? '',
+      dueDate: valueOf(dateSchema.safeParse(values.dueDate)) ?? '',
+      currency,
+      display:
+        displayCurrency && displayRate
+          ? { currency: displayCurrency, rate: displayRate }
+          : null,
+      taxRateBps: valueOf(shape.taxRate.safeParse(values.taxRate)) ?? 0,
+      notes: values.notes,
+      paymentLink:
+        valueOf(shape.paymentLink.safeParse(values.paymentLink)) ?? '',
+      paidOn: null,
+    },
+    client: {
+      name: client?.name ?? '',
+      company: client?.company ?? '',
+      email: client?.email ?? '',
+      address: client?.address ?? '',
+    },
+    items,
+    totals,
+    advance: advanceFor(
+      totals.total,
+      valueOf(shape.advance.safeParse(values.advance)),
+      invoice?.invoice.advancePaidAt ?? null,
+    ),
+  }
 }
 
 export function InvoiceEditor({
@@ -81,23 +229,94 @@ export function InvoiceEditor({
 }) {
   const router = useRouter()
   const navigate = useNavigate()
+  const [values, setValues] = useState(() => initialValues(context, invoice))
+  // What was last saved, so a save clears the unsaved-changes prompt.
+  const [baseline, setBaseline] = useState(values)
+  const [busy, setBusy] = useState(false)
+  const [showErrors, setShowErrors] = useState(false)
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  const [tab, setTab] = useState('edit')
+  const left = useRef(false)
   const currency = invoice?.invoice.currency ?? context.currency
   const money = (minor: number) => formatMinor(minor, currency)
 
-  const clients = context.clients.some((c) => c.id === invoice?.client.id)
-    ? context.clients
-    : invoice
-      ? [...context.clients, invoice.client]
-      : context.clients
+  // An archived client stays selectable on the draft that already uses it.
+  const clients = useMemo(
+    () =>
+      invoice && !context.clients.some((c) => c.id === invoice.client.id)
+        ? [...context.clients, invoice.client]
+        : context.clients,
+    [context.clients, invoice],
+  )
 
-  const form = useForm({
-    defaultValues: initialValues(context, invoice),
-    validators: { onSubmit: invoiceSchema },
-    onSubmit: async ({ value, formApi }) => {
-      setServerErrors({})
+  const dirty = JSON.stringify(values) !== JSON.stringify(baseline)
+  const blocker = useBlocker({
+    // A save sets `left` just before it navigates, so it is not stopped.
+    shouldBlockFn: () => dirty && !left.current,
+    enableBeforeUnload: () => dirty && !left.current,
+    withResolver: true,
+  })
+
+  const change = (update: (current: EditorValues) => EditorValues) => {
+    setServerErrors({})
+    setValues(update)
+  }
+
+  const set = <K extends keyof EditorValues>(key: K, value: EditorValues[K]) =>
+    change((current) => ({ ...current, [key]: value }))
+
+  const updateItem = (index: number, patch: Partial<ItemValues>) =>
+    change((current) => ({
+      ...current,
+      items: current.items.map((item, i) =>
+        i === index ? { ...item, ...patch } : item,
+      ),
+    }))
+
+  const moveItem = (index: number, by: -1 | 1) =>
+    change((current) => {
+      const target = index + by
+      if (target < 0 || target >= current.items.length) return current
+      const items = [...current.items]
+      ;[items[index], items[target]] = [items[target], items[index]]
+      return { ...current, items }
+    })
+
+  const addItem = (item: ItemValues) =>
+    change((current) => ({
+      ...current,
+      // Replace the untouched starter row instead of leaving it blank.
+      items: isStarterRow(current.items) ? [item] : [...current.items, item],
+    }))
+
+  const parsed = useMemo(() => invoiceSchema.safeParse(values), [values])
+  const preview = useMemo(
+    () => buildPreview(values, context, clients, invoice, currency),
+    [values, context, clients, invoice, currency],
+  )
+
+  const errors: Record<string, string> = {}
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      errors[issue.path.join('.')] ??= issue.message
+    }
+  }
+  const fieldError = (key: string) =>
+    serverErrors[key] ?? (showErrors ? errors[key] : undefined)
+  const firstError = parsed.success
+    ? (serverErrors.form ?? null)
+    : parsed.error.issues[0].message
+
+  const save = async () => {
+    if (!parsed.success) {
+      setShowErrors(true)
+      toast.error(firstError ?? 'Check the highlighted fields.')
+      return
+    }
+    setBusy(true)
+    try {
       const result = await callAction(
-        () => saveInvoiceAction({ data: value }),
+        () => saveInvoiceAction({ data: values }),
         'Could not save the invoice. Try again.',
       )
       if (!result) return
@@ -107,67 +326,394 @@ export function InvoiceEditor({
         return
       }
       if (invoice) {
-        formApi.reset(value)
+        setBaseline(values)
         toast.success('Invoice saved.')
         await router.invalidate()
         return
       }
-      await navigate({
-        to: '/admin/invoices/$invoiceId',
-        params: { invoiceId: result.id },
-      })
-    },
-  })
+      left.current = true
+      try {
+        await navigate({
+          to: '/admin/invoices/$invoiceId',
+          params: { invoiceId: result.id },
+        })
+      } finally {
+        left.current = false
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
 
-  const withServerError = (
-    key: string,
-    errors: Array<{ message?: string } | undefined>,
-  ) =>
-    serverErrors[key] ? [...errors, { message: serverErrors[key] }] : errors
+  const errorOf = (key: string) => {
+    const message = fieldError(key)
+    return message ? <FieldError errors={[{ message }]} /> : null
+  }
 
-  const textField = (
-    name:
+  const text = (
+    key:
       | 'issueDate'
       | 'dueDate'
       | 'taxRate'
       | 'discount'
       | 'advance'
-      | 'displayRate',
+      | 'displayRate'
+      | 'paymentLink',
     label: string,
     props: React.ComponentProps<typeof Input> = {},
+    description?: React.ReactNode,
   ) => (
-    <form.Field name={name}>
-      {(field) => {
-        const errors = withServerError(name, field.state.meta.errors)
-        const invalid = errors.length > 0
-        return (
-          <Field data-invalid={invalid}>
-            <FieldLabel htmlFor={`invoice-${name}`}>{label}</FieldLabel>
-            <Input
-              id={`invoice-${name}`}
-              name={name}
-              value={field.state.value}
-              aria-invalid={invalid}
-              onBlur={field.handleBlur}
-              onChange={(e) => field.handleChange(e.target.value)}
-              {...props}
+    <Field data-invalid={Boolean(fieldError(key))}>
+      <FieldLabel htmlFor={`invoice-${key}`}>{label}</FieldLabel>
+      <Input
+        id={`invoice-${key}`}
+        name={key}
+        value={values[key]}
+        aria-invalid={Boolean(fieldError(key))}
+        onChange={(e) => set(key, e.target.value)}
+        {...props}
+      />
+      {description && <FieldDescription>{description}</FieldDescription>}
+      {errorOf(key)}
+    </Field>
+  )
+
+  const atLimit = values.items.length >= MAX_INVOICE_ITEMS
+
+  const form = (
+    <div className="flex flex-col gap-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Client</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Field data-invalid={Boolean(fieldError('clientId'))}>
+            <FieldLabel htmlFor="invoice-clientId">Client</FieldLabel>
+            <SearchSelect
+              id="invoice-clientId"
+              value={values.clientId || null}
+              invalid={Boolean(fieldError('clientId'))}
+              placeholder="Choose a client"
+              emptyText="No clients found."
+              options={clients.map((c) => ({
+                value: c.id,
+                label: c.company ? `${c.name} (${c.company})` : c.name,
+              }))}
+              onValueChange={(id) => set('clientId', id)}
             />
-            {invalid && <FieldError errors={errors} />}
+            {errorOf('clientId')}
           </Field>
-        )
-      }}
-    </form.Field>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Dates and currency</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          {text('issueDate', 'Issue date', { type: 'date' })}
+          {text('dueDate', 'Due date', { type: 'date' })}
+          <Field
+            data-invalid={Boolean(fieldError('displayCurrency'))}
+            className={cn(!values.displayCurrency && 'sm:col-span-2')}
+          >
+            <FieldLabel htmlFor="invoice-display-currency">
+              Show amounts in
+            </FieldLabel>
+            <SearchSelect
+              id="invoice-display-currency"
+              value={values.displayCurrency || currency}
+              invalid={Boolean(fieldError('displayCurrency'))}
+              placeholder="Choose a currency"
+              options={[currency, ...context.approvedCurrencies].map(
+                (code) => ({ value: code, label: code }),
+              )}
+              onValueChange={(code) => {
+                const converted = code !== currency
+                change((current) => ({
+                  ...current,
+                  displayCurrency: converted ? code : '',
+                  displayRate:
+                    converted && context.rates[code]
+                      ? String(context.rates[code])
+                      : '',
+                }))
+              }}
+            />
+            <FieldDescription>
+              The invoice stays in {currency}. The client also sees amounts in
+              this currency.
+            </FieldDescription>
+            {errorOf('displayCurrency')}
+          </Field>
+          {values.displayCurrency &&
+            text(
+              'displayRate',
+              `Rate (1 ${currency} in ${values.displayCurrency})`,
+              { inputMode: 'decimal' },
+            )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Items</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {values.items.map((item, index) => {
+            const quantity = invoiceItemSchema.shape.quantity.safeParse(
+              item.quantity,
+            )
+            const price = invoiceItemSchema.shape.unitPrice.safeParse(
+              item.unitPrice,
+            )
+            return (
+              <div
+                key={index}
+                data-testid="invoice-line"
+                className="grid grid-cols-2 items-start gap-3 rounded-lg border p-3"
+              >
+                <Field
+                  className="col-span-full"
+                  data-invalid={Boolean(
+                    fieldError(`items.${index}.description`),
+                  )}
+                >
+                  <FieldLabel htmlFor={`invoice-item-${index}-description`}>
+                    Description
+                  </FieldLabel>
+                  <Input
+                    id={`invoice-item-${index}-description`}
+                    value={item.description}
+                    aria-invalid={Boolean(
+                      fieldError(`items.${index}.description`),
+                    )}
+                    onChange={(e) =>
+                      updateItem(index, { description: e.target.value })
+                    }
+                  />
+                  {errorOf(`items.${index}.description`)}
+                </Field>
+                <Field
+                  className="col-span-full"
+                  data-invalid={Boolean(fieldError(`items.${index}.details`))}
+                >
+                  <FieldLabel htmlFor={`invoice-item-${index}-details`}>
+                    Details, optional
+                  </FieldLabel>
+                  <Textarea
+                    id={`invoice-item-${index}-details`}
+                    rows={2}
+                    value={item.details}
+                    aria-invalid={Boolean(fieldError(`items.${index}.details`))}
+                    onChange={(e) =>
+                      updateItem(index, { details: e.target.value })
+                    }
+                  />
+                  {errorOf(`items.${index}.details`)}
+                </Field>
+                {(
+                  [
+                    ['quantity', 'Qty', 'numeric'],
+                    ['unitPrice', 'Unit price', 'decimal'],
+                  ] as const
+                ).map(([key, label, inputMode]) => (
+                  <Field
+                    key={key}
+                    data-invalid={Boolean(fieldError(`items.${index}.${key}`))}
+                  >
+                    <FieldLabel htmlFor={`invoice-item-${index}-${key}`}>
+                      {label}
+                    </FieldLabel>
+                    <Input
+                      id={`invoice-item-${index}-${key}`}
+                      inputMode={inputMode}
+                      value={item[key]}
+                      aria-invalid={Boolean(
+                        fieldError(`items.${index}.${key}`),
+                      )}
+                      onChange={(e) =>
+                        updateItem(index, { [key]: e.target.value })
+                      }
+                    />
+                    {errorOf(`items.${index}.${key}`)}
+                  </Field>
+                ))}
+                <div className="col-span-full flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={item.taxable}
+                        onCheckedChange={(checked) =>
+                          updateItem(index, { taxable: checked === true })
+                        }
+                      />
+                      Taxable
+                    </label>
+                    <span className="text-sm text-muted-foreground tabular-nums">
+                      {quantity.success && price.success
+                        ? money(quantity.data * price.data)
+                        : '-'}
+                    </span>
+                  </div>
+                  <ButtonGroup>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`Move item ${index + 1} up`}
+                      disabled={index === 0}
+                      onClick={() => moveItem(index, -1)}
+                    >
+                      <ArrowUpIcon />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`Move item ${index + 1} down`}
+                      disabled={index === values.items.length - 1}
+                      onClick={() => moveItem(index, 1)}
+                    >
+                      <ArrowDownIcon />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`Remove item ${index + 1}`}
+                      disabled={values.items.length === 1}
+                      onClick={() =>
+                        change((current) => ({
+                          ...current,
+                          items: current.items.filter((_, i) => i !== index),
+                        }))
+                      }
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  </ButtonGroup>
+                </div>
+              </div>
+            )
+          })}
+          {errorOf('items')}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={atLimit}
+              onClick={() => addItem(blankItem())}
+            >
+              <PlusIcon data-icon="inline-start" />
+              Add item
+            </Button>
+            <SearchSelect
+              aria-label="Add from a service"
+              value={null}
+              disabled={atLimit || context.services.length === 0}
+              placeholder="Add from a service"
+              emptyText="No services found."
+              contentClassName="min-w-72"
+              options={context.services.map((s) => ({
+                value: s.id,
+                label: `${s.name} (${money(s.unitPrice)})`,
+              }))}
+              onValueChange={(serviceId) => {
+                const service = context.services.find((s) => s.id === serviceId)
+                if (!service) return
+                // The invoice keeps its own copy, so later service edits do not reach it.
+                addItem({
+                  description: service.name,
+                  details: service.description,
+                  quantity: String(service.minQuantity),
+                  unitPrice: minorToDecimal(service.unitPrice),
+                  taxable: service.taxable,
+                })
+              }}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Discount and tax</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          {text('discount', `Discount (${currency})`, {
+            inputMode: 'decimal',
+          })}
+          {text('taxRate', 'Tax rate (%)', { inputMode: 'decimal' })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Advance</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {text(
+            'advance',
+            'Advance (%), optional',
+            { inputMode: 'decimal', placeholder: 'No advance' },
+            'The share of the total the client pays before work starts.',
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Payment link</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {text('paymentLink', 'Payment link, optional', {
+            type: 'url',
+            inputMode: 'url',
+            maxLength: 2000,
+            placeholder: 'https:// PayHere, Stripe or Payoneer link',
+          })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Notes</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Field data-invalid={Boolean(fieldError('notes'))}>
+            <FieldLabel htmlFor="invoice-notes">Notes, optional</FieldLabel>
+            <Textarea
+              id="invoice-notes"
+              rows={3}
+              maxLength={2000}
+              placeholder="Shown on the invoice below how to pay"
+              value={values.notes}
+              aria-invalid={Boolean(fieldError('notes'))}
+              onChange={(e) => set('notes', e.target.value)}
+            />
+            {errorOf('notes')}
+          </Field>
+        </CardContent>
+      </Card>
+    </div>
+  )
+
+  const previewPane = (
+    <div className="flex flex-col gap-3">
+      {firstError && (
+        <Alert variant="destructive" data-testid="invoice-preview-invalid">
+          <TriangleAlertIcon />
+          <AlertDescription>Not ready to save. {firstError}</AlertDescription>
+        </Alert>
+      )}
+      <div
+        data-testid="invoice-preview"
+        className="overflow-x-auto sm:rounded-lg sm:bg-muted sm:p-6"
+      >
+        <InvoiceDocument {...preview} />
+      </div>
+    </div>
   )
 
   return (
-    <form
-      noValidate
-      className="flex flex-col gap-6"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void form.handleSubmit()
-      }}
-    >
+    <>
       <PageHeader
         back={
           <BackButton link={<Link to="/admin/invoices" />}>
@@ -182,405 +728,66 @@ export function InvoiceEditor({
         }
       >
         {invoice && (
-          <form.Subscribe selector={(s) => s.isDirty}>
-            {(dirty) => (
-              <InvoiceStatusActions
-                invoiceId={invoice.invoice.id}
-                status={invoice.invoice.status}
-                disabled={dirty}
-              />
-            )}
-          </form.Subscribe>
+          <>
+            <DuplicateInvoiceButton
+              invoiceId={invoice.invoice.id}
+              number={invoice.invoice.number}
+              disabled={dirty}
+            />
+            <InvoiceStatusActions
+              invoiceId={invoice.invoice.id}
+              status={invoice.invoice.status}
+              issueDate={invoice.invoice.issueDate}
+              disabled={dirty}
+            />
+          </>
         )}
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(submitting) => (
-            <Button type="submit" disabled={submitting}>
-              {submitting ? 'Saving...' : 'Save invoice'}
-            </Button>
-          )}
-        </form.Subscribe>
+        <Button disabled={busy} onClick={() => void save()}>
+          {busy ? 'Saving...' : 'Save invoice'}
+        </Button>
       </PageHeader>
-
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="flex flex-col gap-6 lg:col-span-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Details</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <FieldGroup className="md:grid md:grid-cols-2">
-                <form.Field name="clientId">
-                  {(field) => {
-                    const errors = withServerError(
-                      'clientId',
-                      field.state.meta.errors,
-                    )
-                    const invalid = errors.length > 0
-                    return (
-                      <Field data-invalid={invalid} className="md:col-span-2">
-                        <FieldLabel htmlFor="invoice-clientId">
-                          Client
-                        </FieldLabel>
-                        <SearchSelect
-                          id="invoice-clientId"
-                          value={field.state.value}
-                          invalid={invalid}
-                          placeholder="Choose a client"
-                          emptyText="No clients found."
-                          options={clients.map((c) => ({
-                            value: c.id,
-                            label: c.company
-                              ? `${c.name} (${c.company})`
-                              : c.name,
-                          }))}
-                          onValueChange={field.handleChange}
-                        />
-                        {invalid && <FieldError errors={errors} />}
-                      </Field>
-                    )
-                  }}
-                </form.Field>
-                {textField('issueDate', 'Issue date', { type: 'date' })}
-                {textField('dueDate', 'Due date', { type: 'date' })}
-                {textField('taxRate', 'Tax rate (%)', { inputMode: 'decimal' })}
-                {textField('discount', `Discount (${currency})`, {
-                  inputMode: 'decimal',
-                })}
-                {textField('advance', 'Advance (%), optional', {
-                  inputMode: 'decimal',
-                  placeholder: 'No advance',
-                })}
-                <form.Field name="displayCurrency">
-                  {(field) => {
-                    const errors = withServerError(
-                      'displayCurrency',
-                      field.state.meta.errors,
-                    )
-                    const invalid = errors.length > 0
-                    return (
-                      <Field data-invalid={invalid}>
-                        <FieldLabel htmlFor="invoice-display-currency">
-                          Show amounts in
-                        </FieldLabel>
-                        <SearchSelect
-                          id="invoice-display-currency"
-                          value={field.state.value || currency}
-                          invalid={invalid}
-                          placeholder="Choose a currency"
-                          options={[
-                            currency,
-                            ...context.approvedCurrencies,
-                          ].map((code) => ({ value: code, label: code }))}
-                          onValueChange={(code) => {
-                            const converted = code !== currency
-                            field.handleChange(converted ? code : '')
-                            form.setFieldValue(
-                              'displayRate',
-                              converted && context.rates[code]
-                                ? String(context.rates[code])
-                                : '',
-                            )
-                          }}
-                        />
-                        <FieldDescription>
-                          The invoice stays in {currency}. The client also sees
-                          amounts in this currency.
-                        </FieldDescription>
-                        {invalid && <FieldError errors={errors} />}
-                      </Field>
-                    )
-                  }}
-                </form.Field>
-                <form.Subscribe selector={(s) => s.values.displayCurrency}>
-                  {(displayCurrency) =>
-                    displayCurrency ? (
-                      <div>
-                        {textField(
-                          'displayRate',
-                          `Rate (1 ${currency} in ${displayCurrency})`,
-                          { inputMode: 'decimal' },
-                        )}
-                      </div>
-                    ) : null
-                  }
-                </form.Subscribe>
-                <form.Field name="paymentLink">
-                  {(field) => {
-                    const errors = withServerError(
-                      'paymentLink',
-                      field.state.meta.errors,
-                    )
-                    const invalid = errors.length > 0
-                    return (
-                      <Field data-invalid={invalid} className="md:col-span-2">
-                        <FieldLabel htmlFor="invoice-payment-link">
-                          Payment link, optional
-                        </FieldLabel>
-                        <Input
-                          id="invoice-payment-link"
-                          name="paymentLink"
-                          type="url"
-                          inputMode="url"
-                          maxLength={2000}
-                          placeholder="https:// PayHere, Stripe or Payoneer link"
-                          value={field.state.value ?? ''}
-                          aria-invalid={invalid}
-                          onBlur={field.handleBlur}
-                          onChange={(e) => field.handleChange(e.target.value)}
-                        />
-                        {invalid && <FieldError errors={errors} />}
-                      </Field>
-                    )
-                  }}
-                </form.Field>
-                <form.Field name="notes">
-                  {(field) => {
-                    const errors = withServerError(
-                      'notes',
-                      field.state.meta.errors,
-                    )
-                    const invalid = errors.length > 0
-                    return (
-                      <Field data-invalid={invalid} className="md:col-span-2">
-                        <FieldLabel htmlFor="invoice-notes">
-                          Notes, optional
-                        </FieldLabel>
-                        <Textarea
-                          id="invoice-notes"
-                          name="notes"
-                          rows={3}
-                          maxLength={2000}
-                          placeholder="Shown on the invoice below the totals"
-                          value={field.state.value ?? ''}
-                          aria-invalid={invalid}
-                          onBlur={field.handleBlur}
-                          onChange={(e) => field.handleChange(e.target.value)}
-                        />
-                        {invalid && <FieldError errors={errors} />}
-                      </Field>
-                    )
-                  }}
-                </form.Field>
-              </FieldGroup>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Line items</CardTitle>
-              <CardDescription>
-                Add lines by hand or start from one of your services.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form.Field name="items" mode="array">
-                {(itemsField) => {
-                  const listErrors = withServerError(
-                    'items',
-                    itemsField.state.meta.errors,
-                  )
-                  const atLimit =
-                    itemsField.state.value.length >= MAX_INVOICE_ITEMS
-                  return (
-                    <div className="flex flex-col gap-4">
-                      {itemsField.state.value.map((_, index) => (
-                        <div
-                          key={index}
-                          className="grid grid-cols-[5rem_minmax(0,1fr)_auto_auto] items-start gap-3 rounded-lg border p-3"
-                          data-testid="invoice-line"
-                        >
-                          {(
-                            [
-                              ['description', 'Description', {}],
-                              [
-                                'quantity',
-                                'Qty',
-                                { inputMode: 'numeric' as const },
-                              ],
-                              [
-                                'unitPrice',
-                                'Unit price',
-                                { inputMode: 'decimal' as const },
-                              ],
-                            ] as const
-                          ).map(([key, label, props]) => (
-                            <form.Field
-                              key={key}
-                              name={`items[${index}].${key}`}
-                            >
-                              {(field) => {
-                                const errors = withServerError(
-                                  `items.${index}.${key}`,
-                                  field.state.meta.errors,
-                                )
-                                const invalid = errors.length > 0
-                                return (
-                                  <Field
-                                    data-invalid={invalid}
-                                    className={cn(
-                                      key === 'description' && 'col-span-full',
-                                    )}
-                                  >
-                                    <FieldLabel
-                                      htmlFor={`invoice-item-${index}-${key}`}
-                                    >
-                                      {label}
-                                    </FieldLabel>
-                                    <Input
-                                      id={`invoice-item-${index}-${key}`}
-                                      placeholder={label}
-                                      value={field.state.value}
-                                      aria-invalid={invalid}
-                                      onBlur={field.handleBlur}
-                                      onChange={(e) =>
-                                        field.handleChange(e.target.value)
-                                      }
-                                      {...props}
-                                    />
-                                    {invalid && <FieldError errors={errors} />}
-                                  </Field>
-                                )
-                              }}
-                            </form.Field>
-                          ))}
-                          <form.Subscribe
-                            selector={(s) => s.values.items[index]}
-                          >
-                            {(item) => {
-                              const quantity =
-                                invoiceItemSchema.shape.quantity.safeParse(
-                                  item?.quantity,
-                                )
-                              const price =
-                                invoiceItemSchema.shape.unitPrice.safeParse(
-                                  item?.unitPrice,
-                                )
-                              return (
-                                <Field>
-                                  <FieldLabel>Amount</FieldLabel>
-                                  <p className="flex h-8 items-center justify-end text-sm tabular-nums">
-                                    {quantity.success && price.success
-                                      ? money(quantity.data * price.data)
-                                      : '-'}
-                                  </p>
-                                </Field>
-                              )
-                            }}
-                          </form.Subscribe>
-                          <Field>
-                            <FieldLabel aria-hidden className="invisible">
-                              Remove
-                            </FieldLabel>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Remove line ${index + 1}`}
-                              onClick={() => itemsField.removeValue(index)}
-                            >
-                              <Trash2Icon />
-                            </Button>
-                          </Field>
-                          <form.Field name={`items[${index}].taxable`}>
-                            {(field) => (
-                              <Field
-                                orientation="horizontal"
-                                className="col-span-full"
-                              >
-                                <Checkbox
-                                  id={`invoice-item-${index}-taxable`}
-                                  checked={field.state.value ?? true}
-                                  onCheckedChange={(checked) =>
-                                    field.handleChange(checked)
-                                  }
-                                />
-                                <FieldLabel
-                                  htmlFor={`invoice-item-${index}-taxable`}
-                                >
-                                  Taxable
-                                </FieldLabel>
-                              </Field>
-                            )}
-                          </form.Field>
-                        </div>
-                      ))}
-                      {listErrors.length > 0 && (
-                        <FieldError errors={listErrors} />
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={atLimit}
-                          onClick={() =>
-                            itemsField.pushValue({ ...emptyInvoiceItem })
-                          }
-                        >
-                          <PlusIcon />
-                          Add line
-                        </Button>
-                        <SearchSelect
-                          aria-label="Add from a service"
-                          value={null}
-                          disabled={atLimit || context.services.length === 0}
-                          placeholder="Add from a service"
-                          emptyText="No services found."
-                          contentClassName="min-w-72"
-                          options={context.services.map((s) => ({
-                            value: s.id,
-                            label: `${s.name} (${money(s.unitPrice)})`,
-                          }))}
-                          onValueChange={(serviceId) => {
-                            const service = context.services.find(
-                              (s) => s.id === serviceId,
-                            )
-                            if (!service || atLimit) return
-                            itemsField.pushValue({
-                              description: service.name,
-                              quantity: String(service.minQuantity),
-                              unitPrice: minorToDecimal(service.unitPrice),
-                              taxable: service.taxable,
-                            })
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )
-                }}
-              </form.Field>
-            </CardContent>
-          </Card>
+      {/* One copy of each pane. Below lg the tabs choose which one shows. */}
+      <Tabs value={tab} onValueChange={setTab} className="lg:hidden">
+        <TabsList>
+          <TabsTrigger value="edit">Edit</TabsTrigger>
+          <TabsTrigger value="preview">Preview</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className={cn(tab !== 'edit' && 'hidden lg:block')}>{form}</div>
+        <div
+          className={cn(
+            'lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto',
+            tab !== 'preview' && 'hidden lg:block',
+          )}
+        >
+          {previewPane}
         </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Totals</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form.Subscribe selector={(s) => s.values}>
-              {(values) => {
-                const bps = Number(values.taxRate) * 100
-                const totals = previewTotals(values)
-                const advance = invoiceSchema.shape.advance.safeParse(
-                  values.advance,
-                )
-                return (
-                  <InvoiceTotalsList
-                    totals={totals}
-                    currency={currency}
-                    taxRateBps={Number.isFinite(bps) ? Math.round(bps) : 0}
-                    advance={advanceFor(
-                      totals.total,
-                      advance.success ? advance.data : null,
-                      invoice?.invoice.advancePaidAt ?? null,
-                    )}
-                  />
-                )
-              }}
-            </form.Subscribe>
-          </CardContent>
-        </Card>
       </div>
-    </form>
+
+      <Dialog
+        open={blocker.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open) blocker.reset?.()
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave without saving?</DialogTitle>
+            <DialogDescription>
+              Your changes to this invoice are not saved yet.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => blocker.reset?.()}>
+              Keep editing
+            </Button>
+            <Button variant="destructive" onClick={() => blocker.proceed?.()}>
+              Leave
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

@@ -11,11 +11,31 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { InvoiceStatus } from '#/db/schema'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { paymentMethods, type InvoiceStatus } from '#/db/schema'
 import {
   EMAILABLE_STATUSES,
   INVOICE_TRANSITIONS,
+  MAX_PAYMENT_REFERENCE,
+  markPaidChange,
+  markPaidFormProblem,
+  PAYMENT_METHOD_LABELS,
   todayIso,
+  type MarkPaidForm,
 } from '#/lib/invoices'
 import {
   changeInvoiceStatusAction,
@@ -32,31 +52,37 @@ const ACTION_LABELS: Record<InvoiceStatus, (from: InvoiceStatus) => string> = {
   void: () => 'Void',
 }
 
+const emptyPayment = (): MarkPaidForm => ({
+  paidOn: todayIso(),
+  method: '',
+  reference: '',
+})
+
 export function InvoiceStatusActions({
   invoiceId,
   status,
+  issueDate,
   disabled = false,
 }: {
   invoiceId: string
   status: InvoiceStatus
+  /** The paid date cannot be before it. */
+  issueDate: string
   disabled?: boolean
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [confirmVoid, setConfirmVoid] = useState(false)
+  const [markingPaid, setMarkingPaid] = useState(false)
+  const [payment, setPayment] = useState(emptyPayment)
+  const [paymentError, setPaymentError] = useState<{
+    field: keyof MarkPaidForm | 'form'
+    message: string
+  } | null>(null)
+  const invalid = (field: keyof MarkPaidForm) => paymentError?.field === field
   const { confirm, dialog } = useConfirm()
 
   const change = async (next: InvoiceStatus) => {
-    if (
-      next === 'paid' &&
-      !(await confirm({
-        title: 'Mark this invoice as paid?',
-        description: 'You can undo this later with Undo paid.',
-        confirmLabel: 'Mark as paid',
-        destructive: false,
-      }))
-    )
-      return
     setBusy(true)
     try {
       const result = await callAction(
@@ -69,6 +95,47 @@ export function InvoiceStatusActions({
       if (result?.ok) toast.success('Invoice status updated.')
       else if (result) toast.error(result.error)
       setConfirmVoid(false)
+      await router.invalidate()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // A fixed field drops the error that was about it.
+  const editPayment = (update: (current: MarkPaidForm) => MarkPaidForm) => {
+    setPayment(update)
+    setPaymentError(null)
+  }
+
+  const openMarkPaid = () => {
+    setPayment(emptyPayment())
+    setPaymentError(null)
+    setMarkingPaid(true)
+  }
+
+  const markPaid = async () => {
+    const today = todayIso()
+    const problem = markPaidFormProblem(payment, issueDate, today)
+    if (problem) {
+      setPaymentError(problem)
+      return
+    }
+    setBusy(true)
+    try {
+      const result = await callAction(
+        () =>
+          changeInvoiceStatusAction({
+            data: markPaidChange(invoiceId, payment, today),
+          }),
+        'Could not mark the invoice as paid. Try again.',
+      )
+      if (!result) return
+      if (!result.ok) {
+        setPaymentError({ field: 'form', message: result.error })
+        return
+      }
+      toast.success('Invoice marked as paid.')
+      setMarkingPaid(false)
       await router.invalidate()
     } finally {
       setBusy(false)
@@ -121,7 +188,11 @@ export function InvoiceStatusActions({
           variant={target === 'void' ? 'outline' : 'default'}
           disabled={busy || disabled}
           onClick={() =>
-            target === 'void' ? setConfirmVoid(true) : void change(target)
+            target === 'void'
+              ? setConfirmVoid(true)
+              : target === 'paid'
+                ? openMarkPaid()
+                : void change(target)
           }
         >
           {ACTION_LABELS[target](status)}
@@ -147,6 +218,101 @@ export function InvoiceStatusActions({
               Void invoice
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={markingPaid} onOpenChange={setMarkingPaid}>
+        <DialogContent>
+          <form
+            noValidate
+            className="flex flex-col gap-6"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void markPaid()
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Mark this invoice as paid</DialogTitle>
+              <DialogDescription>
+                Record when the money arrived and how. Undo paid clears this
+                later.
+              </DialogDescription>
+            </DialogHeader>
+            <FieldGroup>
+              <Field data-invalid={invalid('paidOn')}>
+                <FieldLabel htmlFor="paid-on">Paid on</FieldLabel>
+                <Input
+                  id="paid-on"
+                  type="date"
+                  min={issueDate}
+                  max={todayIso()}
+                  value={payment.paidOn}
+                  aria-invalid={invalid('paidOn')}
+                  onChange={(e) =>
+                    editPayment((p) => ({ ...p, paidOn: e.target.value }))
+                  }
+                />
+              </Field>
+              <Field data-invalid={invalid('method')}>
+                <FieldLabel htmlFor="payment-method">Method</FieldLabel>
+                <Select
+                  value={payment.method || null}
+                  onValueChange={(method) =>
+                    method &&
+                    editPayment((p) => ({
+                      ...p,
+                      method: method as MarkPaidForm['method'],
+                    }))
+                  }
+                >
+                  <SelectTrigger
+                    id="payment-method"
+                    className="w-full"
+                    aria-invalid={invalid('method')}
+                  >
+                    <SelectValue placeholder="Choose a method">
+                      {payment.method
+                        ? PAYMENT_METHOD_LABELS[payment.method]
+                        : null}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {paymentMethods.map((method) => (
+                      <SelectItem key={method} value={method}>
+                        {PAYMENT_METHOD_LABELS[method]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field data-invalid={invalid('reference')}>
+                <FieldLabel htmlFor="payment-reference">
+                  Reference, optional
+                </FieldLabel>
+                <Input
+                  id="payment-reference"
+                  maxLength={MAX_PAYMENT_REFERENCE}
+                  placeholder="Transfer ID or cheque number"
+                  value={payment.reference}
+                  aria-invalid={invalid('reference')}
+                  onChange={(e) =>
+                    editPayment((p) => ({ ...p, reference: e.target.value }))
+                  }
+                />
+                <FieldDescription>Only you see the reference.</FieldDescription>
+              </Field>
+              {paymentError && (
+                <FieldError errors={[{ message: paymentError.message }]} />
+              )}
+            </FieldGroup>
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                Cancel
+              </DialogClose>
+              <Button type="submit" disabled={busy}>
+                Mark as paid
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
       {dialog}

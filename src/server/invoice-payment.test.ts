@@ -7,9 +7,13 @@ import { isCuid } from '#/lib/id'
 import {
   invoiceSchema,
   invoiceStatusChangeSchema,
+  markPaidChange,
+  markPaidFormProblem,
   type InvoiceFormValues,
+  type MarkPaidForm,
 } from '#/lib/invoices'
 import {
+  applyStatusChange,
   batch,
   changeInvoiceStatus,
   createInvoice,
@@ -252,6 +256,78 @@ describe('marking an invoice paid', () => {
       invoiceStatusChangeSchema.safeParse({ ...change, status: 'void' })
         .success,
     ).toBe(false)
+  })
+})
+
+describe('the mark paid action', () => {
+  const form = (extra: Partial<MarkPaidForm> = {}): MarkPaidForm => ({
+    paidOn: '2026-12-09',
+    method: 'cheque',
+    reference: ' CHQ 1001 ',
+    ...extra,
+  })
+
+  it('records the date, method and reference from the dialog', async () => {
+    const id = await create()
+    await setStatus(id, 'sent')
+    const result = await applyStatusChange(
+      db,
+      markPaidChange(id, form(), TODAY),
+    )
+    expect(result).toMatchObject({ ok: true, status: 'paid' })
+    expect(await invoiceOf(id)).toMatchObject({
+      paidOn: '2026-12-09',
+      paymentMethod: 'cheque',
+      paymentReference: 'CHQ 1001',
+    })
+    expect((await listInvoiceEvents(db, id))[0]).toMatchObject({
+      type: 'paid',
+      detail: '2026-12-09, Cheque, ref CHQ 1001',
+    })
+  })
+
+  it('is undone by Undo paid, which clears the three fields', async () => {
+    const id = await create()
+    await setStatus(id, 'overdue')
+    await applyStatusChange(db, markPaidChange(id, form(), TODAY))
+    const undo = invoiceStatusChangeSchema.parse({ id, status: 'sent' })
+    expect((await applyStatusChange(db, undo)).ok).toBe(true)
+    expect(await invoiceOf(id)).toMatchObject({
+      status: 'sent',
+      paidOn: null,
+      paymentMethod: null,
+      paymentReference: '',
+    })
+  })
+
+  it('refuses a date the server would refuse, even past the dialog', async () => {
+    const id = await create()
+    await setStatus(id, 'sent')
+    const result = await applyStatusChange(
+      db,
+      markPaidChange(id, form({ paidOn: '2026-12-11' }), TODAY),
+    )
+    expect(result).toEqual({
+      ok: false,
+      error: 'The paid date cannot be in the future.',
+    })
+    expect((await invoiceOf(id)).status).toBe('sent')
+  })
+
+  it('accepts the dialog defaults once a method is chosen', () => {
+    expect(markPaidFormProblem(form(), '2026-12-01', TODAY)).toBeNull()
+  })
+
+  it.each([
+    [{ paidOn: '2026-11-30' }, 'paidOn', 'before the issue date'],
+    [{ paidOn: '2026-12-11' }, 'paidOn', 'in the future'],
+    [{ paidOn: '' }, 'paidOn', 'YYYY-MM-DD'],
+    [{ method: '' as const }, 'method', 'Choose how'],
+    [{ reference: 'x'.repeat(201) }, 'reference', '200 characters'],
+  ])('checks the dialog fields %o before sending', (extra, field, text) => {
+    const problem = markPaidFormProblem(form(extra), '2026-12-01', TODAY)
+    expect(problem?.field).toBe(field)
+    expect(problem?.message).toContain(text)
   })
 })
 
