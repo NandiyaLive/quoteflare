@@ -203,9 +203,9 @@ The daily job (03:30 UTC) first marks every `sent` invoice whose due date is bef
 - `overdue_3`: an `overdue` invoice 3 to 9 days past due.
 - `overdue_10`: an `overdue` invoice 10 or more days past due.
 
-Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 20 emails, oldest due date first, and the next run picks up the rest. Reminders that failed before go after the others, so a reminder that keeps failing cannot hold back the rest. Sending a reminder sets `invoices.last_reminder_at`.
+Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 20 emails by default (see [Daily job limits](#daily-job-limits)), oldest due date first, and the next run picks up the rest. Reminders that failed before go after the others, so a reminder that keeps failing cannot hold back the rest. Sending a reminder sets `invoices.last_reminder_at`.
 
-Sent quotes get one reminder when they are within 3 days of their validity date, on the same switch. A run sends at most 10 and tries quotes whose reminder failed before last.
+Sent quotes get one reminder when they are within 3 days of their validity date, on the same switch. A run sends at most 10 by default and tries quotes whose reminder failed before last.
 
 Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `[vars]` example in `wrangler.toml` locally), because a cron run has no request to read the origin from.
 
@@ -215,11 +215,22 @@ Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `
 
 The invoice, its lines, the invoice number and the new run date are written in one D1 batch that applies only while the schedule still has the run date the job read, so a repeated run cannot create a second invoice for a period. If several periods were missed, the job creates one invoice and moves the run date to the first date after today. Month steps clamp to the last day of a shorter month and do not return to the original day afterwards.
 
-With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. A run creates at most 2 invoices from the 6 oldest due schedules, and the rest are picked up the next day. If the batch for a schedule fails, the job logs the error and moves on to the next schedule. The schedule stays active and is tried again the next run.
+With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. By default a run creates at most 2 invoices from the 6 oldest due schedules, and the rest are picked up the next day. If the batch for a schedule fails, the job logs the error and moves on to the next schedule. The schedule stays active and is tried again the next run.
 
 ### Daily job limits
 
-The Workers Free plan allows 50 D1 queries (a batch counts as one) and 50 external subrequests per invocation. The per-run caps in this guide keep the daily job's worst case at 45 queries and 39 fetches. The table in `src/jobs/daily.ts` lists each step, and a test in `src/jobs/daily.test.ts` fills every step past its cap and counts both.
+The Workers Free plan allows 50 D1 queries (a batch counts as one) and 50 external subrequests per invocation. The default per-run caps keep the daily job's worst case at 45 queries and 39 fetches. The table in `src/jobs/daily.ts` lists each step, and a test in `src/jobs/daily.test.ts` fills every step past its cap and counts both.
+
+On a paid plan you can raise the caps with these vars. Set them in the Cloudflare dashboard, or in the `[vars]` block of `wrangler.production.toml`.
+
+| Var                            | Caps                              | Default | Maximum |
+| ------------------------------ | --------------------------------- | ------- | ------- |
+| `DAILY_RECURRING_LIMIT`        | Invoices created from schedules   | 2       | 100     |
+| `DAILY_INVOICE_REMINDER_LIMIT` | Invoice reminder emails           | 20      | 500     |
+| `DAILY_QUOTE_REMINDER_LIMIT`   | Quote reminder emails             | 10      | 500     |
+| `DAILY_PUSH_DEVICE_LIMIT`      | Devices sent the lead digest push | 5       | 90      |
+
+A value that is not a positive whole number is ignored, and one above the maximum is lowered to it. Both log a warning. The query and fetch counts above hold only for the defaults, so raising a cap on the free plan can stop the daily job partway. Emails go to Resend one after another, so its sending limits also apply to large caps.
 
 ## HTTP API
 

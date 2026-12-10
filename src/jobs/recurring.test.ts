@@ -267,6 +267,20 @@ describe('runRecurringSchedules', () => {
     expect(await allInvoices()).toHaveLength(1)
   })
 
+  it('takes the per-run cap from DAILY_RECURRING_LIMIT', async () => {
+    const total = MAX_SCHEDULES_PER_RUN + 5
+    for (let i = 0; i < total; i++) await addSchedule('2026-06-15')
+
+    const result = await runDailyJobs(
+      { ...env(), DAILY_RECURRING_LIMIT: String(total) },
+      now,
+      fakeResend().fetcher,
+    )
+
+    expect(result.recurringCreated).toBe(total)
+    expect(await allInvoices()).toHaveLength(total)
+  })
+
   it('numbers several schedules consecutively', async () => {
     await addSchedule('2026-06-15')
     await addSchedule('2026-06-10', { interval: 'weekly' })

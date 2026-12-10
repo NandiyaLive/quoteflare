@@ -6,14 +6,16 @@ import { sendLeadPush, type LeadPushResult } from '#/server/lead-push'
 import { sendQuoteReminders } from '#/server/quote-email'
 import { refreshRates } from '#/server/exchange-rates'
 import { expireQuotes } from '#/server/quotes'
+import { dailyLimits, type DailyLimitVars } from './limits'
 import { sendDueReminders } from './reminders'
 import { runRecurringSchedules } from './recurring'
 
-export type DailyEnv = Pick<Env, 'DB' | 'RESEND_API_KEY' | 'EMAIL_FROM'> & {
-  APP_ORIGIN: string
-  VAPID_PUBLIC_KEY?: string
-  VAPID_PRIVATE_KEY?: string
-}
+export type DailyEnv = Pick<Env, 'DB' | 'RESEND_API_KEY' | 'EMAIL_FROM'> &
+  DailyLimitVars & {
+    APP_ORIGIN: string
+    VAPID_PUBLIC_KEY?: string
+    VAPID_PRIVATE_KEY?: string
+  }
 
 export interface DailyJobResult {
   markedOverdue: number
@@ -49,6 +51,8 @@ async function markOverdueInvoices(db: Db, today: string): Promise<number> {
  * that changes its queries or caps must keep the sum under the limit. The
  * worst-case test in daily.test.ts measures the real totals.
  *
+ * The table assumes the default caps. The vars in limits.ts change them.
+ *
  * | step              | D1 | fetches |
  * | ----------------- | -- | ------- |
  * | overdue           | 1  | 0       |
@@ -75,6 +79,7 @@ async function executeDailyJobs(
     fetcher,
   }
   const failures: { step: string; error: unknown }[] = []
+  const limits = dailyLimits(env)
 
   // Each step is independent, so a failing one is logged and the rest still run.
   async function step<T>(
@@ -117,7 +122,7 @@ async function executeDailyJobs(
   const quoteReminders = await step(
     'quote reminders',
     { sent: 0, failed: 0 },
-    () => sendQuoteReminders(db, email, now),
+    () => sendQuoteReminders(db, email, now, limits.quoteReminders),
   )
   console.log(
     `daily: sent ${quoteReminders.sent} quote reminders, ${quoteReminders.failed} failed`,
@@ -145,6 +150,7 @@ async function executeDailyJobs(
           fetcher,
         },
         now,
+        limits.pushDevices,
       ),
   )
   console.log(
@@ -154,7 +160,7 @@ async function executeDailyJobs(
   const reminders = await step(
     'invoice reminders',
     { sent: 0, failed: 0 },
-    () => sendDueReminders(db, email, now),
+    () => sendDueReminders(db, email, now, limits.invoiceReminders),
   )
   console.log(
     `daily: sent ${reminders.sent} reminders, ${reminders.failed} failed`,
@@ -163,7 +169,7 @@ async function executeDailyJobs(
   const recurring = await step(
     'recurring invoices',
     { created: 0, sent: 0, failed: 0 },
-    () => runRecurringSchedules(db, email, now),
+    () => runRecurringSchedules(db, email, now, limits.recurring),
   )
   console.log(
     `daily: created ${recurring.created} recurring invoices, sent ${recurring.sent}, ${recurring.failed} failed`,

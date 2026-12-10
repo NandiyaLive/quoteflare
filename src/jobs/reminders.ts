@@ -48,6 +48,7 @@ export async function sendDueReminders(
   db: Db,
   deps: ReminderDeps,
   now: Date,
+  limit = MAX_REMINDERS_PER_RUN,
 ): Promise<ReminderResult> {
   const settings = await db.query.settings.findFirst()
   if (!settings?.sendReminders) return NONE
@@ -127,7 +128,7 @@ export async function sendDueReminders(
   }
   const due = eligible
     .sort((a, b) => Number(a.retry) - Number(b.retry))
-    .slice(0, MAX_REMINDERS_PER_RUN)
+    .slice(0, limit)
     .map((entry) => ({ ...entry, logId: createId() }))
   if (due.length === 0) return NONE
 

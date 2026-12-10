@@ -282,6 +282,7 @@ export async function sendQuoteReminders(
   db: Db,
   deps: QuoteEmailDeps,
   now: Date,
+  limit = MAX_QUOTE_REMINDERS_PER_RUN,
 ): Promise<{ sent: number; failed: number }> {
   const settings = await db.query.settings.findFirst()
   if (!settings?.sendReminders) return { sent: 0, failed: 0 }
@@ -310,7 +311,7 @@ export async function sendQuoteReminders(
       ({ quote, to }) =>
         quote.publicToken && quote.sentAt && z.email().safeParse(to).success,
     )
-    .slice(0, MAX_QUOTE_REMINDERS_PER_RUN)
+    .slice(0, limit)
     .map((entry) => ({ ...entry, logId: createId() }))
   if (due.length === 0) return { sent: 0, failed: 0 }
 

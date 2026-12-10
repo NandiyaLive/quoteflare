@@ -10,6 +10,10 @@ declare namespace Cloudflare {
     ALLOWED_ORIGINS: string
     VAPID_PUBLIC_KEY?: string
     VAPID_PRIVATE_KEY?: string
+    DAILY_RECURRING_LIMIT?: string
+    DAILY_INVOICE_REMINDER_LIMIT?: string
+    DAILY_QUOTE_REMINDER_LIMIT?: string
+    DAILY_PUSH_DEVICE_LIMIT?: string
   }
 }
 
@@ -21,4 +25,8 @@ interface Env {
   ALLOWED_ORIGINS: string
   VAPID_PUBLIC_KEY?: string
   VAPID_PRIVATE_KEY?: string
+  DAILY_RECURRING_LIMIT?: string
+  DAILY_INVOICE_REMINDER_LIMIT?: string
+  DAILY_QUOTE_REMINDER_LIMIT?: string
+  DAILY_PUSH_DEVICE_LIMIT?: string
 }

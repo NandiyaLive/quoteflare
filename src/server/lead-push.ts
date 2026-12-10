@@ -38,6 +38,7 @@ export async function sendLeadPush(
   db: Db,
   deps: LeadPushDeps,
   now: Date,
+  limit = MAX_PUSH_DEVICES_PER_RUN,
 ): Promise<LeadPushResult> {
   const none = { sent: 0, failed: 0, removed: 0 }
   const settings = await db.query.settings.findFirst()
@@ -63,7 +64,7 @@ export async function sendLeadPush(
       ),
     )
     .orderBy(asc(pushSubscriptions.lastPushedOn), asc(pushSubscriptions.id))
-    .limit(MAX_PUSH_DEVICES_PER_RUN)
+    .limit(limit)
   if (devices.length === 0) return { ...none, skipped: 'no_subscriptions' }
 
   const title = `${total} ${total === 1 ? 'lead' : 'leads'} due today`
