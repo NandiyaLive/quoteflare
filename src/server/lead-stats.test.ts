@@ -38,8 +38,7 @@ const act = async (action: Step, when = at(1)) => {
 
 const messaged = (id: string, when = at(1)) =>
   act({ type: 'mark_messaged', id }, when)
-const replied = (id: string, when = at(1)) =>
-  act({ type: 'replied', id }, when)
+const replied = (id: string, when = at(1)) => act({ type: 'replied', id }, when)
 const won = (id: string, when = at(1)) => act({ type: 'won', id }, when)
 const closeNoReply = (id: string, when = at(1)) =>
   act({ type: 'close', id, reason: 'no_reply' }, when)

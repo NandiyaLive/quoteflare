@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { getPackages } from '#/server/packages-actions'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 import { useConfirm } from '@/components/common/confirm-dialog'
 import {
   ArchiveIcon,
@@ -9,6 +10,7 @@ import {
   ArrowUpIcon,
   PencilIcon,
   PlusIcon,
+  XIcon,
 } from 'lucide-react'
 import { CategoriesDialog } from '@/components/common/categories-dialog'
 import PageHeader from '@/components/common/page-header'
@@ -16,6 +18,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { Card, CardContent } from '@/components/ui/card'
+import { DataTableFacetedFilter } from '@/components/data-table/data-table-faceted-filter'
+import { Input } from '@/components/ui/input'
+import { useDataTable } from '@/hooks/use-data-table'
+import type { DataTableFeatures } from '@/lib/data-table-features'
 import type { PackageRow } from '#/server/packages'
 import {
   reorderPackagesAction,
@@ -58,6 +64,45 @@ function PackagesPage() {
     }
   }
 
+  // The cards are not a table. The columns only describe what can be filtered.
+  const columns = useMemo<ColumnDef<DataTableFeatures, PackageRow>[]>(
+    () => [
+      {
+        id: 'search',
+        accessorFn: (pkg) =>
+          [
+            pkg.name,
+            pkg.description,
+            ...pkg.items.map((i) => i.serviceName),
+          ].join('\n'),
+        meta: { variant: 'text' },
+        enableColumnFilter: true,
+      },
+      {
+        id: 'category',
+        accessorFn: (pkg) => pkg.categoryName ?? '',
+        meta: {
+          variant: 'multiSelect',
+          options: categories.map((c) => ({ label: c.name, value: c.name })),
+        },
+        enableColumnFilter: true,
+      },
+    ],
+    [categories],
+  )
+
+  const { table } = useDataTable({
+    data: packages,
+    columns,
+    mode: 'client',
+    getRowId: (pkg) => pkg.id,
+  })
+
+  const search = table.getColumn('search')
+  const searchValue = search?.getFilterValue()
+  const filtered = table.state.columnFilters.length > 0
+  const visible = table.getFilteredRowModel().rows.map((row) => row.original)
+
   const move = (index: number, offset: -1 | 1) => {
     const ids = packages.map((p) => p.id)
     const [moved] = ids.splice(index, 1)
@@ -96,79 +141,120 @@ function PackagesPage() {
         </Button>
       </PageHeader>
 
+      {packages.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label="Search packages"
+            placeholder="Search packages..."
+            className="w-40 lg:w-56"
+            value={typeof searchValue === 'string' ? searchValue : ''}
+            onChange={(event) =>
+              search?.setFilterValue(event.target.value || undefined)
+            }
+          />
+          <DataTableFacetedFilter
+            column={table.getColumn('category')}
+            title="Category"
+            options={categories.map((c) => ({ label: c.name, value: c.name }))}
+            multiple
+          />
+          {filtered && (
+            <Button
+              variant="outline"
+              className="border-dashed"
+              onClick={() => table.resetColumnFilters(true)}
+            >
+              <XIcon data-icon="inline-start" />
+              Reset
+            </Button>
+          )}
+        </div>
+      )}
+
       {packages.length === 0 ? (
         <p className="text-muted-foreground">
           No packages yet. The calculator offers only Start from scratch.
         </p>
+      ) : visible.length === 0 ? (
+        <p className="text-muted-foreground">No packages match.</p>
       ) : (
         <div className="grid gap-4">
-          {packages.map((pkg, index) => (
-            <Card key={pkg.id} data-testid="package-row">
-              <CardContent className="flex items-start justify-between gap-16">
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-semibold">{pkg.name}</h2>
-                    {pkg.categoryName && (
-                      <Badge variant="outline">{pkg.categoryName}</Badge>
+          {visible.map((pkg) => {
+            const index = packages.indexOf(pkg)
+            return (
+              <Card key={pkg.id} data-testid="package-row">
+                <CardContent className="flex items-start justify-between gap-16">
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-semibold">{pkg.name}</h2>
+                      {pkg.categoryName && (
+                        <Badge variant="outline">{pkg.categoryName}</Badge>
+                      )}
+                      {pkg.isPrivate && (
+                        <Badge variant="outline">Private</Badge>
+                      )}
+                      {!pkg.active && (
+                        <Badge variant="secondary">Archived</Badge>
+                      )}
+                    </div>
+                    {pkg.description && (
+                      <p className="text-sm text-muted-foreground">
+                        {pkg.description}
+                      </p>
                     )}
-                    {pkg.isPrivate && <Badge variant="outline">Private</Badge>}
-                    {!pkg.active && <Badge variant="secondary">Archived</Badge>}
-                  </div>
-                  {pkg.description && (
-                    <p className="text-sm text-muted-foreground">
-                      {pkg.description}
+                    <p className="text-sm">
+                      {pkg.items
+                        .map((i) =>
+                          i.quantity > 1
+                            ? `${i.serviceName} x${i.quantity}`
+                            : i.serviceName,
+                        )
+                        .join(', ')}
                     </p>
-                  )}
-                  <p className="text-sm">
-                    {pkg.items
-                      .map((i) =>
-                        i.quantity > 1
-                          ? `${i.serviceName} x${i.quantity}`
-                          : i.serviceName,
-                      )
-                      .join(', ')}
-                  </p>
-                </div>
-                <ButtonGroup>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label={`Move ${pkg.name} up`}
-                    disabled={busy || index === 0}
-                    onClick={() => void move(index, -1)}
-                  >
-                    <ArrowUpIcon />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label={`Move ${pkg.name} down`}
-                    disabled={busy || index === packages.length - 1}
-                    onClick={() => void move(index, 1)}
-                  >
-                    <ArrowDownIcon />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label={`Edit ${pkg.name}`}
-                    onClick={() => setEditing(pkg)}
-                  >
-                    <PencilIcon />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label={`${pkg.active ? 'Archive' : 'Restore'} ${pkg.name}`}
-                    disabled={busy}
-                    onClick={() => void toggle(pkg)}
-                  >
-                    {pkg.active ? <ArchiveIcon /> : <ArchiveRestoreIcon />}
-                  </Button>
-                </ButtonGroup>
-              </CardContent>
-            </Card>
-          ))}
+                  </div>
+                  <ButtonGroup>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`Move ${pkg.name} up`}
+                      disabled={busy || filtered || index === 0}
+                      onClick={() => void move(index, -1)}
+                    >
+                      <ArrowUpIcon />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`Move ${pkg.name} down`}
+                      disabled={
+                        busy || filtered || index === packages.length - 1
+                      }
+                      onClick={() => void move(index, 1)}
+                    >
+                      <ArrowDownIcon />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`Edit ${pkg.name}`}
+                      onClick={() => setEditing(pkg)}
+                    >
+                      <PencilIcon />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={`${pkg.active ? 'Archive' : 'Restore'} ${pkg.name}`}
+                      disabled={busy}
+                      onClick={() => void toggle(pkg)}
+                    >
+                      {pkg.active ? <ArchiveIcon /> : <ArchiveRestoreIcon />}
+                    </Button>
+                  </ButtonGroup>
+                </CardContent>
+              </Card>
+            )
+          })}
         </div>
       )}
 
