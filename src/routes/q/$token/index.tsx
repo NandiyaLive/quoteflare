@@ -86,7 +86,7 @@ function PublicQuotePage() {
   } as const
 
   return (
-    <main data-quote-page data-print-root className="flex flex-col gap-4">
+    <main data-doc-page data-print-root className="flex flex-col gap-4">
       <div
         data-print-hide
         className="mx-auto flex w-full max-w-205 flex-wrap items-center justify-between gap-2 px-5.5 pt-4 sm:p-0"

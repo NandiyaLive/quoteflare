@@ -181,6 +181,10 @@
   [data-print-quote] {
     display: block !important;
   }
+  /* A page that keeps a print copy prints only the copy, also from the browser's own print command. */
+  body:has(> [data-print-quote]) [data-print-root] {
+    display: none !important;
+  }
   [data-print-root] {
     max-width: none;
     padding: 0;
@@ -202,11 +206,11 @@
   display: none;
 }
 
-/* The page behind a quote. It follows the app theme, and the quote on it stays light. */
-[data-quote-page] {
+/* The grey page behind a quote or invoice. It follows the app theme, and the document on it stays light. */
+[data-doc-page] {
   min-height: 100vh;
   padding: 40px 16px;
-  background: var(--background);
+  background: var(--muted);
 
   @media (max-width: 640px) {
     padding: 0;
@@ -217,12 +221,12 @@
   }
 }
 
-/* The quote layout. Colours are fixed so the screen matches the printed PDF. */
-[data-quote-doc] {
-  --qd-ink: #1f1f1d;
-  --qd-muted: #6b6a65;
-  --qd-line: #e4e2dc;
-  --qd-soft: #f6f5f1;
+/* The quote and invoice layout. Colours are fixed so the screen matches the printed PDF. */
+[data-doc] {
+  --doc-ink: #1f1f1d;
+  --doc-muted: #6b6a65;
+  --doc-line: #e4e2dc;
+  --doc-soft: #f6f5f1;
 
   box-sizing: border-box;
   width: 100%;
@@ -231,7 +235,7 @@
   padding: 56px 56px 48px;
   border-radius: 10px;
   background: #fff;
-  color: var(--qd-ink);
+  color: var(--doc-ink);
   color-scheme: light;
   font-family: 'Inter Variable', system-ui, sans-serif;
   line-height: 1.55;
@@ -240,80 +244,80 @@
   & *::before,
   & *::after {
     box-sizing: border-box;
-    border-color: var(--qd-line);
+    border-color: var(--doc-line);
   }
-  & .qd-mono {
+  & .doc-mono {
     font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
   }
-  & .qd-header {
+  & .doc-header {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 24px;
     padding-bottom: 32px;
-    border-bottom: 1px solid var(--qd-line);
+    border-bottom: 1px solid var(--doc-line);
   }
-  & .qd-from {
+  & .doc-from {
     display: flex;
     flex-direction: column;
   }
-  & .qd-from strong {
+  & .doc-from strong {
     font-size: 18px;
     font-weight: 600;
   }
-  & .qd-from span {
-    color: var(--qd-muted);
+  & .doc-from span {
+    color: var(--doc-muted);
     font-size: 14px;
     /* The sample sets this text inline, in a 16px line. */
     line-height: calc(16px * 1.55);
   }
-  & .qd-address {
+  & .doc-address {
     white-space: pre-line;
   }
-  & .qd-logo {
+  & .doc-logo {
     max-height: 56px;
     width: auto;
     align-self: flex-start;
     margin-bottom: 10px;
   }
-  & .qd-title {
+  & .doc-title {
     text-align: right;
   }
-  & .qd-title h1 {
+  & .doc-title h1 {
     font-size: 28px;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
-  & .qd-title p {
-    color: var(--qd-muted);
+  & .doc-title p {
+    color: var(--doc-muted);
     font-size: 14px;
   }
-  & .qd-meta {
+  & .doc-meta {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
     gap: 24px;
     padding: 28px 0;
-    border-bottom: 1px solid var(--qd-line);
+    border-bottom: 1px solid var(--doc-line);
   }
-  & .qd-meta h3 {
+  & .doc-meta h3 {
     margin-bottom: 6px;
-    color: var(--qd-muted);
+    color: var(--doc-muted);
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  & .qd-meta h3.qd-gap {
+  & .doc-meta h3.doc-gap {
     margin-top: 14px;
   }
-  & .qd-meta p {
+  & .doc-meta p {
     font-size: 15px;
     overflow-wrap: anywhere;
   }
-  & .qd-intro {
+  & .doc-intro {
     padding: 28px 0 8px;
-    color: var(--qd-muted);
+    color: var(--doc-muted);
     font-size: 15px;
     white-space: pre-line;
   }
@@ -330,8 +334,8 @@
   }
   & th {
     padding: 10px 8px;
-    border-bottom: 1px solid var(--qd-line);
-    color: var(--qd-muted);
+    border-bottom: 1px solid var(--doc-line);
+    color: var(--doc-muted);
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;
@@ -340,86 +344,149 @@
   }
   & td {
     padding: 14px 8px;
-    border-bottom: 1px solid var(--qd-line);
+    border-bottom: 1px solid var(--doc-line);
     vertical-align: top;
   }
-  & td.qd-item strong {
+  & td.doc-item strong {
     display: block;
     font-weight: 500;
   }
-  & td.qd-item span {
+  & td.doc-item span {
     display: block;
-    color: var(--qd-muted);
+    color: var(--doc-muted);
     font-size: 13px;
     /* The sample lays this text out inline in a 14px line. */
     line-height: calc(14px * 1.55);
     white-space: pre-line;
   }
-  & td.qd-item .qd-calc {
+  & td.doc-item .doc-calc {
     display: none;
   }
-  & .qd-num,
-  & th.qd-num {
+  & .doc-num,
+  & th.doc-num {
     text-align: right;
     white-space: nowrap;
   }
-  & .qd-totals {
+  & .doc-totals {
     width: 320px;
     margin-top: 20px;
     margin-left: auto;
     font-size: 14px;
     break-inside: avoid;
   }
-  & .qd-totals > div {
+  & .doc-totals > div {
     display: flex;
     justify-content: space-between;
     gap: 16px;
     padding: 8px;
   }
-  & .qd-totals > .qd-grand {
+  & .doc-totals > .doc-grand {
     margin-top: 6px;
     padding: 14px 12px;
     border-radius: 8px;
-    background: var(--qd-soft);
+    background: var(--doc-soft);
     font-size: 17px;
     font-weight: 600;
     print-color-adjust: exact;
   }
-  & .qd-note {
+  & .doc-note {
     margin-top: 10px;
-    color: var(--qd-muted);
+    color: var(--doc-muted);
     font-size: 13px;
   }
-  & .qd-terms {
+  & .doc-totals > .doc-due {
+    font-weight: 600;
+  }
+  & .doc-status {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--doc-line);
+    border-radius: 8px;
+    font-weight: 600;
+    text-align: center;
+    print-color-adjust: exact;
+  }
+  & .doc-status[data-status='paid'] {
+    border-color: #b8dcc3;
+    background: #eef7f1;
+    color: #1d6b38;
+  }
+  & .doc-status[data-status='void'] {
+    border-color: #ecc5bf;
+    background: #fbefed;
+    color: #92311f;
+  }
+  & .doc-section {
     margin-top: 36px;
     padding-top: 24px;
-    border-top: 1px solid var(--qd-line);
+    border-top: 1px solid var(--doc-line);
     font-size: 14px;
     break-inside: avoid;
   }
-  & .qd-terms h2 {
+  & .doc-section h2 {
     margin-top: 0;
   }
-  & .qd-terms ul {
+  & .doc-section p {
+    color: var(--doc-muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  & .doc-section > * + * {
+    margin-top: 14px;
+  }
+  & .doc-pay {
+    display: inline-block;
+    padding: 9px 18px;
+    border-radius: 8px;
+    background: var(--doc-ink);
+    color: #fff;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  & .doc-bank {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 16px;
+  }
+  & .doc-bank > div {
+    display: contents;
+  }
+  & .doc-bank dt {
+    color: var(--doc-muted);
+  }
+  & .doc-bank dd {
+    overflow-wrap: anywhere;
+  }
+  & .doc-terms {
+    margin-top: 36px;
+    padding-top: 24px;
+    border-top: 1px solid var(--doc-line);
+    font-size: 14px;
+    break-inside: avoid;
+  }
+  & .doc-terms h2 {
+    margin-top: 0;
+  }
+  & .doc-terms ul {
     list-style: disc;
     padding-left: 18px;
-    color: var(--qd-muted);
+    color: var(--doc-muted);
   }
-  & .qd-terms li {
+  & .doc-terms li {
     margin-bottom: 6px;
   }
-  & .qd-accept {
+  & .doc-accept {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 40px;
     margin-top: 40px;
-    color: var(--qd-muted);
+    color: var(--doc-muted);
     font-size: 13px;
     break-inside: avoid;
   }
-  & .qd-accept > div {
+  & .doc-accept > div {
     padding-top: 8px;
-    border-top: 1px solid var(--qd-ink);
+    border-top: 1px solid var(--doc-ink);
   }
   & tr {
     break-inside: avoid;
@@ -432,33 +499,33 @@
     padding: 32px 22px;
     border-radius: 0;
 
-    & .qd-header {
+    & .doc-header {
       flex-direction: column;
     }
-    & .qd-title {
+    & .doc-title {
       text-align: left;
     }
-    & .qd-meta {
+    & .doc-meta {
       grid-auto-flow: row;
       grid-auto-columns: auto;
       gap: 16px;
     }
-    & .qd-totals {
+    & .doc-totals {
       width: 100%;
     }
     /* Quantity and unit price move under the item name instead of columns. */
-    & .qd-hide-sm {
+    & .doc-hide-sm {
       display: none;
     }
-    & td.qd-item .qd-calc {
+    & td.doc-item .doc-calc {
       display: block;
       margin-top: 2px;
     }
-    & th.qd-num,
-    & td.qd-num {
+    & th.doc-num,
+    & td.doc-num {
       padding-left: 32px;
     }
-    & .qd-accept {
+    & .doc-accept {
       grid-template-columns: 1fr;
     }
   }
@@ -467,5 +534,90 @@
     max-width: none;
     padding: 0;
     border-radius: 0;
+
+    /* A button means nothing on paper, so the link prints as its address. */
+    & .doc-pay {
+      padding: 0;
+      background: none;
+      color: var(--doc-ink);
+    }
+    & .doc-pay::after {
+      content: ': ' attr(href);
+      font-weight: 400;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
+/* Tighter print spacing for invoices, so a 10-line invoice fits one A4 page. The layout stays the same as on screen. */
+@media print {
+  [data-doc='invoice'] {
+    line-height: 1.35;
+
+    & .doc-header {
+      padding-bottom: 14px;
+    }
+    & .doc-logo {
+      max-height: 44px;
+      margin-bottom: 6px;
+    }
+    & .doc-from span,
+    & td.doc-item span {
+      line-height: 1.35;
+    }
+    & .doc-meta {
+      padding: 10px 0;
+    }
+    & .doc-meta h3 {
+      margin-bottom: 2px;
+    }
+    & .doc-meta h3.doc-gap {
+      margin-top: 6px;
+    }
+    & h2 {
+      margin: 12px 0 4px;
+    }
+    & table {
+      font-size: 13px;
+    }
+    & td.doc-item span {
+      font-size: 12px;
+    }
+    & th,
+    & td {
+      padding: 4px 8px;
+    }
+    & .doc-totals {
+      margin-top: 6px;
+    }
+    & .doc-totals > div {
+      padding: 3px 8px;
+    }
+    & .doc-totals > .doc-grand {
+      margin-top: 3px;
+      padding: 6px 12px;
+    }
+    & .doc-status {
+      margin-top: 6px;
+      padding: 5px 12px;
+    }
+    & .doc-note {
+      margin-top: 4px;
+    }
+    & .doc-section {
+      margin-top: 12px;
+      padding-top: 8px;
+    }
+    & .doc-section h2 {
+      margin-bottom: 4px;
+    }
+    & .doc-section > * + * {
+      margin-top: 6px;
+    }
+    /* Two label and value pairs per row. */
+    & .doc-bank {
+      grid-template-columns: max-content 1fr max-content 1fr;
+      gap: 2px 16px;
+    }
   }
 }

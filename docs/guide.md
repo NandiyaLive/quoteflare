@@ -148,6 +148,12 @@ The phone number, signer name and default terms are set in `/admin/settings`. A 
 
 A client's answer applies to the version of the quote they saw. If you change the quote while their page is open, accepting or declining is refused and the page reloads the new version. A declined or dismissed quote cannot be turned into an invoice.
 
+## Invoice layout
+
+Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components/invoice`). The admin invoice page, the public page at `/i/<token>` and the PDF draw the same document, and "Print" on either page opens the browser's print dialog with the invoice number as the PDF name.
+
+An invoice has no show and hide switches. A part with no value is left out: tax when the rate is 0, the discount when there is none, and how to pay when there is no payment link, instructions or bank details. A paid invoice shows "Paid on" and the paid date, or "Paid" when the date was not recorded, and drops the payment link. A void invoice shows "Void" and drops how to pay. An invoice with an advance shows the advance and the amount still due.
+
 ## Saving leads
 
 `/admin/leads/new` saves a profile from a shared link. It reads `url` and `text` from the query string, parses whichever holds a profile link, and shows the platform and handle. A profile that is already saved opens its lead with an "Already saved" message. Anything that is not a profile link shows an error and a field to correct it.
