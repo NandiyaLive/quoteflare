@@ -82,6 +82,31 @@ export const quoteEventTypes = [
   'dismissed',
   'reopened',
   'converted',
+  'viewed',
+] as const
+
+export const invoiceEventTypes = [
+  'created',
+  'edited',
+  'sent',
+  'emailed',
+  'reminded',
+  'viewed',
+  'overdue',
+  'paid',
+  'unpaid',
+  'voided',
+  'advance_paid',
+  'advance_unpaid',
+] as const
+
+export const paymentMethods = [
+  'bank_transfer',
+  'cash',
+  'card',
+  'cheque',
+  'online',
+  'other',
 ] as const
 
 export const leadPlatforms = [
@@ -127,6 +152,8 @@ export type LeadCloseReason = (typeof leadCloseReasons)[number]
 export type LeadEventType = (typeof leadEventTypes)[number]
 
 export type QuoteEventType = (typeof quoteEventTypes)[number]
+export type InvoiceEventType = (typeof invoiceEventTypes)[number]
+export type PaymentMethod = (typeof paymentMethods)[number]
 export type InvoiceStatus = (typeof invoiceStatuses)[number]
 export type QuoteStatus = (typeof quoteStatuses)[number]
 export type QuoteSource = (typeof quoteSources)[number]
@@ -446,6 +473,10 @@ export const quotes = sqliteTable(
       .notNull()
       .default('calculator'),
     createdAt: createdAt(),
+    // Set from the client's browser when they open the public link.
+    viewedAt: text('viewed_at'),
+    lastViewedAt: text('last_viewed_at'),
+    viewCount: integer('view_count').notNull().default(0),
   },
   (t) => [
     check('quotes_status', inList('status', quoteStatuses)),
@@ -505,9 +536,22 @@ export const invoices = sqliteTable(
     sentAt: text('sent_at'),
     lastReminderAt: text('last_reminder_at'),
     createdAt: createdAt(),
+    // `YYYY-MM-DD` the money arrived. Null until paid, and on invoices marked
+    // paid before it was recorded.
+    paidOn: text('paid_on'),
+    paymentMethod: text('payment_method', { enum: paymentMethods }),
+    paymentReference: text('payment_reference').notNull().default(''),
+    // Set from the client's browser when they open the public link.
+    viewedAt: text('viewed_at'),
+    lastViewedAt: text('last_viewed_at'),
+    viewCount: integer('view_count').notNull().default(0),
   },
   (t) => [
     check('invoices_status', inList('status', invoiceStatuses)),
+    check(
+      'invoices_payment_method',
+      sql`${t.paymentMethod} is null or ${inList('payment_method', paymentMethods)}`,
+    ),
     check('invoices_tax_rate_range', sql`${t.taxRateBps} between 0 and 10000`),
     check('invoices_discount_nonneg', sql`${t.discount} >= 0`),
     index('invoices_client_idx').on(t.clientId),
@@ -527,10 +571,29 @@ export const invoiceItems = sqliteTable(
     unitPrice: integer('unit_price').notNull(),
     sortOrder: integer('sort_order').notNull().default(0),
     taxable: integer('taxable', { mode: 'boolean' }).notNull().default(true),
+    // Plain text shown under the description, may span several lines.
+    details: text('details').notNull().default(''),
   },
   (t) => [
     check('invoice_items_quantity_positive', sql`${t.quantity} >= 1`),
     index('invoice_items_invoice_idx').on(t.invoiceId, t.sortOrder),
+  ],
+)
+
+export const invoiceEvents = sqliteTable(
+  'invoice_events',
+  {
+    id: id(),
+    invoiceId: text('invoice_id')
+      .notNull()
+      .references(() => invoices.id, { onDelete: 'cascade' }),
+    type: text('type', { enum: invoiceEventTypes }).notNull(),
+    detail: text('detail').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('invoice_events_type', inList('type', invoiceEventTypes)),
+    index('invoice_events_invoice_idx').on(t.invoiceId, t.createdAt),
   ],
 )
 

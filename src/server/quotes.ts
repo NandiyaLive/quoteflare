@@ -37,7 +37,7 @@ import {
   type QuoteText,
   PUBLIC_QUOTE_STATUSES,
   SENDABLE_QUOTE_STATUSES,
-  quoteInvoiceItems,
+  convertedInvoiceItems,
   quoteRecurringItems,
   quoteSections,
   type QuoteRequest,
@@ -53,6 +53,7 @@ import {
   incrementInvoiceNumber,
   invoiceNumberSql,
   isDuplicateNumber,
+  logInvoiceEvent,
   rowCount,
 } from './invoices'
 
@@ -373,7 +374,7 @@ export async function convertQuoteToInvoice(
 
   const clientId = client?.id ?? createId()
   const invoiceId = createId()
-  const items = quoteInvoiceItems(quote.breakdown)
+  const items = convertedInvoiceItems(quote.breakdown)
   const number = invoiceNumberSql(today)
 
   try {
@@ -408,6 +409,7 @@ export async function convertQuoteToInvoice(
         db.insert(invoiceItems).values({
           invoiceId,
           description: item.description,
+          details: item.details,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           sortOrder: index,
@@ -415,6 +417,12 @@ export async function convertQuoteToInvoice(
         }),
       ),
       incrementInvoiceNumber(db),
+      logInvoiceEvent(
+        db,
+        invoiceId,
+        'created',
+        quote.number ? `From quote ${quote.number}` : 'From a quote',
+      ),
       logQuoteEvent(db, quoteId, 'converted'),
       db
         .update(quotes)

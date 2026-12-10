@@ -7,6 +7,7 @@ import {
   batch,
   incrementInvoiceNumber,
   invoiceNumberSql,
+  logInvoiceEventIf,
   rowCount,
 } from '#/server/invoices'
 import {
@@ -88,15 +89,22 @@ export async function runRecurringSchedules(
         db
           .insert(invoices)
           .select(
-            sql`select ${invoiceId}, ${number}, ${schedule.clientId}, 'draft', ${today}, ${addDays(today, config.paymentTermDays)}, ${config.currency}, null, null, ${config.taxRateBps}, 0, null, null, null, null, '', '', null, null, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where ${claimed}`,
+            sql`select ${invoiceId}, ${number}, ${schedule.clientId}, 'draft', ${today}, ${addDays(today, config.paymentTermDays)}, ${config.currency}, null, null, ${config.taxRateBps}, 0, null, null, null, null, '', '', null, null, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), null, null, '', null, null, 0 where ${claimed}`,
           )
           .returning({ id: invoices.id }),
         ...schedule.items.map((item, index) =>
           db
             .insert(invoiceItems)
             .select(
-              sql`select ${createId()}, ${invoiceId}, ${item.description}, ${item.quantity}, ${item.unitPrice}, ${index}, ${item.taxable === false ? 0 : 1} where ${created}`,
+              sql`select ${createId()}, ${invoiceId}, ${item.description}, ${item.quantity}, ${item.unitPrice}, ${index}, ${item.taxable === false ? 0 : 1}, '' where ${created}`,
             ),
+        ),
+        logInvoiceEventIf(
+          db,
+          invoiceId,
+          'created',
+          'From a recurring schedule',
+          created,
         ),
         incrementInvoiceNumber(db, created),
         db

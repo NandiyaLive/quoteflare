@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
+import {
+  invoiceStatuses,
+  paymentMethods,
+  type InvoiceEventType,
+  type InvoiceStatus,
+  type PaymentMethod,
+} from '#/db/schema'
 import {
   bpsToPercent,
   decimalToMinor,
@@ -14,6 +20,41 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   paid: 'Paid',
   overdue: 'Overdue',
   void: 'Void',
+}
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  bank_transfer: 'Bank transfer',
+  cash: 'Cash',
+  card: 'Card',
+  cheque: 'Cheque',
+  online: 'Online',
+  other: 'Other',
+}
+
+export const INVOICE_EVENT_LABELS: Record<InvoiceEventType, string> = {
+  created: 'Created',
+  edited: 'Edited',
+  sent: 'Marked as sent',
+  emailed: 'Emailed to the client',
+  reminded: 'Reminder sent',
+  viewed: 'Viewed by the client',
+  overdue: 'Marked as overdue',
+  paid: 'Marked as paid',
+  unpaid: 'Moved back to sent',
+  voided: 'Voided',
+  advance_paid: 'Advance marked as paid',
+  advance_unpaid: 'Advance marked as unpaid',
+}
+
+/** The event a move to each status writes. Drafts are never moved back to. */
+export const STATUS_EVENTS: Record<
+  Exclude<InvoiceStatus, 'draft'>,
+  InvoiceEventType
+> = {
+  sent: 'sent',
+  overdue: 'overdue',
+  paid: 'paid',
+  void: 'voided',
 }
 
 export const INVOICE_STATUS_OPTIONS = invoiceStatuses.map((value) => ({
@@ -34,10 +75,60 @@ export const EMAILABLE_STATUSES: InvoiceStatus[] = ['draft', 'sent', 'overdue']
 export const canTransition = (from: InvoiceStatus, to: InvoiceStatus) =>
   INVOICE_TRANSITIONS[from].includes(to)
 
-export const invoiceStatusChangeSchema = z.strictObject({
-  id: z.string().min(1).max(64),
-  status: z.enum(invoiceStatuses),
+export const invoiceStatusChangeSchema = z
+  .strictObject({
+    id: z.string().min(1).max(64),
+    status: z.enum(invoiceStatuses),
+    // For a move to paid only. The date defaults to today.
+    paidOn: z.string().max(10).optional(),
+    paymentMethod: z.enum(paymentMethods).optional(),
+    paymentReference: z.string().max(1000).optional(),
+    // The caller's date, `YYYY-MM-DD`, which the paid date cannot be after.
+    today: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .refine(
+    (change) =>
+      change.status === 'paid' ||
+      (change.paidOn === undefined &&
+        change.paymentMethod === undefined &&
+        change.paymentReference === undefined),
+    {
+      path: ['status'],
+      message: 'A paid date, method or reference goes only with paid.',
+    },
+  )
+
+/** The payment fields of a status change, as `changeInvoiceStatus` takes them. */
+export const paymentOf = (change: {
+  paidOn?: string
+  paymentMethod?: PaymentMethod
+  paymentReference?: string
+}): InvoicePaymentInput => ({
+  paidOn: change.paidOn,
+  method: change.paymentMethod ?? null,
+  reference: change.paymentReference ?? '',
 })
+
+export const MAX_PAYMENT_REFERENCE = 200
+
+/** How an invoice was paid. The paid date defaults to today. */
+export const invoicePaymentSchema = z.strictObject({
+  paidOn: z.string().optional(),
+  method: z.enum(paymentMethods).nullable().default(null),
+  reference: z
+    .string()
+    .trim()
+    .max(
+      MAX_PAYMENT_REFERENCE,
+      `Reference must be ${MAX_PAYMENT_REFERENCE} characters or fewer`,
+    )
+    .default(''),
+})
+
+export type InvoicePaymentInput = z.input<typeof invoicePaymentSchema>
 
 export const advancePaidSchema = z.strictObject({
   id: z.string().min(1).max(64),
@@ -84,6 +175,22 @@ export const dateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date')
   .refine(isRealDate, 'Enter a valid date')
 
+/** Why a paid date cannot be recorded, or null. */
+export function paidOnProblem(
+  paidOn: string,
+  issueDate: string,
+  today: string,
+) {
+  if (!dateSchema.safeParse(paidOn).success) {
+    return 'Enter the paid date as YYYY-MM-DD.'
+  }
+  if (paidOn < issueDate) {
+    return 'The paid date cannot be before the issue date.'
+  }
+  if (paidOn > today) return 'The paid date cannot be in the future.'
+  return null
+}
+
 const moneySchema = (max: number, label: string) =>
   z
     .string()
@@ -106,6 +213,12 @@ export const invoiceItemSchema = z.strictObject({
     .regex(/^\d{1,4}$/, 'Enter a whole number')
     .transform(Number)
     .refine((n) => n >= 1, 'Must be 1 or higher'),
+  // Same limit as the details of a quote item.
+  details: z
+    .string()
+    .trim()
+    .max(2000, 'Details must be 2000 characters or fewer')
+    .default(''),
   unitPrice: moneySchema(8, 'Unit price'),
   taxable: z.boolean().default(true),
 })
@@ -217,6 +330,7 @@ export const toInvoiceFormValues = ({
   }
   items: {
     description: string
+    details: string
     quantity: number
     unitPrice: number
     taxable: boolean
@@ -235,6 +349,7 @@ export const toInvoiceFormValues = ({
   displayRate: invoice.displayRate === null ? '' : String(invoice.displayRate),
   items: items.map((item) => ({
     description: item.description,
+    details: item.details,
     quantity: String(item.quantity),
     unitPrice: minorToDecimal(item.unitPrice),
     taxable: item.taxable,
@@ -243,6 +358,7 @@ export const toInvoiceFormValues = ({
 
 export const emptyInvoiceItem: InvoiceFormValues['items'][number] = {
   description: '',
+  details: '',
   quantity: '1',
   unitPrice: '',
   taxable: true,

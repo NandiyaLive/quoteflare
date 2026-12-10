@@ -27,6 +27,7 @@ export const QUOTE_EVENT_LABELS = {
   dismissed: 'Dismissed',
   reopened: 'Reopened',
   converted: 'Turned into an invoice',
+  viewed: 'Viewed by the client',
 } as const
 
 const QUOTE_STATUS_FILTERS = ['all', ...quoteStatuses] as const
@@ -173,6 +174,19 @@ export function quoteInvoiceItems(
   breakdown: PricingBreakdown,
 ): QuoteInvoiceItem[] {
   return pricedLineItems(breakdown.lines)
+}
+
+/** `quoteInvoiceItems` with each line's details. Option lines have none. */
+export function convertedInvoiceItems(
+  breakdown: PricingBreakdown,
+): (QuoteInvoiceItem & { details: string })[] {
+  return breakdown.lines.flatMap((line) => {
+    const [item, ...options] = pricedLineItems([line])
+    return [
+      { ...item, details: line.details ?? '' },
+      ...options.map((option) => ({ ...option, details: '' })),
+    ]
+  })
 }
 
 export function quoteRecurringItems(

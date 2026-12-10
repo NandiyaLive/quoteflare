@@ -12,7 +12,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { InvoiceStatus } from '#/db/schema'
-import { EMAILABLE_STATUSES, INVOICE_TRANSITIONS } from '#/lib/invoices'
+import {
+  EMAILABLE_STATUSES,
+  INVOICE_TRANSITIONS,
+  todayIso,
+} from '#/lib/invoices'
 import {
   changeInvoiceStatusAction,
   sendInvoiceEmailAction,
@@ -57,7 +61,9 @@ export function InvoiceStatusActions({
     try {
       const result = await callAction(
         () =>
-          changeInvoiceStatusAction({ data: { id: invoiceId, status: next } }),
+          changeInvoiceStatusAction({
+            data: { id: invoiceId, status: next, today: todayIso() },
+          }),
         'Could not update the invoice status. Try again.',
       )
       if (result?.ok) toast.success('Invoice status updated.')

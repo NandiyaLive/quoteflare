@@ -83,6 +83,14 @@ const statusOf = async (id: string) =>
       .where(eq(schema.invoices.id, id))
   )[0].status
 
+const eventsOf = async (invoiceId: string) =>
+  (
+    await db
+      .select()
+      .from(schema.invoiceEvents)
+      .where(eq(schema.invoiceEvents.invoiceId, invoiceId))
+  ).map((event) => [event.type, event.detail])
+
 describe('runDailyJobs', () => {
   it('marks only sent invoices due before today as overdue', async () => {
     const late = await addInvoice('A-1', 'sent', '2026-06-14')
@@ -93,6 +101,8 @@ describe('runDailyJobs', () => {
     expect(result.markedOverdue).toBe(1)
     expect(await statusOf(late)).toBe('overdue')
     expect(await statusOf(upcoming)).toBe('sent')
+    expect(await eventsOf(late)).toEqual([['overdue', 'Due 2026-06-14']])
+    expect(await eventsOf(upcoming)).toEqual([])
   })
 
   it('leaves invoices due today untouched', async () => {

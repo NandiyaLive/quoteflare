@@ -8,6 +8,7 @@ import {
   invoiceIdSchema,
   invoiceSchema,
   invoiceStatusChangeSchema,
+  paymentOf,
 } from '#/lib/invoices'
 import { requireAdmin } from './admin-middleware'
 import { listActiveClients } from './clients'
@@ -89,7 +90,10 @@ export const changeInvoiceStatusAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => invoiceStatusChangeSchema.parse(input))
   .middleware([requireAdmin])
   .handler(({ data }) =>
-    changeInvoiceStatus(createDb(env.DB), data.id, data.status),
+    changeInvoiceStatus(createDb(env.DB), data.id, data.status, {
+      payment: paymentOf(data),
+      today: data.today,
+    }),
   )
 
 export const setAdvancePaidAction = createServerFn({ method: 'POST' })
