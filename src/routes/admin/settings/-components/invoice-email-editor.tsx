@@ -21,8 +21,10 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
   DEFAULT_INVOICE_EMAIL,
+  invoiceEmailSettingsSchema,
   invoiceEmailTemplateSchema,
   TEMPLATE_VARIABLES,
+  type InvoiceEmailSettings,
   type InvoiceEmailTemplate,
 } from '#/lib/email-template'
 import {
@@ -35,7 +37,7 @@ import { callAction, toastFormErrors } from '#/lib/action-errors'
 export function InvoiceEmailEditor({
   initial,
 }: {
-  initial: InvoiceEmailTemplate
+  initial: InvoiceEmailSettings
 }) {
   const router = useRouter()
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
@@ -46,16 +48,16 @@ export function InvoiceEmailEditor({
 
   const form = useForm({
     defaultValues: initial,
-    validators: { onSubmit: invoiceEmailTemplateSchema },
+    validators: { onSubmit: invoiceEmailSettingsSchema },
     onSubmit: async ({ value }) => {
       setServerErrors({})
       const result = await callAction(
         () => updateInvoiceEmailTemplate({ data: value }),
-        'Could not save the template. Try again.',
+        'Could not save the invoice email. Try again.',
       )
       if (!result) return
       if (result.ok) {
-        toast.success('Template saved.')
+        toast.success('Invoice email saved.')
         await router.invalidate()
         return
       }
@@ -66,7 +68,13 @@ export function InvoiceEmailEditor({
 
   const values = useStore(form.store, (s) => s.values)
   useEffect(() => {
-    const parsed = invoiceEmailTemplateSchema.safeParse(values)
+    // The preview has no use for the reply-to address, so a half-typed one
+    // does not stall it.
+    const parsed = invoiceEmailTemplateSchema.safeParse({
+      subject: values.subject,
+      body: values.body,
+      button: values.button,
+    })
     if (!parsed.success) return
     let stale = false
     const timer = setTimeout(() => {
@@ -144,6 +152,38 @@ export function InvoiceEmailEditor({
       >
         <CardContent>
           <FieldGroup>
+            <form.Field name="replyToEmail">
+              {(f) => {
+                const errors = serverErrors.replyToEmail
+                  ? [
+                      ...f.state.meta.errors,
+                      { message: serverErrors.replyToEmail },
+                    ]
+                  : f.state.meta.errors
+                const invalid = errors.length > 0
+                return (
+                  <Field data-invalid={invalid}>
+                    <FieldLabel htmlFor="replyToEmail">
+                      Reply-to email
+                    </FieldLabel>
+                    <Input
+                      id="replyToEmail"
+                      name="replyToEmail"
+                      type="email"
+                      placeholder="billing@acme.example"
+                      value={f.state.value}
+                      aria-invalid={invalid}
+                      onBlur={f.handleBlur}
+                      onChange={(e) => f.handleChange(e.target.value)}
+                    />
+                    <FieldDescription>
+                      Replies to invoice, reminder and quote emails go here.
+                    </FieldDescription>
+                    {invalid && <FieldError errors={errors} />}
+                  </Field>
+                )
+              }}
+            </form.Field>
             {field('subject', 'Subject', DEFAULT_INVOICE_EMAIL.subject)}
             {field('body', 'Message', DEFAULT_INVOICE_EMAIL.body, true)}
             <FieldDescription>
@@ -170,14 +210,19 @@ export function InvoiceEmailEditor({
           <form.Subscribe selector={(s) => s.isSubmitting}>
             {(submitting) => (
               <Button type="submit" disabled={submitting}>
-                {submitting ? 'Saving...' : 'Save template'}
+                {submitting ? 'Saving...' : 'Save invoice email'}
               </Button>
             )}
           </form.Subscribe>
           <Button
             type="button"
             variant="outline"
-            onClick={() => form.reset({ ...DEFAULT_INVOICE_EMAIL })}
+            onClick={() =>
+              form.reset({
+                ...DEFAULT_INVOICE_EMAIL,
+                replyToEmail: values.replyToEmail,
+              })
+            }
           >
             Reset to default
           </Button>

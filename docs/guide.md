@@ -361,7 +361,7 @@ Every `list_` tool takes `limit` (default 25, maximum 100) and `offset`, and ret
 
 An invoice is overdue when it is marked `overdue`, or is `sent` and past its due date, as on the dashboard. `list_invoices` takes `overdue` and `minDaysOverdue`. "More than 30 days overdue" is `minDaysOverdue: 31`.
 
-No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings, including the logo, have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
+No result contains a public link token, a key hash, push subscription keys, the bank fields or the payment instructions. Settings, including the logo, have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
 
 ### Tools that write
 

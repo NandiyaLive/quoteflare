@@ -55,6 +55,20 @@ export const invoiceEmailTemplateSchema = z.strictObject({
 
 export type InvoiceEmailTemplate = z.infer<typeof invoiceEmailTemplateSchema>
 
+/** What the invoice email card saves: the template and the reply-to address. */
+export const invoiceEmailSettingsSchema = invoiceEmailTemplateSchema.extend({
+  replyToEmail: z
+    .string()
+    .trim()
+    .max(254, 'Reply-to email must be 254 characters or fewer')
+    .refine(
+      (value) => value === '' || z.email().safeParse(value).success,
+      'Enter a valid email address',
+    ),
+})
+
+export type InvoiceEmailSettings = z.infer<typeof invoiceEmailSettingsSchema>
+
 /** Replaces `{{name}}` placeholders. Unknown names are left as written. */
 export function fillTemplate(
   template: string,

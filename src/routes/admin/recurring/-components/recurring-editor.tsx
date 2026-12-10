@@ -16,6 +16,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -242,7 +243,7 @@ export function RecurringEditor({
                       field.handleChange(checked === true)
                     }
                   />
-                  <div className="flex flex-col gap-1">
+                  <FieldContent>
                     <FieldLabel htmlFor="recurring-autoSend">
                       Send automatically
                     </FieldLabel>
@@ -250,7 +251,7 @@ export function RecurringEditor({
                       Emails each new invoice to the client. When off, the
                       invoice stays a draft.
                     </FieldDescription>
-                  </div>
+                  </FieldContent>
                 </Field>
               )}
             </form.Field>

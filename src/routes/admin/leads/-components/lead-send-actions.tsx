@@ -1,8 +1,6 @@
 import { CheckIcon, ExternalLinkIcon, MoreHorizontalIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
 import type { LeadStatus } from '#/db/schema'
-import { fillLeadTemplate } from '#/lib/lead-templates'
 import { STEP_ACTIONS, type LeadActionInput } from '#/lib/lead-inputs'
 import { isOpenLead, messageLink, shouldOfferClose } from '#/lib/leads'
 import { Button } from '@/components/ui/button'
@@ -31,15 +29,14 @@ const lowerFirst = (value: string) =>
   value.charAt(0).toLowerCase() + value.slice(1)
 
 /**
- * Actions for a lead that is due a message. One button copies the filled
- * template and opens the chat. When the user comes back to this tab, the card
- * asks whether they sent it and offers the lead's next step. Nothing changes
- * the lead's status until the user confirms.
+ * Actions for a lead that is due a message. One button opens the chat. When the
+ * user comes back to this tab, the card asks whether they sent a message and
+ * offers the lead's next step. Nothing changes the lead's status until the user
+ * confirms.
  */
 export function LeadSendActions({
   lead,
   children,
-  template,
   maxFollowUps,
   busy,
   onAction,
@@ -48,7 +45,6 @@ export function LeadSendActions({
 }: {
   lead: SendLead
   children: ReactNode
-  template: string
   maxFollowUps: number
   busy: boolean
   onAction: (action: LeadActionInput) => void
@@ -56,7 +52,6 @@ export function LeadSendActions({
   onClose: () => void
 }) {
   const [phase, setPhase] = useState<Phase>('idle')
-  const message = fillLeadTemplate(template, lead)
   const steps = STEP_ACTIONS[lead.status]
   const nextStep = steps[0]
   const offerClose = shouldOfferClose(lead, { leadMaxFollowUps: maxFollowUps })
@@ -70,19 +65,9 @@ export function LeadSendActions({
     return () => document.removeEventListener('visibilitychange', back)
   }, [phase])
 
-  const copyAndOpen = () => {
-    // Open before awaiting anything so popup blockers keep the user gesture.
-    window.open(
-      messageLink(lead, message || undefined),
-      '_blank',
-      'noopener,noreferrer',
-    )
+  const openChat = () => {
+    window.open(messageLink(lead), '_blank', 'noopener,noreferrer')
     setPhase('opened')
-    if (!message) return
-    navigator.clipboard.writeText(message).then(
-      () => toast.success('Message copied'),
-      () => toast.error('Could not copy. Select the text and copy it by hand.'),
-    )
   }
 
   const returned = phase === 'returned' && nextStep
@@ -123,7 +108,7 @@ export function LeadSendActions({
             <Button
               variant={offerClose ? 'outline' : 'default'}
               className="max-sm:min-h-11"
-              onClick={copyAndOpen}
+              onClick={openChat}
             >
               <ExternalLinkIcon />
               Chat
@@ -169,16 +154,10 @@ export function LeadSendActions({
           </div>
         )}
       </div>
-      {returned ? (
+      {returned && (
         <p className="rounded-lg bg-muted px-3 py-2 text-sm">
           Did you send the message to {lead.handle}?
         </p>
-      ) : (
-        message && (
-          <p className="line-clamp-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-            {message}
-          </p>
-        )
       )}
     </div>
   )

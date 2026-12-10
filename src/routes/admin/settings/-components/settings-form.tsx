@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/card'
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -71,7 +72,7 @@ const SECTION_COPY: Record<
   },
   leads: {
     title: 'Leads',
-    description: 'Daily summary and the messages you copy to leads.',
+    description: 'The morning summary of leads that are due.',
   },
 }
 
@@ -182,12 +183,6 @@ export function SettingsForm({
                     autoComplete: 'email',
                     placeholder: 'hello@acme.example',
                   })}
-                  {text(
-                    'replyToEmail',
-                    'Reply-to email',
-                    { type: 'email', placeholder: 'billing@acme.example' },
-                    'Replies to invoice emails go here.',
-                  )}
                   {text('phone', 'Phone', {
                     type: 'tel',
                     autoComplete: 'tel',
@@ -390,7 +385,7 @@ export function SettingsForm({
                             field.handleChange(checked === true)
                           }
                         />
-                        <div className="flex flex-col gap-1">
+                        <FieldContent>
                           <FieldLabel htmlFor="sendReminders">
                             Send automatic reminders
                           </FieldLabel>
@@ -398,7 +393,7 @@ export function SettingsForm({
                             Emails the client 3 days before the due date and 3
                             and 10 days after it, once each.
                           </FieldDescription>
-                        </div>
+                        </FieldContent>
                       </Field>
                     )}
                   </form.Field>
@@ -469,7 +464,7 @@ export function SettingsForm({
                             field.handleChange(checked === true)
                           }
                         />
-                        <div className="flex flex-col gap-1">
+                        <FieldContent>
                           <FieldLabel htmlFor="sendLeadDigest">
                             Send a morning lead summary
                           </FieldLabel>
@@ -477,77 +472,9 @@ export function SettingsForm({
                             Emails you at 09:00 with the leads due today.
                             Nothing is sent on days with no leads due.
                           </FieldDescription>
-                        </div>
+                        </FieldContent>
                       </Field>
                     )}
-                  </form.Field>
-                  <form.Field name="leadOpenerTemplate">
-                    {(field) => {
-                      const errors = fieldErrors(
-                        field.name,
-                        field.state.meta.errors,
-                      )
-                      const invalid = errors.length > 0
-                      return (
-                        <Field data-invalid={invalid}>
-                          <FieldLabel htmlFor="leadOpenerTemplate">
-                            Opener message
-                          </FieldLabel>
-                          <Textarea
-                            id="leadOpenerTemplate"
-                            name="leadOpenerTemplate"
-                            rows={4}
-                            placeholder={
-                              'Hi {{name}}, I came across your work and ...'
-                            }
-                            value={field.state.value}
-                            aria-invalid={invalid}
-                            onBlur={field.handleBlur}
-                            onChange={(e) => field.handleChange(e.target.value)}
-                          />
-                          <FieldDescription>
-                            {
-                              'The first message you send. Use {{name}} and {{handle}}. Leave it empty to hide the copy button.'
-                            }
-                          </FieldDescription>
-                          {invalid && <FieldError errors={errors} />}
-                        </Field>
-                      )
-                    }}
-                  </form.Field>
-                  <form.Field name="leadFollowUpTemplate">
-                    {(field) => {
-                      const errors = fieldErrors(
-                        field.name,
-                        field.state.meta.errors,
-                      )
-                      const invalid = errors.length > 0
-                      return (
-                        <Field data-invalid={invalid}>
-                          <FieldLabel htmlFor="leadFollowUpTemplate">
-                            Follow-up message
-                          </FieldLabel>
-                          <Textarea
-                            id="leadFollowUpTemplate"
-                            name="leadFollowUpTemplate"
-                            rows={4}
-                            placeholder={
-                              'Hi {{name}}, just checking you saw my last message ...'
-                            }
-                            value={field.state.value}
-                            aria-invalid={invalid}
-                            onBlur={field.handleBlur}
-                            onChange={(e) => field.handleChange(e.target.value)}
-                          />
-                          <FieldDescription>
-                            {
-                              'Sent when a lead has seen your message and not replied. Use {{name}} and {{handle}}. Leave it empty to hide the copy button.'
-                            }
-                          </FieldDescription>
-                          {invalid && <FieldError errors={errors} />}
-                        </Field>
-                      )
-                    }}
                   </form.Field>
                 </FieldGroup>
               </FieldSet>
