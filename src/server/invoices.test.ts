@@ -490,6 +490,41 @@ describe('status workflow', () => {
     expect(await getPublicInvoice(db, token.toUpperCase())).toBeNull()
   })
 
+  it('gives the public invoice the business phone, item details and paid date', async () => {
+    await db
+      .update(schema.settings)
+      .set({ phone: '+94 77 123 4567' })
+      .where(eq(schema.settings.id, 'main'))
+    const result = await createInvoice(
+      db,
+      data({
+        items: [
+          {
+            description: 'Design',
+            details: 'Two rounds of changes',
+            quantity: '1',
+            unitPrice: '450.00',
+          },
+        ],
+      }),
+    )
+    if (!result.ok) throw new Error(result.error)
+    const sent = await changeInvoiceStatus(db, result.id, 'sent')
+    const token = sent.ok ? sent.publicToken! : ''
+
+    const unpaid = await getPublicInvoice(db, token)
+    expect(unpaid?.business.phone).toBe('+94 77 123 4567')
+    expect(unpaid?.items[0].details).toBe('Two rounds of changes')
+    expect(unpaid?.invoice.paidOn).toBeNull()
+
+    await changeInvoiceStatus(db, result.id, 'paid', {
+      payment: { paidOn: '2026-03-15', method: 'cash', reference: '' },
+    })
+    expect((await getPublicInvoice(db, token))?.invoice.paidOn).toBe(
+      '2026-03-15',
+    )
+  })
+
   it('hides a public invoice that goes back to draft', async () => {
     const id = await create()
     const sent = await changeInvoiceStatus(db, id, 'sent')

@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { percentToBps } from './decimal'
-import { leadTemplateSchema } from './lead-templates'
 
 export const DEFAULT_CURRENCY = 'USD'
 
@@ -32,14 +31,6 @@ export const settingsSchema = z.strictObject({
     .string()
     .trim()
     .max(254, 'Email must be 254 characters or fewer')
-    .refine(
-      (value) => value === '' || z.email().safeParse(value).success,
-      'Enter a valid email address',
-    ),
-  replyToEmail: z
-    .string()
-    .trim()
-    .max(254, 'Reply-to email must be 254 characters or fewer')
     .refine(
       (value) => value === '' || z.email().safeParse(value).success,
       'Enter a valid email address',
@@ -113,8 +104,6 @@ export const settingsSchema = z.strictObject({
     .max(300, 'Description must be 300 characters or fewer'),
   sendReminders: z.boolean(),
   sendLeadDigest: z.boolean(),
-  leadOpenerTemplate: leadTemplateSchema,
-  leadFollowUpTemplate: leadTemplateSchema,
   phone: z.string().trim().max(40, 'Phone must be 40 characters or fewer'),
   signerName: z
     .string()

@@ -37,6 +37,7 @@ import {
   sortColumnFiltersBySearch,
 } from '@/lib/data-table-parsers'
 import {
+  dropUnknownOptions,
   getActiveFilters,
   JOIN_OPERATORS,
   normalizeColumnFilter,
@@ -163,6 +164,7 @@ function useDataTable<TData extends RowData>({
   const columnIndex = React.useMemo(() => {
     const sortableIds = new Set<string>()
     const filterableVariants = new Map<string, FilterVariant>()
+    const optionsById = new Map<string, Set<string>>()
 
     for (const column of columns) {
       if (!column.id) continue
@@ -173,12 +175,19 @@ function useDataTable<TData extends RowData>({
       if (!column.enableColumnFilter) continue
 
       filterableVariants.set(column.id, column.meta?.variant ?? 'text')
+      if (column.meta?.options) {
+        optionsById.set(
+          column.id,
+          new Set(column.meta.options.map((option) => option.value)),
+        )
+      }
     }
 
     return {
       sortableIds,
       filterableIds: [...filterableVariants.keys()],
       variantById: Object.fromEntries(filterableVariants),
+      optionsById,
       normalizeColumnFilters: (filters: ColumnFiltersState) =>
         filters.map((filter) =>
           normalizeColumnFilter(
@@ -252,9 +261,12 @@ function useDataTable<TData extends RowData>({
   const urlFilters = React.useMemo(
     () =>
       sortColumnFiltersBySearch(
-        getColumnFilters(
-          columnIndex.filterableIds,
-          (id) => filterParams[id] ?? [],
+        dropUnknownOptions(
+          getColumnFilters(
+            columnIndex.filterableIds,
+            (id) => filterParams[id] ?? [],
+          ),
+          columnIndex.optionsById,
         ),
         filterOrder,
       ),

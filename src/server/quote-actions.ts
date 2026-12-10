@@ -21,6 +21,7 @@ import {
 } from '#/lib/quotes'
 import { toIsoDate } from '#/lib/invoices'
 import { z } from 'zod'
+import { getQuoteTimeline } from './timeline'
 import { requireAdmin } from './admin-middleware'
 import {
   isInvoiceLinkRequest,
@@ -31,11 +32,11 @@ import {
   convertQuoteToInvoice,
   createQuote,
   dismissQuotes,
+  duplicateQuote,
   getQuote,
   getQuoteInvoice,
   getPublicQuote,
   getQuoteSchedulePrefill,
-  listQuoteEvents,
   listQuotes,
   loadQuoteEditorContext,
   quoteBusiness,
@@ -123,7 +124,7 @@ export const getQuoteDetail = createServerFn()
     return {
       quote,
       invoice: (await getQuoteInvoice(db, data)) ?? null,
-      events: await listQuoteEvents(db, data),
+      timeline: await getQuoteTimeline(db, data),
       fallbackTaxRateBps: settings?.taxRateBps ?? 0,
       business: quoteBusiness(settings),
     }
@@ -246,3 +247,8 @@ export const dismissQuotesAction = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => ({
     dismissed: (await dismissQuotes(createDb(env.DB), data.ids)).length,
   }))
+
+export const duplicateQuoteAction = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => sendQuoteSchema.parse(input))
+  .middleware([requireAdmin])
+  .handler(({ data }) => duplicateQuote(createDb(env.DB), data.id))

@@ -11,7 +11,13 @@ import BackButton from '@/components/common/back-button'
 import PageHeader from '@/components/common/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import {
   Table,
   TableBody,
@@ -22,6 +28,7 @@ import {
 } from '@/components/ui/table'
 import { formatDate } from '@/lib/format'
 import { toClientFormValues } from '#/lib/clients'
+import { formatMinor } from '#/lib/decimal'
 import { LEAD_PLATFORM_LABELS } from '#/lib/leads'
 import { setClientArchivedAction } from '#/server/clients-actions'
 import { ClientDialog } from '../-components/client-dialog'
@@ -42,7 +49,7 @@ export const Route = createFileRoute('/admin/clients/$clientId/')({
 })
 
 function ClientPage() {
-  const { client, invoices, lead } = Route.useLoaderData()
+  const { client, invoices, lead, totals } = Route.useLoaderData()
   const router = useRouter()
   const [editing, setEditing] = useState(false)
 
@@ -74,11 +81,7 @@ function ClientPage() {
     <>
       <PageHeader
         back={
-          <BackButton
-            link={
-              <Link to="/admin/clients" search={{ q: '', status: 'active' }} />
-            }
-          >
+          <BackButton link={<Link to="/admin/clients" />}>
             Back to clients
           </BackButton>
         }
@@ -100,6 +103,60 @@ function ClientPage() {
         </Button>
       </PageHeader>
       <div className="grid items-start gap-6 lg:grid-cols-3">
+        {totals.length > 0 && (
+          <Card className="lg:col-span-3" data-testid="client-totals">
+            <CardHeader>
+              <CardTitle>Totals</CardTitle>
+              <CardDescription>
+                Billed counts invoices that are not draft or void. Paid counts
+                paid invoices and paid advances. Days to pay run from the issue
+                date to the recorded paid date.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Currency</TableHead>
+                    <TableHead className="text-right">Billed</TableHead>
+                    <TableHead className="text-right">Paid</TableHead>
+                    <TableHead className="text-right">Outstanding</TableHead>
+                    <TableHead className="text-right">
+                      Average days to pay
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {totals.map((sums) => (
+                    <TableRow key={sums.currency}>
+                      <TableCell className="font-medium">
+                        {sums.currency}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatMinor(sums.billed, sums.currency)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatMinor(sums.paid, sums.currency)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatMinor(sums.outstanding, sums.currency)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {sums.averageDaysToPay === null ? (
+                          <span className="text-muted-foreground">
+                            No paid dates
+                          </span>
+                        ) : (
+                          `${sums.averageDaysToPay} (${sums.timedPayments} ${sums.timedPayments === 1 ? 'invoice' : 'invoices'})`
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        )}
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Invoices</CardTitle>

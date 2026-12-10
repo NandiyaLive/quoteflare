@@ -3,8 +3,9 @@ import type { Db } from '#/db'
 import { schema } from '#/db'
 import { groupTodayLeads } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
-import { sendWebPush, type VapidKeys } from '#/lib/web-push'
+import type { VapidKeys } from '#/lib/web-push'
 import { batch } from './invoices'
+import { deliverPush } from './push'
 
 const { leads, pushSubscriptions } = schema
 
@@ -77,29 +78,14 @@ export async function sendLeadPush(
     privateKey: deps.vapidPrivateKey,
   }
 
-  let sent = 0
-  let failed = 0
-  const tried: string[] = []
-  const gone: string[] = []
-  for (const device of devices) {
-    const result = await sendWebPush(device, message, {
-      vapid,
-      subject: deps.origin,
-      fetcher: deps.fetcher,
-      now,
-    })
-    if (result.ok) {
-      sent++
-      tried.push(device.id)
-      continue
-    }
-    failed++
-    console.error(`lead push failed: ${result.error}`)
-    // A failed device is marked too, or one that always fails would come
-    // first in every run and keep the others waiting.
-    if (result.gone) gone.push(device.id)
-    else tried.push(device.id)
-  }
+  const { sent, failed, tried, gone } = await deliverPush(devices, message, {
+    vapid,
+    origin: deps.origin,
+    fetcher: deps.fetcher,
+    now,
+  })
+  // A failed device is marked too, or one that always fails would come first
+  // in every run and keep the others waiting.
   await batch(db, [
     db
       .update(pushSubscriptions)

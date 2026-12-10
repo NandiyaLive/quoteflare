@@ -37,7 +37,7 @@ import {
   type QuoteText,
   PUBLIC_QUOTE_STATUSES,
   SENDABLE_QUOTE_STATUSES,
-  quoteInvoiceItems,
+  convertedInvoiceItems,
   quoteRecurringItems,
   quoteSections,
   type QuoteRequest,
@@ -53,6 +53,7 @@ import {
   incrementInvoiceNumber,
   invoiceNumberSql,
   isDuplicateNumber,
+  logInvoiceEvent,
   rowCount,
 } from './invoices'
 
@@ -259,6 +260,64 @@ export async function createQuote(
   return { ok: true, id }
 }
 
+/**
+ * A new unsent admin quote with every field, toggle and item of the source.
+ * The link, dates, status and views start again.
+ */
+export async function duplicateQuote(
+  db: Db,
+  id: string,
+): Promise<CreateQuoteResult> {
+  const source = await getQuote(db, id)
+  if (!source) return { ok: false, error: 'Quote not found.' }
+  if (!source.breakdown) {
+    return { ok: false, error: 'This quote has no stored items to copy.' }
+  }
+  const business = await db.query.settings.findFirst()
+  if (!business) {
+    return {
+      ok: false,
+      error: 'Save your business details in settings before creating quotes.',
+    }
+  }
+  const copyId = createId()
+  await batch(db, [
+    db.insert(quotes).values({
+      id: copyId,
+      number: quoteNumberSql,
+      contactName: source.contactName,
+      contactEmail: source.contactEmail,
+      contactCompany: source.contactCompany,
+      message: source.message,
+      projectTitle: source.projectTitle,
+      projectSubtitle: source.projectSubtitle,
+      intro: source.intro,
+      terms: source.terms,
+      sections: source.sections,
+      selection: source.selection,
+      breakdown: source.breakdown,
+      taxRateBps: source.taxRateBps,
+      adminNote: source.adminNote,
+      currency: source.currency,
+      displayCurrency: source.displayCurrency,
+      displayRate: source.displayRate,
+      total: source.total,
+      source: 'admin',
+    }),
+    db
+      .update(settings)
+      .set({ nextQuoteNumber: sql`${settings.nextQuoteNumber} + 1` })
+      .where(eq(settings.id, 'main')),
+    logQuoteEvent(
+      db,
+      copyId,
+      'created',
+      source.number ? `Copied from ${source.number}` : 'Copied from a quote',
+    ),
+  ])
+  return { ok: true, id: copyId }
+}
+
 export async function listQuotes(db: Db, status: QuoteStatusFilter) {
   return db
     .select()
@@ -373,7 +432,7 @@ export async function convertQuoteToInvoice(
 
   const clientId = client?.id ?? createId()
   const invoiceId = createId()
-  const items = quoteInvoiceItems(quote.breakdown)
+  const items = convertedInvoiceItems(quote.breakdown)
   const number = invoiceNumberSql(today)
 
   try {
@@ -408,6 +467,7 @@ export async function convertQuoteToInvoice(
         db.insert(invoiceItems).values({
           invoiceId,
           description: item.description,
+          details: item.details,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           sortOrder: index,
@@ -415,6 +475,12 @@ export async function convertQuoteToInvoice(
         }),
       ),
       incrementInvoiceNumber(db),
+      logInvoiceEvent(
+        db,
+        invoiceId,
+        'created',
+        quote.number ? `From quote ${quote.number}` : 'From a quote',
+      ),
       logQuoteEvent(db, quoteId, 'converted'),
       db
         .update(quotes)

@@ -16,7 +16,7 @@ import {
   type AdminApproval,
 } from '#/server/mcp-approvals-actions'
 import { ApprovalStatusBadge } from './-components/approval-status-badge'
-import { moment } from './-components/moment'
+import { formatMoment } from '#/lib/format'
 
 export const Route = createFileRoute('/admin/approvals/')({
   loader: () => getApprovals(),
@@ -86,7 +86,7 @@ function ApprovalsPage() {
         ),
         cell: ({ row }) => (
           <span className="whitespace-nowrap">
-            {moment(row.original.createdAt)}
+            {formatMoment(row.original.createdAt)}
           </span>
         ),
         meta: { label: 'Asked' },

@@ -34,8 +34,11 @@ import {
   SENDABLE_QUOTE_STATUSES,
 } from '#/lib/quotes'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
+import { DuplicateButton } from '@/components/common/duplicate-button'
+import { TimelineCard } from '@/components/common/timeline-card'
 import {
   convertQuoteAction,
+  duplicateQuoteAction,
   sendQuoteAction,
   setQuoteStatusAction,
 } from '#/server/quote-actions'
@@ -45,6 +48,8 @@ import { callAction } from '#/lib/action-errors'
 
 export const Route = createFileRoute('/admin/quotes/$quoteId/')({
   staticData: { breadcrumb: 'Quote' },
+  // A duplicate opens on this route, so its page starts with fresh state.
+  remountDeps: ({ params }) => params.quoteId,
   loader: async ({ params }) => {
     const detail = await getQuoteDetail({ data: params.quoteId })
     if (!detail) throw notFound()
@@ -57,7 +62,7 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/')({
 })
 
 function QuotePage() {
-  const { quote, invoice, events, business, fallbackTaxRateBps } =
+  const { quote, invoice, timeline, business, fallbackTaxRateBps } =
     Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
@@ -192,9 +197,7 @@ function QuotePage() {
     <div className="flex w-full flex-col gap-8">
       <PageHeader
         back={
-          <BackButton
-            link={<Link to="/admin/quotes" search={{ status: 'all' }} />}
-          >
+          <BackButton link={<Link to="/admin/quotes" />}>
             Back to quotes
           </BackButton>
         }
@@ -247,6 +250,19 @@ function QuotePage() {
             <PrinterIcon data-icon="inline-start" />
             Print
           </Button>
+        )}
+        {breakdown && (
+          <DuplicateButton
+            title="Duplicate this quote?"
+            description="The copy is a new unsent quote with the same client details, text, settings and items. You can edit it before sending."
+            duplicate={() => duplicateQuoteAction({ data: { id: quote.id } })}
+            onCopied={(id) =>
+              navigate({
+                to: '/admin/quotes/$quoteId',
+                params: { quoteId: id },
+              })
+            }
+          />
         )}
         {canDismiss && (
           <Button
@@ -350,33 +366,12 @@ function QuotePage() {
             </Card>
           )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Activity</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ol
-                className="flex flex-col gap-3 text-sm"
-                data-testid="quote-activity"
-              >
-                {events.map((event) => (
-                  <li key={event.id} className="flex flex-col">
-                    <span className="font-medium">
-                      {QUOTE_EVENT_LABELS[event.type]}
-                    </span>
-                    {event.detail && (
-                      <span className="text-muted-foreground">
-                        {event.detail}
-                      </span>
-                    )}
-                    <span className="text-muted-foreground">
-                      {formatDate(event.createdAt, { month: 'short' })}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </CardContent>
-          </Card>
+          <TimelineCard
+            title="Activity"
+            entries={timeline}
+            eventLabels={QUOTE_EVENT_LABELS}
+            testId="quote-activity"
+          />
 
           {showLink && (
             <Card>

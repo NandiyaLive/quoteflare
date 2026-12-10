@@ -5,6 +5,7 @@ import { sendLeadDigest, type LeadDigestResult } from '#/server/lead-email'
 import { sendLeadPush, type LeadPushResult } from '#/server/lead-push'
 import { sendQuoteReminders } from '#/server/quote-email'
 import { refreshRates } from '#/server/exchange-rates'
+import { batch, rowCount, statusEvent, statusUpdate } from '#/server/invoices'
 import { expireQuotes } from '#/server/quotes'
 import { dailyLimits, type DailyLimitVars } from './limits'
 import { sendDueReminders } from './reminders'
@@ -31,18 +32,32 @@ export interface DailyJobResult {
   recurringFailed: number
 }
 
+/**
+ * Reads the lapsed invoices, then moves each one and writes its event in one
+ * batch. Each event is guarded by the same status check as its update, so an
+ * invoice paid in between gets neither.
+ */
 async function markOverdueInvoices(db: Db, today: string): Promise<number> {
-  const rows = await db
-    .update(schema.invoices)
-    .set({ status: 'overdue' })
+  const lapsed = await db
+    .select({ id: schema.invoices.id, dueDate: schema.invoices.dueDate })
+    .from(schema.invoices)
     .where(
       and(
         eq(schema.invoices.status, 'sent'),
         lt(schema.invoices.dueDate, today),
       ),
     )
-    .returning({ id: schema.invoices.id })
-  return rows.length
+  if (lapsed.length === 0) return 0
+  const results = await batch(
+    db,
+    lapsed.flatMap(({ id, dueDate }) => [
+      statusEvent(db, id, 'sent', 'overdue', `Due ${dueDate}`),
+      statusUpdate(db, id, 'sent', 'overdue', ''),
+    ]),
+  )
+  return results.filter(
+    (result, index) => index % 2 === 1 && rowCount(result) > 0,
+  ).length
 }
 
 /**
@@ -55,7 +70,7 @@ async function markOverdueInvoices(db: Db, today: string): Promise<number> {
  *
  * | step              | D1 | fetches |
  * | ----------------- | -- | ------- |
- * | overdue           | 1  | 0       |
+ * | overdue           | 2  | 0       |
  * | exchange rates    | 2  | 1       |
  * | quote expiry      | 1  | 0       |
  * | quote reminders   | 4  | 10      |
@@ -63,7 +78,7 @@ async function markOverdueInvoices(db: Db, today: string): Promise<number> {
  * | lead push         | 4  | 5       |
  * | invoice reminders | 6  | 20      |
  * | recurring         | 22 | 2       |
- * | total             | 45 | 39      |
+ * | total             | 46 | 39      |
  */
 async function executeDailyJobs(
   env: DailyEnv,

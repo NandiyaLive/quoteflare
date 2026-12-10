@@ -16,6 +16,7 @@ const invoice = (over: Partial<InvoiceListRow>): InvoiceListRow => ({
   currency: 'LKR',
   displayCurrency: null,
   displayRate: null,
+  lastViewedAt: null,
   subtotal: 0,
   discountAmount: 0,
   taxAmount: 0,

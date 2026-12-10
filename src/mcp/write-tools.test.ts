@@ -444,6 +444,84 @@ describe('invoice tools', () => {
     )
   })
 
+  it('change_invoice_status records how an invoice was paid', async () => {
+    const issueDate = addDays(today, -5)
+    const id = await addInvoice({ status: 'sent', issueDate })
+    await failed(
+      'change_invoice_status',
+      { id, status: 'paid', paidOn: addDays(today, 1) },
+      /cannot be in the future/,
+    )
+    await failed(
+      'change_invoice_status',
+      { id, status: 'paid', paidOn: addDays(issueDate, -1) },
+      /cannot be before the issue date/,
+    )
+    await failed(
+      'change_invoice_status',
+      { id, status: 'void', paymentMethod: 'cash' },
+      /only with paid/,
+    )
+    await failed(
+      'change_invoice_status',
+      { id, status: 'paid', paymentMethod: 'crypto' },
+      /paymentMethod/,
+    )
+
+    await wrote('change_invoice_status', {
+      id,
+      status: 'paid',
+      paidOn: addDays(today, -1),
+      paymentMethod: 'cash',
+      paymentReference: 'R-9',
+    })
+    expect(await invoiceRow(id)).toMatchObject({
+      status: 'paid',
+      paidOn: addDays(today, -1),
+      paymentMethod: 'cash',
+      paymentReference: 'R-9',
+    })
+    const detail = await call(client, 'get_invoice', { id })
+    expect(detail.data.invoice).toMatchObject({
+      payment: {
+        paidOn: addDays(today, -1),
+        method: 'cash',
+        reference: 'R-9',
+      },
+      views: { count: 0, firstViewedAt: null, lastViewedAt: null },
+    })
+
+    const plain = await addInvoice({ status: 'overdue', issueDate })
+    await wrote('change_invoice_status', { id: plain, status: 'paid' })
+    expect(await invoiceRow(plain)).toMatchObject({
+      paidOn: today,
+      paymentMethod: null,
+      paymentReference: '',
+    })
+  })
+
+  it('create_invoice_draft and update_invoice_draft take item details', async () => {
+    const args = await draft()
+    const data = await wrote('create_invoice_draft', {
+      ...args,
+      items: [{ ...items[0], details: 'Two rounds of changes' }],
+    })
+    const id = data.invoice.id
+    const created = await call(client, 'get_invoice', { id })
+    expect(created.data.invoice.items[0].details).toBe('Two rounds of changes')
+
+    await wrote('update_invoice_draft', {
+      id,
+      items: [items[0], { ...items[0], details: 'Hosting setup' }],
+    })
+    const updated = await call(client, 'get_invoice', { id })
+    expect(
+      updated.data.invoice.items.map(
+        (item: { details: string }) => item.details,
+      ),
+    ).toEqual(['', 'Hosting setup'])
+  })
+
   it.each([
     ['draft', 'sent'],
     ['sent', 'overdue'],

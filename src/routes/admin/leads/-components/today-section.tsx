@@ -29,7 +29,6 @@ export function TodaySection({
   leads,
   today,
   maxFollowUps,
-  templates,
   pendingId,
   onAction,
   onCloseAsNoReply,
@@ -38,7 +37,6 @@ export function TodaySection({
   leads: LeadRow[]
   today: string
   maxFollowUps: number
-  templates: { opener: string; followUp: string }
   pendingId: string | null
   onAction: (action: LeadActionInput) => void
   onCloseAsNoReply: (lead: LeadRow) => void
@@ -79,11 +77,6 @@ export function TodaySection({
                           group.id === 'follow_up' ? (
                             <LeadSendActions
                               lead={lead}
-                              template={
-                                group.id === 'first_message'
-                                  ? templates.opener
-                                  : templates.followUp
-                              }
                               maxFollowUps={maxFollowUps}
                               busy={pendingId === lead.id}
                               onAction={onAction}

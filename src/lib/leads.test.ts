@@ -600,13 +600,7 @@ describe('messageLink', () => {
     )
   })
 
-  it('puts the text in a WhatsApp link, encoded', () => {
-    expect(
-      messageLink(
-        { ...base, platform: 'whatsapp', handle: '94771234567' },
-        'Hi Jo & co',
-      ),
-    ).toBe('https://wa.me/94771234567?text=Hi%20Jo%20%26%20co')
+  it('uses wa.me for WhatsApp', () => {
     expect(
       messageLink({ ...base, platform: 'whatsapp', handle: '94771234567' }),
     ).toBe('https://wa.me/94771234567')
@@ -615,7 +609,7 @@ describe('messageLink', () => {
   it.each(['tiktok', 'linkedin', 'x', 'other'] as const)(
     'opens the profile for %s',
     (platform) => {
-      expect(messageLink({ ...base, platform }, 'hello')).toBe(base.profileUrl)
+      expect(messageLink({ ...base, platform })).toBe(base.profileUrl)
     },
   )
 })

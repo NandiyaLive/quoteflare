@@ -148,6 +148,32 @@ The phone number, signer name and default terms are set in `/admin/settings`. A 
 
 A client's answer applies to the version of the quote they saw. If you change the quote while their page is open, accepting or declining is refused and the page reloads the new version. A declined or dismissed quote cannot be turned into an invoice.
 
+## Invoice layout
+
+Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components/invoice`). The admin invoice page, the public page at `/i/<token>` and the PDF draw the same document, and "Print" on either page opens the browser's print dialog with the invoice number as the PDF name.
+
+An invoice has no show and hide switches. A part with no value is left out: tax when the rate is 0, the discount when there is none, and how to pay when there is no payment link, instructions or bank details. A paid invoice shows "Paid on" and the paid date, or "Paid" when the date was not recorded, and drops the payment link. A void invoice shows "Void" and drops how to pay. An invoice with an advance shows the advance and the amount still due.
+
+## Writing and paying invoices
+
+A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved.
+
+"Mark as paid" asks for the date the money arrived (today by default), the method and an optional reference. The date cannot be before the issue date or after today. The admin invoice page shows all three in a Payment card. "Undo paid" moves the invoice back to sent and clears them.
+
+"Duplicate" on an invoice makes a new draft with the next number. It keeps the client, lines, discount, tax rate, currency, notes, payment link and advance percentage. It is issued today and is due after the payment terms in settings. The display currency is not copied. "Duplicate" on a quote makes a new unsent quote with every field, switch and item of the original. Each copy's "created" history entry names the invoice or quote it came from.
+
+## Views, timeline and client totals
+
+After `/i/<token>` or `/q/<token>` loads, the page sends `POST /api/views` with `{ kind, token }` through `navigator.sendBeacon`. The endpoint counts the view on a non-draft invoice, or on a quote the link can show (sent, accepted, declined, expired or converted). It sets the first and last view times, adds 1 to the count, and always answers 204. The first view writes a "Viewed by the client" entry. A later view writes one only when the previous view is more than an hour old. The endpoint shares the per-IP limit of the `/i/` and `/q/` pages.
+
+A request that runs no script, such as `curl` or an email scanner, records nothing. Any visit to `/admin` sets `quoteflare:owner` in that browser's `localStorage`, and the link pages send no beacon while it is set. Clear site data to count a browser again.
+
+The first view also sends a push, such as "INV-2026-0007 was opened by Acme", to at most 5 subscribed devices, newest first. It runs after the response, so a push failure does not affect the count. Devices the push service reports as gone are deleted. Nothing is sent without both VAPID keys.
+
+The admin invoice page has a Timeline card and the quote page an Activity card. Each lists the record's events and its emails with their Resend status (sent, delivered, bounced, marked as spam or failed), newest first, with times in UTC. Delivery statuses arrive through the Resend webhook. The invoice and quote lists have a "Last viewed" column, hidden until you turn it on under View. `get_invoice` and `get_quote` return the same timeline.
+
+A client page shows one row of totals for each currency the client has invoices in. Billed counts invoices that are not draft or void. Paid counts paid invoices in full plus paid advances on sent and overdue ones. Outstanding is billed minus paid. Average days to pay runs from the issue date to the paid date, over paid invoices with a recorded date, and shows how many it counted. `get_client` returns the same totals when the key can read invoices.
+
 ## Saving leads
 
 `/admin/leads/new` saves a profile from a shared link. It reads `url` and `text` from the query string, parses whichever holds a profile link, and shows the platform and handle. A profile that is already saved opens its lead with an "Already saved" message. Anything that is not a profile link shows an error and a field to correct it.
@@ -249,6 +275,7 @@ A value that is not a positive whole number is ignored, and one above the maximu
 `src/server.ts` sends every path under `/api/` to a Hono app (`src/api/app.ts`). All other paths go to the TanStack Start app. Unknown `/api/` paths return a JSON 404 and unexpected errors return a generic JSON 500.
 
 - `POST /api/webhooks/resend` updates `email_log.status` to `delivered`, `bounced` or `complained` for the row whose `provider_id` matches the event's `email_id`. The request must carry valid `svix-id`, `svix-timestamp` and `svix-signature` headers, signed with `RESEND_WEBHOOK_SECRET` and at most 5 minutes old, or it gets a 401 and nothing changes. A signed body that is not valid JSON gets a 400. A `delivered` event only replaces `sent`, so it cannot hide a bounce or complaint. Other event types and unknown email IDs get a 200 and change nothing.
+- `POST /api/views` takes `{ kind: "invoice" | "quote", token }` from the client link pages and counts a view. It answers 204 whatever the token matched. See [Views, timeline and client totals](#views-timeline-and-client-totals).
 - `GET /api/public/services` returns the same active catalog the calculator uses.
 - `POST /api/public/quote` takes the calculator's request (`name`, `email`, optional `message`, `turnstileToken`, `selections`), verifies Turnstile, recomputes the total from current prices and stores the quote. It returns 201 with `{ ok: true, id }`, or 400 with `{ ok: false, error }`.
 
@@ -301,32 +328,32 @@ The client needs RFC 8707 support, because it must send the `resource` parameter
 
 ### Tools
 
-| Tool                       | Returns                                                               | The key needs                                |
-| -------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
-| `whoami`                   | The key or Access login, and its levels                               | any key                                      |
-| `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term | any key                                      |
-| `get_overview`             | The dashboard figures, limited to the areas the key can read          | read on invoices, quotes, recurring or leads |
-| `list_clients`             | Clients, with `query` and `status`                                    | clients read                                 |
-| `get_client`               | One client, plus its invoices and lead when the key can read those    | clients read                                 |
-| `list_invoices`            | Invoices with totals and days overdue                                 | invoices read                                |
-| `get_invoice`              | One invoice with lines, totals, advance, notes and payment link       | invoices read                                |
-| `list_quotes`              | Quotes, with `query`, `status` and creation dates                     | quotes read                                  |
-| `get_quote`                | One quote with message, items and history, plus its invoice           | quotes read                                  |
-| `export_quotes_csv`        | Matching quotes as the admin CSV, not paged                           | quotes read                                  |
-| `preview_quote_schedule`   | The schedule a quote's recurring items would start. Saves nothing     | quotes read                                  |
-| `list_recurring_schedules` | Schedules, with `query` and `status`                                  | recurring read                               |
-| `get_recurring_schedule`   | One schedule with its items                                           | recurring read                               |
-| `list_leads`               | Leads, with `query`, `status`, `due` and saved dates                  | leads read                                   |
-| `get_lead`                 | One lead with note and history, plus its client and quote             | leads read                                   |
-| `find_lead`                | The saved lead for a link, handle or number, or `null`                | leads read                                   |
-| `get_lead_stats`           | Steps and rates per platform over 30, 90 or 365 days                  | leads read                                   |
-| `list_services`            | Services and their categories                                         | catalogue read                               |
-| `get_service`              | One service with options and requirements                             | catalogue read                               |
-| `list_packages`            | Packages and their categories                                         | catalogue read                               |
-| `get_package`              | One package with the services it preselects                           | catalogue read                               |
-| `preview_calculator`       | The public calculator price for a selection or package                | catalogue read                               |
-| `list_approvals`           | The key's own approval requests, with `status`                        | any key                                      |
-| `get_approval`             | One of the key's requests, with the change and its result             | any key                                      |
+| Tool                       | Returns                                                                   | The key needs                                |
+| -------------------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
+| `whoami`                   | The key or Access login, and its levels                                   | any key                                      |
+| `get_defaults`             | Currency, approved currencies, exchange rates, tax rate, payment term     | any key                                      |
+| `get_overview`             | The dashboard figures, limited to the areas the key can read              | read on invoices, quotes, recurring or leads |
+| `list_clients`             | Clients, with `query` and `status`                                        | clients read                                 |
+| `get_client`               | One client, plus its invoices and lead when the key can read those        | clients read                                 |
+| `list_invoices`            | Invoices with totals and days overdue                                     | invoices read                                |
+| `get_invoice`              | One invoice with lines, totals, advance, notes, payment link and timeline | invoices read                                |
+| `list_quotes`              | Quotes, with `query`, `status` and creation dates                         | quotes read                                  |
+| `get_quote`                | One quote with message, items and timeline, plus its invoice              | quotes read                                  |
+| `export_quotes_csv`        | Matching quotes as the admin CSV, not paged                               | quotes read                                  |
+| `preview_quote_schedule`   | The schedule a quote's recurring items would start. Saves nothing         | quotes read                                  |
+| `list_recurring_schedules` | Schedules, with `query` and `status`                                      | recurring read                               |
+| `get_recurring_schedule`   | One schedule with its items                                               | recurring read                               |
+| `list_leads`               | Leads, with `query`, `status`, `due` and saved dates                      | leads read                                   |
+| `get_lead`                 | One lead with note and history, plus its client and quote                 | leads read                                   |
+| `find_lead`                | The saved lead for a link, handle or number, or `null`                    | leads read                                   |
+| `get_lead_stats`           | Steps and rates per platform over 30, 90 or 365 days                      | leads read                                   |
+| `list_services`            | Services and their categories                                             | catalogue read                               |
+| `get_service`              | One service with options and requirements                                 | catalogue read                               |
+| `list_packages`            | Packages and their categories                                             | catalogue read                               |
+| `get_package`              | One package with the services it preselects                               | catalogue read                               |
+| `preview_calculator`       | The public calculator price for a selection or package                    | catalogue read                               |
+| `list_approvals`           | The key's own approval requests, with `status`                            | any key                                      |
+| `get_approval`             | One of the key's requests, with the change and its result                 | any key                                      |
 
 All of those only read. Amounts are `{ "amount": 125000, "formatted": "LKR 1,250.00" }`, with `amount` in minor units. Records carry an `adminUrl`. Services and packages have no page of their own, so theirs points to the list. A part of a result that comes from an area the key cannot read is left out.
 
@@ -334,7 +361,7 @@ Every `list_` tool takes `limit` (default 25, maximum 100) and `offset`, and ret
 
 An invoice is overdue when it is marked `overdue`, or is `sent` and past its due date, as on the dashboard. `list_invoices` takes `overdue` and `minDaysOverdue`. "More than 30 days overdue" is `minDaysOverdue: 31`.
 
-No result contains a public link token, a key hash, push subscription keys, the bank fields, the payment instructions or the lead message templates. Settings, including the logo, have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
+No result contains a public link token, a key hash, push subscription keys, the bank fields or the payment instructions. Settings, including the logo, have no tools and no permission area. Change them in the admin. `get_defaults` returns only the values a new invoice starts from.
 
 ### Tools that write
 

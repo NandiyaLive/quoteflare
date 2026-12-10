@@ -140,6 +140,14 @@ describe('date stepping', () => {
   })
 })
 
+const eventsOf = async (invoiceId: string) =>
+  (
+    await db
+      .select()
+      .from(schema.invoiceEvents)
+      .where(eq(schema.invoiceEvents.invoiceId, invoiceId))
+  ).map((event) => [event.type, event.detail])
+
 describe('runRecurringSchedules', () => {
   it('creates one draft invoice and moves the run date one interval', async () => {
     const schedule = await addSchedule('2026-06-15')
@@ -173,6 +181,16 @@ describe('runRecurringSchedules', () => {
     expect((await scheduleOf(schedule.id)).nextRunDate).toBe('2026-07-15')
     const [config] = await db.select().from(schema.settings)
     expect(config.nextInvoiceNumber).toBe(8)
+    expect(invoice).toMatchObject({
+      paidOn: null,
+      paymentMethod: null,
+      paymentReference: '',
+      viewCount: 0,
+    })
+    expect(items.map((i) => i.details)).toEqual(['', ''])
+    expect(await eventsOf(invoice.id)).toEqual([
+      ['created', 'From a recurring schedule'],
+    ])
   })
 
   it('creates nothing on a second run the same day', async () => {
@@ -332,6 +350,11 @@ describe('runRecurringSchedules', () => {
       toAddress: 'client@example.test',
     })
     expect(resend.sent).toHaveLength(1)
+    expect((await eventsOf(invoice.id)).map(([type]) => type).sort()).toEqual([
+      'created',
+      'emailed',
+      'sent',
+    ])
   })
 
   it('leaves the invoice a draft when auto send is off', async () => {

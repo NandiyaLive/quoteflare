@@ -9,6 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { callAction } from '#/lib/action-errors'
 import PageHeader from '@/components/common/page-header'
+import {
+  HIDE_LAST_VIEWED,
+  lastViewedColumn,
+} from '@/components/common/last-viewed-column'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
@@ -171,6 +175,7 @@ function QuotesPage() {
         ),
         meta: { label: 'Total' },
       },
+      lastViewedColumn<QuoteRow>(),
     ],
     [counts],
   )
@@ -202,7 +207,10 @@ function QuotesPage() {
     columns,
     mode: 'client',
     getRowId: (quote) => quote.id,
-    initialState: { pagination: { pageSize: 20, pageIndex: 0 } },
+    initialState: {
+      pagination: { pageSize: 20, pageIndex: 0 },
+      columnVisibility: HIDE_LAST_VIEWED,
+    },
   })
 
   return (

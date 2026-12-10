@@ -1,6 +1,7 @@
 import { amountIn, moneyIn } from '#/lib/currencies'
 import type { DisplayCurrency } from '#/lib/currencies'
 import { formatMinor } from '#/lib/decimal'
+import { formatBps, formatLongDate } from '#/lib/format'
 import type { PricedLine, PricingBreakdown } from '#/lib/pricing'
 import type { QuoteSections } from '#/lib/quotes'
 
@@ -45,23 +46,6 @@ const SUFFIXES: Record<PricedLine['billing'], string> = {
   yearly: '/ year',
 }
 
-const dateFormat = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-})
-
-/** "9 December 2026", as the sample writes it. */
-const longDate = (value: string | null) => {
-  if (!value) return ''
-  const date = new Date(
-    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value,
-  )
-  return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date)
-}
-
-const percent = (bps: number) => String(Number((bps / 100).toFixed(2)))
-
 function ItemName({
   line,
   showDetails,
@@ -75,7 +59,7 @@ function ItemName({
   calc?: string
 }) {
   return (
-    <td className="qd-item">
+    <td className="doc-item">
       <strong>{line.name}</strong>
       {showDetails && line.details && <span>{line.details}</span>}
       {line.options.map((option) => (
@@ -83,7 +67,7 @@ function ItemName({
           {option.name}: {amount(option.amount)}
         </span>
       ))}
-      {calc && <span className="qd-calc">{calc}</span>}
+      {calc && <span className="doc-calc">{calc}</span>}
     </td>
   )
 }
@@ -115,28 +99,28 @@ export function QuoteDocument({
   const clientEmail = sections.clientEmail && quote.clientEmail
   const showProject =
     sections.project && (quote.projectTitle || quote.projectSubtitle)
-  const date = sections.date && longDate(quote.date)
-  const validUntil = sections.validUntil && longDate(quote.validUntil)
+  const date = sections.date && formatLongDate(quote.date)
+  const validUntil = sections.validUntil && formatLongDate(quote.validUntil)
   const signer = [business.signerName, business.name].filter(Boolean).join(', ')
 
   return (
-    <div data-quote-doc>
-      <header className="qd-header">
-        <div className="qd-from">
+    <div data-doc="quote">
+      <header className="doc-header">
+        <div className="doc-from">
           {showLogo && (
-            <img src="/files/logo" alt={business.name} className="qd-logo" />
+            <img src="/files/logo" alt={business.name} className="doc-logo" />
           )}
           {business.name && <strong>{business.name}</strong>}
           {contact.length > 0 && <span>{contact.join(' · ')}</span>}
-          {address && <span className="qd-address">{address}</span>}
+          {address && <span className="doc-address">{address}</span>}
         </div>
-        <div className="qd-title">
+        <div className="doc-title">
           <h1>Quote</h1>
-          {quote.number && <p className="qd-mono">#{quote.number}</p>}
+          {quote.number && <p className="doc-mono">#{quote.number}</p>}
         </div>
       </header>
 
-      <section className="qd-meta">
+      <section className="doc-meta">
         <div>
           <h3>Prepared for</h3>
           <p>
@@ -162,7 +146,7 @@ export function QuoteDocument({
               {quote.projectTitle}
               {quote.projectTitle && quote.projectSubtitle && <br />}
               {quote.projectSubtitle && (
-                <span className="qd-mono">{quote.projectSubtitle}</span>
+                <span className="doc-mono">{quote.projectSubtitle}</span>
               )}
             </p>
           </div>
@@ -177,7 +161,7 @@ export function QuoteDocument({
             )}
             {validUntil && (
               <>
-                <h3 className={date ? 'qd-gap' : undefined}>Valid until</h3>
+                <h3 className={date ? 'doc-gap' : undefined}>Valid until</h3>
                 <p>{validUntil}</p>
               </>
             )}
@@ -186,7 +170,7 @@ export function QuoteDocument({
       </section>
 
       {sections.intro && quote.intro.trim() && (
-        <p className="qd-intro">{quote.intro.trim()}</p>
+        <p className="doc-intro">{quote.intro.trim()}</p>
       )}
 
       <h2>Project cost</h2>
@@ -194,9 +178,9 @@ export function QuoteDocument({
         <thead>
           <tr>
             <th>Item</th>
-            <th className="qd-num qd-hide-sm">Qty</th>
-            <th className="qd-num qd-hide-sm">Unit price</th>
-            <th className="qd-num">Amount</th>
+            <th className="doc-num doc-hide-sm">Qty</th>
+            <th className="doc-num doc-hide-sm">Unit price</th>
+            <th className="doc-num">Amount</th>
           </tr>
         </thead>
         <tbody>
@@ -212,15 +196,15 @@ export function QuoteDocument({
                     : undefined
                 }
               />
-              <td className="qd-num qd-hide-sm">{line.quantity}</td>
-              <td className="qd-num qd-hide-sm">{amount(line.unitPrice)}</td>
-              <td className="qd-num">{amount(line.amount)}</td>
+              <td className="doc-num doc-hide-sm">{line.quantity}</td>
+              <td className="doc-num doc-hide-sm">{amount(line.unitPrice)}</td>
+              <td className="doc-num">{amount(line.amount)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <div className="qd-totals">
+      <div className="doc-totals">
         <div>
           <span>Subtotal</span>
           <span>{money(breakdown.subtotal)}</span>
@@ -233,16 +217,16 @@ export function QuoteDocument({
         )}
         {sections.tax && (
           <div>
-            <span>Tax ({percent(quote.taxRateBps)}%)</span>
+            <span>Tax ({formatBps(quote.taxRateBps)}%)</span>
             <span>{money(breakdown.taxAmount)}</span>
           </div>
         )}
-        <div className="qd-grand">
+        <div className="doc-grand">
           <span>Total</span>
           <span>{money(breakdown.total)}</span>
         </div>
         {display && (
-          <p className="qd-note">
+          <p className="doc-note">
             Shown in {display.currency} at 1 {currency} = {display.rate}{' '}
             {display.currency}. The quote total is{' '}
             {formatMinor(breakdown.total, currency)}.
@@ -269,7 +253,7 @@ export function QuoteDocument({
             showDetails={sections.itemDetails}
             amount={amount}
           />
-          <p className="qd-note">
+          <p className="doc-note">
             Optional extras are not included in the total above. Let us know
             which ones you&apos;d like to add.
           </p>
@@ -277,7 +261,7 @@ export function QuoteDocument({
       )}
 
       {sections.terms && terms.length > 0 && (
-        <section className="qd-terms">
+        <section className="doc-terms">
           <h2>Terms</h2>
           <ul>
             {terms.map((line, index) => (
@@ -288,7 +272,7 @@ export function QuoteDocument({
       )}
 
       {sections.signature && (
-        <section className="qd-accept">
+        <section className="doc-accept">
           <div>Client signature and date</div>
           {signer && <div>{signer}</div>}
         </section>
@@ -311,14 +295,14 @@ function PriceTable({
       <thead>
         <tr>
           <th>Item</th>
-          <th className="qd-num">Price</th>
+          <th className="doc-num">Price</th>
         </tr>
       </thead>
       <tbody>
         {lines.map((line) => (
           <tr key={line.serviceId}>
             <ItemName line={line} showDetails={showDetails} amount={amount} />
-            <td className="qd-num">
+            <td className="doc-num">
               {[
                 line.quantity > 1
                   ? `${line.quantity} × ${amount(line.unitPrice)} =`

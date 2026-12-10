@@ -44,6 +44,19 @@ export const lineItemsInput = (description: string) =>
     )
     .describe(description)
 
+/** `lineItemsInput` with the details shown under each description. */
+export const invoiceLineItemsInput = (description: string) =>
+  z
+    .array(
+      lineItemsInput(description).element.extend({
+        details: z
+          .string()
+          .optional()
+          .describe('Shown under the description. Defaults to "".'),
+      }),
+    )
+    .describe(description)
+
 /** Line items as the form schemas take them, with quantity as text. */
 export const lineItemValues = (
   items: z.output<ReturnType<typeof lineItemsInput>>,

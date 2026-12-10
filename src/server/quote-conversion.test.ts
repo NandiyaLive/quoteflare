@@ -6,7 +6,7 @@ import { isCuid } from '#/lib/id'
 import { quoteCreateSchema, quoteRequestSchema } from '#/lib/quotes'
 import { recurringSchema } from '#/lib/recurring'
 import { serviceSchema } from '#/lib/services'
-import { getInvoice } from './invoices'
+import { getInvoice, listInvoiceEvents } from './invoices'
 import {
   convertQuoteToInvoice,
   createQuote,
@@ -560,5 +560,53 @@ describe('the tax rate of a converted quote', () => {
     if (!result.ok) throw new Error(result.error)
     const detail = await getInvoice(db, result.invoiceId)
     expect(detail?.invoice.taxRateBps).toBe(1500)
+  })
+})
+
+describe('converting a quote with item details', () => {
+  it('copies the details of each line to the invoice item and logs where it came from', async () => {
+    const created = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Pat',
+        email: 'pat@example.com',
+        items: [
+          {
+            name: 'Site',
+            details: 'Five pages\nContact form',
+            quantity: '1',
+            unitPrice: '1000',
+            taxable: true,
+          },
+          { name: 'Fee', quantity: '1', unitPrice: '25', taxable: false },
+        ],
+        discount: '0',
+        adminNote: '',
+      }),
+    )
+    if (!created.ok) throw new Error(created.error)
+    const quote = await getQuote(db, created.id)
+
+    const result = await convert(created.id)
+    if (!result.ok) throw new Error(result.error)
+
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(
+      detail?.items.map((item) => [item.description, item.details]),
+    ).toEqual([
+      ['Site', 'Five pages\nContact form'],
+      ['Fee', ''],
+    ])
+    const events = await listInvoiceEvents(db, result.invoiceId)
+    expect(events.map((event) => [event.type, event.detail])).toEqual([
+      ['created', `From quote ${quote!.number}`],
+    ])
+  })
+
+  it('gives option lines no details', async () => {
+    const result = await convert(await submit())
+    if (!result.ok) throw new Error(result.error)
+    const detail = await getInvoice(db, result.invoiceId)
+    expect(detail?.items.map((item) => item.details)).toEqual(['', '', ''])
   })
 })

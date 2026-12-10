@@ -102,6 +102,14 @@ const logFor = (invoiceId: string) =>
     .from(schema.emailLog)
     .where(eq(schema.emailLog.invoiceId, invoiceId))
 
+const eventsOf = async (invoiceId: string) =>
+  (
+    await db
+      .select()
+      .from(schema.invoiceEvents)
+      .where(eq(schema.invoiceEvents.invoiceId, invoiceId))
+  ).map((event) => [event.type, event.detail])
+
 describe('automatic reminders', () => {
   it('sends nothing while the toggle is off', async () => {
     await setReminders(false)
@@ -125,11 +133,12 @@ describe('automatic reminders', () => {
 
     expect(result).toMatchObject({ remindersSent: 3, remindersFailed: 0 })
     expect(sent).toHaveLength(3)
-    for (const [invoice, type] of [
-      [dueSoon, 'due_soon'],
-      [overdue3, 'overdue_3'],
-      [overdue10, 'overdue_10'],
+    for (const [invoice, type, label] of [
+      [dueSoon, 'due_soon', 'Due soon'],
+      [overdue3, 'overdue_3', '3 days overdue'],
+      [overdue10, 'overdue_10', '10 days overdue'],
     ] as const) {
+      expect(await eventsOf(invoice.id)).toEqual([['reminded', label]])
       const logs = await logFor(invoice.id)
       expect(logs).toHaveLength(1)
       expect(logs[0]).toMatchObject({
