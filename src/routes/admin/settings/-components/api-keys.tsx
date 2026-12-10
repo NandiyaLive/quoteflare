@@ -19,12 +19,11 @@ import { ButtonGroup } from '@/components/ui/button-group'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { callAction } from '#/lib/action-errors'
-import { API_AREAS } from '#/lib/api-keys'
 import { formatDate } from '#/lib/format'
 import type { ApiKeyRow } from '#/server/api-keys'
 import { revokeApiKeyAction } from '#/server/api-keys-actions'
-import { areaDetails, levelLabels } from './api-key-areas'
 import { ApiKeyDialog } from './api-key-dialog'
+import { PermissionBadges } from './permission-badges'
 
 const day = (value: string) => formatDate(value, { month: 'short' })
 
@@ -91,29 +90,10 @@ export function ApiKeys({ apiKeys }: { apiKeys: ApiKeyRow[] }) {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Permissions" />
         ),
-        cell: ({ row }) => {
-          const granted = API_AREAS.filter(
-            (area) => row.original.permissions[area] !== 'none',
-          )
-          if (granted.length === 0) {
-            return <span className="text-muted-foreground">No access</span>
-          }
-          return (
-            <div className="flex max-w-md flex-wrap gap-1">
-              {granted.map((area) => {
-                const level = row.original.permissions[area]
-                return (
-                  <Badge
-                    key={area}
-                    variant={level === 'write' ? 'default' : 'secondary'}
-                  >
-                    {areaDetails[area].label}: {levelLabels[level]}
-                  </Badge>
-                )
-              })}
-            </div>
-          )
-        },
+        cell: ({ row }) => (
+          <PermissionBadges permissions={row.original.permissions} />
+        ),
+        size: 320,
         meta: { label: 'Permissions' },
       },
       {
