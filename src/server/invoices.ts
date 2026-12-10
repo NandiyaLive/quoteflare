@@ -94,7 +94,14 @@ type InvoiceItemRow = {
 
 export type InvoiceDetail = {
   invoice: typeof invoices.$inferSelect
-  client: { id: string; name: string; company: string; archived: boolean }
+  client: {
+    id: string
+    name: string
+    company: string
+    email: string
+    address: string
+    archived: boolean
+  }
   items: InvoiceItemRow[]
   totals: InvoiceTotals
 }
@@ -110,26 +117,38 @@ export type PublicInvoice = {
     taxRateBps: number
     notes: string
     paymentLink: string
+    paidOn: string | null
   }
   advance: InvoiceAdvance | null
   client: { name: string; company: string; email: string; address: string }
-  business: {
-    name: string
-    address: string
-    email: string
-    paymentInstructions: string
-    bank: {
-      name: string
-      branch: string
-      accountName: string
-      accountNumber: string
-      swiftCode: string
-    }
-    hasLogo: boolean
-  }
+  business: InvoiceBusiness
   items: InvoiceItemRow[]
   totals: InvoiceTotals
 }
+
+export type InvoiceBusiness = ReturnType<typeof invoiceBusiness>
+
+/** The business details the invoice layout draws. Empty without a settings row. */
+export const invoiceBusiness = (
+  row: typeof settings.$inferSelect | undefined,
+) => ({
+  name: row?.businessName.trim() ?? '',
+  email: row?.email ?? '',
+  phone: row?.phone ?? '',
+  address: row?.address ?? '',
+  paymentInstructions: row?.paymentInstructions ?? '',
+  bank: {
+    name: row?.bankName ?? '',
+    branch: row?.bankBranch ?? '',
+    accountName: row?.bankAccountName ?? '',
+    accountNumber: row?.bankAccountNumber ?? '',
+    swiftCode: row?.bankSwiftCode ?? '',
+  },
+  hasLogo: Boolean(row?.logoKey),
+})
+
+export const loadInvoiceBusiness = async (db: Db) =>
+  invoiceBusiness(await db.query.settings.findFirst())
 
 export type ChangeStatusResult =
   | { ok: true; status: InvoiceStatus; publicToken: string | null }
@@ -216,6 +235,8 @@ export async function getInvoice(
         id: clients.id,
         name: clients.name,
         company: clients.company,
+        email: clients.email,
+        address: clients.address,
         archived: clients.archived,
       })
       .from(clients)
@@ -646,6 +667,7 @@ export async function getPublicInvoice(
       taxRateBps: invoice.taxRateBps,
       notes: invoice.notes,
       paymentLink: invoice.paymentLink,
+      paidOn: invoice.paidOn,
     },
     advance: advanceFor(
       totals.total,
@@ -658,20 +680,7 @@ export async function getPublicInvoice(
       email: client[0].email,
       address: client[0].address,
     },
-    business: {
-      name: business?.businessName ?? '',
-      address: business?.address ?? '',
-      email: business?.email ?? '',
-      paymentInstructions: business?.paymentInstructions ?? '',
-      bank: {
-        name: business?.bankName ?? '',
-        branch: business?.bankBranch ?? '',
-        accountName: business?.bankAccountName ?? '',
-        accountNumber: business?.bankAccountNumber ?? '',
-        swiftCode: business?.bankSwiftCode ?? '',
-      },
-      hasLogo: Boolean(business?.logoKey),
-    },
+    business: invoiceBusiness(business),
     items,
     totals,
   }

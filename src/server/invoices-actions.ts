@@ -24,6 +24,7 @@ import {
   getPublicInvoice,
   getInvoice,
   listInvoices,
+  loadInvoiceBusiness,
   setAdvancePaid,
   updateInvoice,
 } from './invoices'
@@ -47,10 +48,11 @@ export const getInvoiceFormContext = createServerFn()
   .middleware([requireAdmin])
   .handler(async () => {
     const db = createDb(env.DB)
-    const [clients, services, defaults] = await Promise.all([
+    const [clients, services, defaults, business] = await Promise.all([
       listActiveClients(db),
       listServices(db, 'active'),
       loadInvoiceDefaults(db),
+      loadInvoiceBusiness(db),
     ])
     return {
       clients: clients.map((c) => ({
@@ -67,6 +69,7 @@ export const getInvoiceFormContext = createServerFn()
         taxable: s.taxable,
       })),
       ...defaults,
+      business,
     }
   })
 

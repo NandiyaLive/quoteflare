@@ -149,7 +149,7 @@ describe('QuoteDocument', () => {
     })
     for (const text of [
       '>Project<',
-      'qd-intro',
+      'doc-intro',
       'Terms',
       'Valid until',
       '#Q',
