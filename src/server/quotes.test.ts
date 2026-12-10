@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { isCuid } from '#/lib/id'
+import { createPublicToken, isCuid } from '#/lib/id'
 import {
   DEFAULT_QUOTE_SECTIONS,
   quoteCreateSchema,
@@ -15,6 +15,7 @@ import {
 } from '#/lib/quotes'
 import { serviceSchema } from '#/lib/services'
 import {
+  MAX_QUOTE_REMINDERS_PER_RUN,
   sendQuoteEmails,
   sendQuoteReminders,
   sendQuoteResponseEmail,
@@ -901,6 +902,103 @@ describe('quote reminders', () => {
     expect(
       await sendQuoteReminders(db, deps, new Date('2026-07-24T00:00:00Z')),
     ).toEqual({ sent: 1, failed: 0 })
+  })
+
+  const addSentQuote = async (email: string, validUntil: string) => {
+    const [row] = await db
+      .insert(schema.quotes)
+      .values({
+        contactName: 'Jo',
+        contactEmail: email,
+        selection: [],
+        total: 100,
+        status: 'sent',
+        validUntil,
+        sentAt: '2026-06-01T00:00:00.000Z',
+        publicToken: createPublicToken(),
+      })
+      .returning({ id: schema.quotes.id })
+    return row.id
+  }
+  const logsOf = (quoteId: string) =>
+    db
+      .select()
+      .from(schema.emailLog)
+      .where(eq(schema.emailLog.quoteId, quoteId))
+  const remindedEvents = async (quoteId: string) =>
+    (await listQuoteEvents(db, quoteId)).filter((e) => e.type === 'reminded')
+
+  it('logs failures, keeps a pending row as a block and retries the rest', async () => {
+    await db.update(schema.settings).set({ sendReminders: true })
+    sentMail.length = 0
+    const failing = await addSentQuote('jo@example.com', '2026-06-30')
+    const interrupted = await addSentQuote('pat@example.com', '2026-06-30')
+    await db.insert(schema.emailLog).values({
+      quoteId: interrupted,
+      type: 'quote_reminder',
+      toAddress: 'pat@example.com',
+      status: 'pending',
+    })
+    const rejecting = {
+      ...deps,
+      fetcher: (async () =>
+        Response.json({ message: 'no' }, { status: 422 })) as typeof fetch,
+    }
+    const day = new Date('2026-06-28T00:00:00Z')
+
+    expect(await sendQuoteReminders(db, rejecting, day)).toEqual({
+      sent: 0,
+      failed: 1,
+    })
+    expect((await logsOf(failing)).map((l) => l.status)).toEqual(['failed'])
+    expect(await remindedEvents(failing)).toHaveLength(0)
+
+    expect(await sendQuoteReminders(db, deps, day)).toEqual({
+      sent: 1,
+      failed: 0,
+    })
+    expect((await logsOf(failing)).map((l) => l.status).sort()).toEqual([
+      'failed',
+      'sent',
+    ])
+    expect(await remindedEvents(failing)).toHaveLength(1)
+    expect(await logsOf(interrupted)).toHaveLength(1)
+    expect(await remindedEvents(interrupted)).toHaveLength(0)
+    expect(sentMail.map((m) => m.to[0])).toEqual(['jo@example.com'])
+  })
+
+  it('caps a run, tries fresh quotes first and leaves the rest for later', async () => {
+    await db.update(schema.settings).set({ sendReminders: true })
+    const failing: string[] = []
+    for (let i = 0; i < MAX_QUOTE_REMINDERS_PER_RUN; i++) {
+      failing.push(await addSentQuote('bad@example.com', '2026-06-28'))
+    }
+    // Invalid addresses are skipped without taking a slot.
+    for (let i = 0; i < MAX_QUOTE_REMINDERS_PER_RUN; i++) {
+      await addSentQuote('not an email', '2026-06-28')
+    }
+    const day = new Date('2026-06-28T00:00:00Z')
+    const picky = {
+      ...deps,
+      fetcher: (async (url: unknown, init?: RequestInit) =>
+        String(init?.body).includes('bad@example.com')
+          ? Response.json({ message: 'no' }, { status: 422 })
+          : deps.fetcher(url as string, init)) as typeof fetch,
+    }
+    expect(await sendQuoteReminders(db, picky, day)).toEqual({
+      sent: 0,
+      failed: MAX_QUOTE_REMINDERS_PER_RUN,
+    })
+
+    const fresh: string[] = []
+    for (let i = 0; i < 3; i++) {
+      fresh.push(await addSentQuote(`fresh${i}@example.com`, '2026-06-30'))
+    }
+    expect(await sendQuoteReminders(db, picky, day)).toEqual({
+      sent: 3,
+      failed: MAX_QUOTE_REMINDERS_PER_RUN - 3,
+    })
+    for (const id of fresh) expect(await remindedEvents(id)).toHaveLength(1)
   })
 })
 

@@ -10,7 +10,13 @@ import {
 import { eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
+import { createPublicToken } from '#/lib/id'
+import { MAX_REMINDERS_PER_RUN } from '#/lib/reminders'
+import { base64urlEncode, generateVapidKeys } from '#/lib/web-push'
+import { MAX_PUSH_DEVICES_PER_RUN } from '#/server/lead-push'
+import { MAX_QUOTE_REMINDERS_PER_RUN } from '#/server/quote-email'
 import { runDailyJobs } from './daily'
+import { MAX_SCHEDULE_CANDIDATES, MAX_SCHEDULES_PER_RUN } from './recurring'
 
 let db: Db
 let d1: D1Database
@@ -27,6 +33,11 @@ beforeAll(async () => {
 afterAll(() => dispose())
 
 beforeEach(async () => {
+  await db.delete(schema.emailLog)
+  await db.delete(schema.recurringSchedules)
+  await db.delete(schema.quotes)
+  await db.delete(schema.leads)
+  await db.delete(schema.pushSubscriptions)
   await db.delete(schema.invoices)
   await db.delete(schema.clients)
   const [client] = await db
@@ -140,7 +151,7 @@ describe('runDailyJobs', () => {
     expect((await runDailyJobs(env(), now)).markedOverdue).toBe(0)
   })
 
-  it('logs the error and rethrows when a step fails', async () => {
+  it('logs each failed step and rejects when every step fails', async () => {
     const failure = new Error('database unavailable')
     const broken = {
       ...env(),
@@ -153,11 +164,71 @@ describe('runDailyJobs', () => {
     }
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    await expect(runDailyJobs(broken, now)).rejects.toThrow(
-      'database unavailable',
+    const run = runDailyJobs(broken, now)
+    await expect(run).rejects.toThrow(AggregateError)
+    await expect(run).rejects.toThrow(/^8 steps failed: overdue, /)
+    expect(spy).toHaveBeenCalledWith('daily: overdue failed', failure)
+    expect(spy).toHaveBeenCalledWith(
+      'daily: recurring invoices failed',
+      failure,
     )
+    expect(spy).toHaveBeenCalledWith(
+      'daily: job failed',
+      expect.any(AggregateError),
+    )
+    spy.mockRestore()
+  })
+
+  it('runs the later steps when one fails and still rejects', async () => {
+    const failure = new Error('quotes table locked')
+    const failing = new Proxy(d1, {
+      get(target, prop) {
+        if (prop === 'batch') {
+          return (statements: D1PreparedStatement[]) => target.batch(statements)
+        }
+        if (prop !== 'prepare') return Reflect.get(target, prop)
+        return (query: string) => {
+          if (query.startsWith('update "quotes" set "status"')) throw failure
+          return target.prepare(query)
+        }
+      },
+    })
+    await db.delete(schema.settings)
+    await db.insert(schema.settings).values({
+      id: 'main',
+      businessName: 'Studio',
+      currency: 'LKR',
+      sendReminders: true,
+    })
+    await db
+      .update(schema.clients)
+      .set({ email: 'client@example.test' })
+      .where(eq(schema.clients.id, clientId))
+    const late = await addInvoice('A-1', 'sent', '2026-06-10')
+    await db
+      .update(schema.invoices)
+      .set({ publicToken: 'a'.repeat(32) })
+      .where(eq(schema.invoices.id, late))
+    await db.insert(schema.recurringSchedules).values({
+      clientId,
+      interval: 'monthly',
+      nextRunDate: '2026-06-15',
+      items: [{ description: 'Hosting', quantity: 1, unitPrice: 1000 }],
+    })
+    const fetcher = (async () => Response.json({ id: 're_1' })) as typeof fetch
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await expect(
+      runDailyJobs({ ...env(), DB: failing }, now, fetcher),
+    ).rejects.toBe(failure)
+
+    expect(spy).toHaveBeenCalledWith('daily: quote expiry failed', failure)
     expect(spy).toHaveBeenCalledWith('daily: job failed', failure)
     spy.mockRestore()
+    expect(await statusOf(late)).toBe('overdue')
+    const logs = await db.select().from(schema.emailLog)
+    expect(logs).toMatchObject([{ invoiceId: late, status: 'sent' }])
+    expect(await db.select().from(schema.invoices)).toHaveLength(2)
   })
 })
 
@@ -287,5 +358,232 @@ describe('lead digest', () => {
       (r) => r.status,
     )
     expect(statuses.sort()).toEqual(['failed', 'sent'])
+  })
+})
+
+describe('free plan budget', () => {
+  const LIMIT = 50
+
+  // Counts what the Workers Free plan counts: each statement run is one D1
+  // query, and a batch is one query however many statements it holds.
+  const countingD1 = (real: D1Database) => {
+    const counter = { queries: 0 }
+    const unwrap = new WeakMap<object, D1PreparedStatement>()
+    const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+      const proxy = new Proxy(statement, {
+        get(target, prop) {
+          if (prop === 'bind') {
+            return (...values: unknown[]) => wrap(target.bind(...values))
+          }
+          if (
+            prop === 'run' ||
+            prop === 'all' ||
+            prop === 'first' ||
+            prop === 'raw'
+          ) {
+            return (...args: unknown[]) => {
+              counter.queries++
+              return (target[prop] as (...a: unknown[]) => unknown)(...args)
+            }
+          }
+          const value = Reflect.get(target, prop)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      unwrap.set(proxy, statement)
+      return proxy
+    }
+    const d1 = {
+      prepare: (query: string) => wrap(real.prepare(query)),
+      batch: (statements: D1PreparedStatement[]) => {
+        counter.queries++
+        return real.batch(statements.map((s) => unwrap.get(s) ?? s))
+      },
+    } as unknown as D1Database
+    return { d1, counter }
+  }
+
+  const countingFetch = () => {
+    const counter = { fetches: 0 }
+    const fetcher = (async (input: RequestInfo | URL) => {
+      counter.fetches++
+      const url = String(input instanceof Request ? input.url : input)
+      if (url.startsWith('https://api.frankfurter.dev/')) {
+        return Response.json([
+          { quote: 'USD', rate: 0.0033 },
+          { quote: 'EUR', rate: 0.003 },
+        ])
+      }
+      if (url.startsWith('https://push.example.test/')) {
+        return new Response(null, { status: 201 })
+      }
+      return Response.json({ id: `re_${counter.fetches}` })
+    }) as typeof fetch
+    return { fetcher, counter }
+  }
+
+  const addDevice = async (name: string) => {
+    const pair = await crypto.subtle.generateKey(
+      { name: 'ECDH', namedCurve: 'P-256' },
+      true,
+      ['deriveBits'],
+    )
+    await db.insert(schema.pushSubscriptions).values({
+      endpoint: `https://push.example.test/${name}`,
+      p256dh: base64urlEncode(
+        new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)),
+      ),
+      auth: base64urlEncode(crypto.getRandomValues(new Uint8Array(16))),
+    })
+  }
+
+  // Backlog beyond each cap, small enough for one more run to clear.
+  const EXTRA = Math.min(2, MAX_SCHEDULES_PER_RUN)
+
+  const fillEveryStep = async () => {
+    await db.delete(schema.settings)
+    await db.insert(schema.settings).values({
+      id: 'main',
+      businessName: 'Studio',
+      email: 'owner@example.test',
+      currency: 'LKR',
+      approvedCurrencies: ['LKR', 'USD', 'EUR'],
+      sendReminders: true,
+      sendLeadDigest: true,
+    })
+
+    for (let i = 0; i < 40; i++) {
+      await db.insert(schema.quotes).values({
+        contactName: 'Old',
+        contactEmail: 'old@example.test',
+        selection: [],
+        total: 100,
+        status: 'sent',
+        validUntil: '2026-06-01',
+      })
+    }
+    for (let i = 0; i < MAX_QUOTE_REMINDERS_PER_RUN + EXTRA; i++) {
+      await db.insert(schema.quotes).values({
+        contactName: 'Jo',
+        contactEmail: `quote${i}@example.test`,
+        selection: [],
+        total: 100,
+        status: 'sent',
+        validUntil: '2026-06-17',
+        sentAt: '2026-05-18T00:00:00.000Z',
+        publicToken: createPublicToken(),
+      })
+    }
+
+    for (let i = 0; i < 3; i++) {
+      await db.insert(schema.leads).values({
+        platform: 'instagram',
+        handle: `lead_${i}`,
+        profileUrl: `https://www.instagram.com/lead_${i}/`,
+        profileKey: `instagram:lead_${i}`,
+        status: 'saved',
+        nextActionOn: '2026-06-15',
+      })
+    }
+    for (let i = 0; i < MAX_PUSH_DEVICES_PER_RUN + EXTRA; i++) {
+      await addDevice(`device${i}`)
+    }
+
+    for (let i = 0; i < MAX_REMINDERS_PER_RUN + EXTRA; i++) {
+      const [client] = await db
+        .insert(schema.clients)
+        .values({ name: `C${i}`, email: `invoice${i}@example.test` })
+        .returning()
+      const [invoice] = await db
+        .insert(schema.invoices)
+        .values({
+          number: `R-${i}`,
+          clientId: client.id,
+          status: 'sent',
+          issueDate: '2026-06-01',
+          dueDate: '2026-06-17',
+          currency: 'LKR',
+          publicToken: createPublicToken(),
+        })
+        .returning()
+      await db.insert(schema.invoiceItems).values({
+        invoiceId: invoice.id,
+        description: 'Work',
+        quantity: 1,
+        unitPrice: 10000,
+      })
+    }
+
+    await db
+      .update(schema.clients)
+      .set({ email: 'client@example.test' })
+      .where(eq(schema.clients.id, clientId))
+    // Older and broken, so they fail first in every run: each costs a query.
+    for (let i = 0; i < MAX_SCHEDULE_CANDIDATES - MAX_SCHEDULES_PER_RUN; i++) {
+      await db.insert(schema.recurringSchedules).values({
+        clientId,
+        interval: 'monthly',
+        nextRunDate: '2026-01-01',
+        autoSend: true,
+        items: [{ description: 'Bad', quantity: 0, unitPrice: 100 }],
+      })
+    }
+    for (let i = 0; i < MAX_SCHEDULES_PER_RUN + EXTRA; i++) {
+      await db.insert(schema.recurringSchedules).values({
+        clientId,
+        interval: 'monthly',
+        nextRunDate: '2026-06-15',
+        autoSend: true,
+        items: [
+          { description: 'Hosting', quantity: 2, unitPrice: 150000 },
+          { description: 'Domain', quantity: 1, unitPrice: 50000 },
+        ],
+      })
+    }
+  }
+
+  it('stays within 50 D1 queries and 50 fetches and leaves the rest for the next run', async () => {
+    await fillEveryStep()
+    const vapid = await generateVapidKeys()
+    const { d1: counted, counter } = countingD1(d1)
+    const dailyEnv = {
+      ...env(),
+      DB: counted,
+      VAPID_PUBLIC_KEY: vapid.publicKey,
+      VAPID_PRIVATE_KEY: vapid.privateKey,
+    }
+
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const resend = countingFetch()
+    const first = await runDailyJobs(dailyEnv, now, resend.fetcher)
+
+    expect(first).toMatchObject({
+      quotesExpired: 40,
+      quoteRemindersSent: MAX_QUOTE_REMINDERS_PER_RUN,
+      leadDigestSent: true,
+      leadPushSent: MAX_PUSH_DEVICES_PER_RUN,
+      remindersSent: MAX_REMINDERS_PER_RUN,
+      recurringCreated: MAX_SCHEDULES_PER_RUN,
+      recurringSent: MAX_SCHEDULES_PER_RUN,
+    })
+    expect(counter.queries).toBeLessThanOrEqual(LIMIT)
+    expect(resend.counter.fetches).toBeLessThanOrEqual(LIMIT)
+
+    counter.queries = 0
+    const again = countingFetch()
+    const second = await runDailyJobs(dailyEnv, now, again.fetcher)
+
+    expect(second).toMatchObject({
+      quotesExpired: 0,
+      quoteRemindersSent: EXTRA,
+      leadDigestSent: false,
+      leadPushSent: EXTRA,
+      remindersSent: EXTRA,
+      recurringCreated: EXTRA,
+      recurringSent: EXTRA,
+    })
+    expect(counter.queries).toBeLessThanOrEqual(LIMIT)
+    expect(again.counter.fetches).toBeLessThanOrEqual(LIMIT)
+    spy.mockRestore()
   })
 })

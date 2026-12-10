@@ -4,7 +4,7 @@ import type { InvoiceEmailTemplate } from './email-template'
 export const REMINDER_TYPES = ['due_soon', 'overdue_3', 'overdue_10'] as const
 export type ReminderType = (typeof REMINDER_TYPES)[number]
 
-export const MAX_REMINDERS_PER_RUN = 40
+export const MAX_REMINDERS_PER_RUN = 20
 
 export const REMINDER_TEMPLATES: Record<ReminderType, InvoiceEmailTemplate> = {
   due_soon: {
