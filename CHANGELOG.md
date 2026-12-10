@@ -2,6 +2,39 @@
 
 All notable changes are listed here, newest first. Versions follow semver.
 
+## 1.9.0 - 2026-12-10
+
+Commits `06ff862` to the release commit.
+
+### Added
+
+- Quotes are laid out as documents. The admin page, the public page at `/q/$token` and the PDF share the layout, and the quote editor shows a live preview.
+- Quotes have a company, project title and subtitle, intro and terms. Items have a details line and can be marked optional. Optional items show a price but count toward no total and are left off the invoice.
+- "Show on quote" switches that turn parts of one quote on or off. The server leaves hidden parts out of what the public page receives.
+- Phone, signer name and default quote terms in settings.
+- A Print button on the admin quote page.
+- The MCP `get_quote` and `update_quote` tools cover the new text fields.
+- `DAILY_RECURRING_LIMIT`, `DAILY_INVOICE_REMINDER_LIMIT`, `DAILY_QUOTE_REMINDER_LIMIT` and `DAILY_PUSH_DEVICE_LIMIT` set the per-run caps of the daily job.
+
+### Changed
+
+- The daily job's default caps are lower so that a run fits the Workers Free plan: 2 recurring invoices (was 5), 20 invoice reminders (was 40), 10 quote reminders (was 20) and 5 push devices.
+- Quotes from the calculator now keep each service's description and show it as the item's details.
+- Changing a text field the client sees on a sent or expired quote through MCP now needs approval.
+
+### Fixed
+
+- The daily job runs every step even when an earlier one fails, and due schedules of archived clients no longer fill a run.
+- Accepting or declining is refused if the quote changed after the client loaded it.
+- A declined quote can no longer be turned into an invoice through MCP.
+- Dismissing 100 quotes at once stays within D1's limit of 100 bound values.
+- The `DAILY_*` examples in `wrangler.toml` are commented out. As uncommented lines they landed in `[observability.issues]` and Wrangler warned about unknown fields.
+
+### Upgrading
+
+- Apply migration `0030` with `bun run db:migrate:remote` before you deploy. It adds columns to `quotes` and `settings`.
+- If you have more than a few due items a day and are on a paid plan, raise the `DAILY_*` vars. See "Daily job limits" in `docs/guide.md`.
+
 ## 1.8.0 - 2026-12-06
 
 Commits `b8419e7` to `ab0e301`.

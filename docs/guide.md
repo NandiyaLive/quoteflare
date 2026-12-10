@@ -136,6 +136,18 @@ The file format is shown in `scripts/services.example.json`. Categories, option 
 
 `db:seed` loads the generic catalogue in `src/db/seed-services.json`. Keep your own catalogue in `local/services.json`, which git ignores, and import it with `bun run services:import local/services.json`.
 
+## Quotes
+
+A quote is laid out as a document, and the editor shows a preview of it as you type. The admin page, the public page at `/q/<token>` and the PDF all use the same layout. "Print" on the admin page and "Download PDF" on the public page open the browser's print dialog.
+
+Each quote can hold a company, a project title and subtitle, an intro paragraph and terms (one per line). An item can have a details line and can be marked optional. Optional items are listed with their prices, but no total counts them and they are left off the invoice.
+
+"Show on quote" turns parts of the layout on or off for one quote: the logo, business email, phone and address, client company and email, project, date, validity date, intro, item details, tax line, optional extras, terms and signature block. The public page does not receive a hidden part at all. Business address and client email start off.
+
+The phone number, signer name and default terms are set in `/admin/settings`. A new quote copies the default terms.
+
+A client's answer applies to the version of the quote they saw. If you change the quote while their page is open, accepting or declining is refused and the page reloads the new version. A declined or dismissed quote cannot be turned into an invoice.
+
 ## Saving leads
 
 `/admin/leads/new` saves a profile from a shared link. It reads `url` and `text` from the query string, parses whichever holds a profile link, and shows the platform and handle. A profile that is already saved opens its lead with an "Already saved" message. Anything that is not a profile link shows an error and a field to correct it.
@@ -337,7 +349,7 @@ No result contains a public link token, a key hash, push subscription keys, the 
 | `change_invoice_status`     | Marks an invoice paid or void                          | invoices write                         |
 | `set_advance_paid`          | Marks an advance paid or unpaid. Always needs approval | invoices write                         |
 | `create_quote`              | Adds a quote. With `leadId`, wins the lead             | quotes write, and leads write for that |
-| `update_quote`              | Changes the items, discount or note                    | quotes write                           |
+| `update_quote`              | Changes the items, discount, note or quote text        | quotes write                           |
 | `dismiss_quotes`            | Dismisses quotes                                       | quotes write                           |
 | `reopen_quote`              | Reopens a dismissed quote                              | quotes write                           |
 | `convert_quote_to_invoice`  | Makes a draft invoice, and the client if needed        | quotes, invoices and clients write     |
@@ -381,7 +393,7 @@ These could lead to an email to a client, or change how you are paid or how much
 - Creating or editing a recurring schedule with auto send on, or resuming one. Turning auto send off runs at once.
 - Restoring a client who has an active auto send schedule.
 - Changing a client's email address.
-- Changing the items or discount of a sent or expired quote. A change to the admin note alone runs at once.
+- Changing the items, discount or a text field the client sees (company, project title and subtitle, intro, terms) on a sent or expired quote. A change to the admin note alone runs at once.
 - Setting, changing or clearing an invoice's notes or payment link.
 - Every `set_advance_paid` call.
 

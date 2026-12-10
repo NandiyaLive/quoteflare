@@ -19,6 +19,7 @@ It does not take payments. Invoices carry a status that you set yourself.
 
 - **Pricing calculator.** A public page where a visitor picks services, options and quantities. The server recomputes the total from current prices, so the client cannot change it. Turnstile guards the submit.
 - **Service catalogue.** Categories, fixed or custom pricing, weekly to yearly billing, option groups, required services and packages. Import a catalogue from JSON.
+- **Quote documents.** Write a quote with a project title, intro, terms and optional extras, choose which parts the client sees, and print it or save it as a PDF.
 - **Quotes to invoices.** Convert a submitted quote into an invoice. Invoice numbers follow `<prefix>-YYYY-NNNN`, and the prefix defaults to `INV`. Advance payments are supported.
 - **Email through Resend.** Send an invoice with a link to a public page at `/i/<token>`. A webhook records delivery, bounces and complaints.
 - **Reminders.** A daily cron job marks unpaid invoices overdue. It also emails clients before and after an invoice is due, which is off by default.
