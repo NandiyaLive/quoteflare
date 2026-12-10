@@ -70,7 +70,6 @@ async function importSigningKey(keys: VapidKeys) {
   )
 }
 
-/** Builds the `Authorization` header value for one push service origin. */
 export async function vapidAuthorization(
   endpoint: string,
   subject: string,

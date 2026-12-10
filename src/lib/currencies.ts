@@ -23,10 +23,6 @@ export const formatConverted = (minor: number, currency: string) =>
 /** Currency a customer views amounts in and the rate from the base currency. */
 export type DisplayCurrency = { currency: string; rate: number }
 
-/**
- * The display currency stored on a quote, or null when the customer saw the
- * base currency.
- */
 export const displayOf = (row: {
   displayCurrency: string | null
   displayRate: number | null

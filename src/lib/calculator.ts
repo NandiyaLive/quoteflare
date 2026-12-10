@@ -90,7 +90,6 @@ export function includedServiceIds(catalog: CalculatorCatalog): Set<string> {
   return ids
 }
 
-/** The selection a quote starts from before the customer picks anything. */
 export function baseState(catalog: CalculatorCatalog): CalculatorState {
   let state: CalculatorState = {}
   for (const service of catalog.services) {
@@ -150,9 +149,8 @@ export function restoreSaved(
 }
 
 /**
- * Builds the selection a package starts from. Services that are no longer
- * in the catalog and options that no longer exist are skipped, and required
- * and always included services are pulled in.
+ * Skips services and options no longer in the catalog, and pulls in required
+ * and always included services.
  */
 export function stateForPackage(
   catalog: CalculatorCatalog,
@@ -272,7 +270,6 @@ export function evaluate(
   return { breakdown: result, problems }
 }
 
-/** The services and options a package starts a selection with. */
 export const packageSelections = (
   catalog: CalculatorCatalog,
   pkg: CalculatorPackage,
@@ -288,11 +285,7 @@ export type PriceSelectionsResult =
   | { ok: false; reason: 'requires'; error: string }
   | { ok: false; reason: 'invalid'; errors: PricingError[] }
 
-/**
- * Prices a visitor's selection. Adds the always included services that are
- * missing, then checks that every required service is chosen. The public form
- * and the price preview both use it.
- */
+/** Adds missing always included services, then checks every required service is chosen. */
 export function priceSelections(
   catalog: CalculatorCatalog,
   chosenSelections: PricingSelection[],

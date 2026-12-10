@@ -81,12 +81,10 @@ type CalculatorValue = {
   /** The currency prices are shown in. Quotes are always issued in `catalog.currency`. */
   displayCurrency: string
   setDisplayCurrency: (currency: string) => void
-  /** Formats base-currency cents in the display currency. */
   money: (minor: number) => string
   choose: (target: string) => void
   toggle: (id: string, checked: boolean) => void
   change: (id: string, patch: Partial<ChosenService>) => void
-  /** Empties the selection and forgets the chosen package. */
   reset: () => void
   /** Quotes saved in this browser, newest first. */
   localQuotes: LocalQuote[]

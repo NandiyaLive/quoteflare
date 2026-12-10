@@ -18,11 +18,7 @@ export type ConfirmOptions = {
   destructive?: boolean
 }
 
-/**
- * Returns a stable `confirm` function that opens a dialog and resolves to
- * true when the user confirms, false when they cancel or dismiss it. Render
- * `dialog` once in the component's output.
- */
+/** Resolves true on confirm and false on cancel or dismiss. Render `dialog` once. */
 export function useConfirm() {
   const [options, setOptions] = useState<ConfirmOptions | null>(null)
   const resolver = useRef<((ok: boolean) => void) | null>(null)

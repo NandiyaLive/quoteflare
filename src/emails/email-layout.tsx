@@ -19,10 +19,6 @@ type EmailLayoutProps = {
   children: ReactNode
 }
 
-/**
- * The shell every email shares: wordmark, heading, content, footer. An email
- * supplies its heading and content and nothing else.
- */
 export function EmailLayout({
   businessName,
   preview,

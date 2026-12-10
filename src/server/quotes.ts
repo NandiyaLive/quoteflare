@@ -171,7 +171,6 @@ export const quoteBusiness = (row: BusinessRow | undefined) => ({
   hasLogo: Boolean(row?.logoKey),
 })
 
-/** What the quote editor needs besides the quote: pickers, preview details and defaults. */
 export async function loadQuoteEditorContext(db: Db) {
   const [clients, services, row] = await Promise.all([
     listActiveClients(db),
@@ -536,7 +535,6 @@ export type PublicQuote = {
     validUntil: string | null
     taxRateBps: number
     currency: string
-    /** Currency and rate the customer saw when they requested the quote. */
     display: DisplayCurrency | null
     total: number
     clientEmail: string
@@ -658,7 +656,6 @@ export async function respondToQuote(
   }
 }
 
-/** Marks sent quotes past their validity date as expired. */
 export async function expireQuotes(db: Db, today: string): Promise<number> {
   const rows = await db
     .update(quotes)
@@ -873,7 +870,6 @@ async function findRecentDuplicate(
 
 const DISMISSABLE_STATUSES = ['new', 'sent', 'expired', 'declined'] as const
 
-/** Dismisses the quotes that can be dismissed and returns their IDs. */
 export async function dismissQuotes(db: Db, ids: string[]): Promise<string[]> {
   const rows = await db
     .update(quotes)

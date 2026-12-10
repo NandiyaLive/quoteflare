@@ -13,7 +13,6 @@ export function InvoiceTotalsList({
   currency: string
   taxRateBps: number
   advance?: InvoiceAdvance | null
-  /** Shows amounts in this currency, with a note giving the base total. */
   display?: DisplayCurrency | null
 }) {
   const money = moneyIn(currency, display)

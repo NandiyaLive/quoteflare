@@ -15,11 +15,9 @@ const TOKEN = 'Takes the secret link token.'
 const PUSH = "Needs a subscription made by that device's browser."
 
 const COVERAGE: Record<string, Coverage> = {
-  // Overview and identity
   getAdminIdentity: { tools: ['whoami'] },
   getOverview: { tools: ['get_overview'] },
 
-  // Clients
   getClients: { tools: ['list_clients'] },
   getClientDetail: { tools: ['get_client'] },
   saveClientAction: { tools: ['create_client', 'update_client'] },
@@ -27,7 +25,6 @@ const COVERAGE: Record<string, Coverage> = {
     tools: ['archive_client', 'restore_client'],
   },
 
-  // Invoices
   getInvoices: { tools: ['list_invoices'] },
   getInvoiceDetail: { tools: ['get_invoice'] },
   getInvoiceFormContext: {
@@ -41,7 +38,6 @@ const COVERAGE: Record<string, Coverage> = {
   sendInvoiceEmailAction: { without: SENDING },
   getPublicInvoiceAction: { without: TOKEN },
 
-  // Quotes
   getQuotes: { tools: ['list_quotes', 'export_quotes_csv'] },
   getQuoteDetail: { tools: ['get_quote'] },
   getQuoteSchedulePrefillAction: {
@@ -63,7 +59,6 @@ const COVERAGE: Record<string, Coverage> = {
   },
   getPublicQuoteAction: { without: TOKEN },
 
-  // Recurring
   getSchedules: { tools: ['list_recurring_schedules'] },
   getScheduleDetail: { tools: ['get_recurring_schedule'] },
   getRecurringFormContext: {
@@ -76,7 +71,6 @@ const COVERAGE: Record<string, Coverage> = {
     tools: ['pause_recurring_schedule', 'resume_recurring_schedule'],
   },
 
-  // Leads
   getLeads: { tools: ['list_leads'] },
   getLeadDetail: { tools: ['get_lead'] },
   findLeadAction: { tools: ['find_lead'] },
@@ -86,7 +80,6 @@ const COVERAGE: Record<string, Coverage> = {
   leadAction: { tools: ['apply_lead_action'] },
   makeClientFromLeadAction: { tools: ['make_client_from_lead'] },
 
-  // Services and packages
   getServices: { tools: ['list_services', 'get_service'] },
   getPackages: { tools: ['list_packages', 'get_package'] },
   getCalculatorCatalog: { tools: ['preview_calculator'] },
@@ -105,7 +98,6 @@ const COVERAGE: Record<string, Coverage> = {
     tools: ['save_package_categories'],
   },
 
-  // Approvals
   getApprovals: { tools: ['list_approvals'] },
   getApprovalDetail: { tools: ['get_approval'] },
   getPendingApprovalCount: { tools: ['list_approvals'] },
@@ -121,7 +113,6 @@ const COVERAGE: Record<string, Coverage> = {
   updateInvoiceEmailTemplate: { without: SETTINGS },
   uploadLogo: { without: SETTINGS },
 
-  // Left without a tool
   getApiKeys: { without: KEYS },
   getMcpWrites: {
     without: 'The record of what keys changed is for the admin.',

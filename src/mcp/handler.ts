@@ -105,7 +105,6 @@ async function serveMcp(
   return uncached
 }
 
-/** Serves `/api/mcp` to a caller with an API key in a bearer header. */
 export function handleMcp(request: Request, env: Env, options: Options = {}) {
   const now = options.now ?? (() => new Date())
   return serveMcp(

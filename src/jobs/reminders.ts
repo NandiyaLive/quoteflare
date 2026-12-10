@@ -38,12 +38,9 @@ export interface ReminderResult {
 const NONE: ReminderResult = { sent: 0, failed: 0 }
 
 /**
- * Sends the reminders that are due today. A log row that is not `failed`
- * blocks a repeat, including a `pending` row left by an interrupted run,
- * because a missed reminder is better than a duplicate.
- *
- * The free plan allows 50 subrequests per invocation, so the log rows are
- * written in two batches and only the Resend calls are made one per email.
+ * A log row that is not `failed` blocks a repeat, even a `pending` one from an
+ * interrupted run: a missed reminder beats a duplicate. The free plan allows
+ * 50 subrequests per invocation, so only the Resend calls go one per email.
  */
 export async function sendDueReminders(
   db: Db,

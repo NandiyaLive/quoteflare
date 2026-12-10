@@ -221,7 +221,6 @@ const items = [{ description: 'Design', quantity: 2, unitPrice: '1250.50' }]
 type Case = {
   tool: string
   args: Record<string, unknown>
-  /** Whether the change was made. */
   applied: () => Promise<boolean>
   /** Changes a record the request touches, but not as the request would. */
   touch: () => Promise<void>
@@ -465,7 +464,6 @@ function oncePerRow(name: string, title: string, test: () => Promise<void>) {
   if (!SAME_ROW.has(name)) it(title, test)
 }
 
-/** Asks for the change and returns the request's ID. */
 async function ask(test: Case) {
   const result = await call(client, test.tool, test.args)
   expect(result.isError).toBe(false)

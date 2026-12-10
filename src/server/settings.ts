@@ -82,7 +82,6 @@ export async function loadSettings(db: Db) {
   return { values, logoKey: row.logoKey }
 }
 
-/** What a new invoice starts from. */
 export async function loadInvoiceDefaults(db: Db, fetcher?: typeof fetch) {
   const row = await db.query.settings.findFirst()
   const currency = row?.currency ?? DEFAULT_CURRENCY
