@@ -28,9 +28,11 @@ export const Route = createFileRoute('/q/$token/')({
     if (!quote) throw notFound()
     return quote
   },
-  head: () => ({
+  head: ({ loaderData }) => ({
     meta: [
-      { title: 'Quote' },
+      {
+        title: loaderData?.quote.number || 'Quote',
+      },
       { name: 'robots', content: 'noindex, nofollow' },
     ],
   }),

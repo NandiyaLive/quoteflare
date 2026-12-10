@@ -6,10 +6,11 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { getQuoteDetail } from '#/server/quote-actions'
-import { EyeIcon, ExternalLinkIcon } from 'lucide-react'
+import { ExternalLinkIcon, PrinterIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useConfirm } from '@/components/common/confirm-dialog'
 import BackButton from '@/components/common/back-button'
+import { PrintPortal, printPortal } from '@/components/common/print-portal'
 import PageHeader from '@/components/common/page-header'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -188,7 +189,7 @@ function QuotePage() {
   }
 
   return (
-    <div className="flex w-full max-w-[calc(820px+2rem+1.5rem+24rem)] flex-col gap-8">
+    <div className="flex w-full flex-col gap-8">
       <PageHeader
         back={
           <BackButton
@@ -241,17 +242,10 @@ function QuotePage() {
         {breakdown && (
           <Button
             variant="outline"
-            nativeButton={false}
-            render={
-              <a
-                href={`/admin/quotes/${quote.id}/preview`}
-                target="_blank"
-                rel="noreferrer"
-              />
-            }
+            onClick={() => printPortal(quote.number ?? quote.id)}
           >
-            <EyeIcon data-icon="inline-start" />
-            Preview
+            <PrinterIcon data-icon="inline-start" />
+            Print
           </Button>
         )}
         {canDismiss && (
@@ -304,17 +298,11 @@ function QuotePage() {
           </Button>
         )}
       </PageHeader>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,calc(820px+2rem))_minmax(18rem,24rem)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         <Card>
-          <CardHeader>
-            <CardTitle>Quote</CardTitle>
-          </CardHeader>
           <CardContent className="flex flex-col gap-6">
             {breakdown ? (
-              <div
-                data-testid="quote-preview"
-                className="overflow-x-auto **:data-quote-doc:mx-0"
-              >
+              <div data-testid="quote-preview" className="overflow-x-auto">
                 {quoteDocument}
               </div>
             ) : (
@@ -458,6 +446,7 @@ function QuotePage() {
           )}
         </div>
       </div>
+      {quoteDocument && <PrintPortal>{quoteDocument}</PrintPortal>}
       {dialog}
     </div>
   )
