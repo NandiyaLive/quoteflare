@@ -549,9 +549,10 @@
   }
 }
 
-/* Tighter print spacing for invoices, so a 10-line invoice fits one A4 page. The layout stays the same as on screen. */
+/* Tighter print spacing for invoices and estimates, so ten or more lines fit one A4 page. The layout stays the same as on screen. */
 @media print {
-  [data-doc='invoice'] {
+  [data-doc='invoice'],
+  [data-doc='estimate'] {
     line-height: 1.35;
 
     & .doc-header {

@@ -116,7 +116,7 @@ export function ServiceCard({
               {included && <Badge>Included</Badge>}
               {!service.taxable && <Badge variant="outline">No tax</Badge>}
               {service.requires.length > 0 && (
-                <Badge variant="outline">Includes {requires.join(', ')}</Badge>
+                <Badge variant="outline">Adds {requires.join(', ')}</Badge>
               )}
             </div>
             {service.note && (

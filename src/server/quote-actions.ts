@@ -1,3 +1,4 @@
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { loadToday } from './settings'
 import { createServerFn } from '@tanstack/react-start'
 import {
@@ -53,9 +54,16 @@ import {
 } from './quote-email'
 import { verifyTurnstile } from './turnstile'
 
-export const getQuoteConfig = createServerFn().handler(() => ({
-  turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? '',
-}))
+// Public. The business fields are the ones a sent quote's header already shows.
+export const getQuoteConfig = createServerFn().handler(async () => {
+  const row = await createDb(env.DB).query.settings.findFirst()
+  const { name, email, phone, hasLogo } = quoteBusiness(row)
+  return {
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? '',
+    business: { name, email, phone, hasLogo },
+    timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
+  }
+})
 
 // The framework parses the body before the handler runs, so measure what it
 // produced. A Content-Length check misses chunked requests.

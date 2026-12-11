@@ -1,12 +1,12 @@
 import { getQuoteConfig } from '#/server/quote-actions'
-import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
-import { format } from 'date-fns'
 import { CheckCircle2Icon, DownloadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { PrintPortal, printPortal } from '@/components/common/print-portal'
 import { Turnstile } from '@/components/common/turnstile'
+import { QuoteDocument } from '@/components/quote/quote-document'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,27 +25,42 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { quoteFormSchema } from '#/lib/quotes'
+import { quoteFormSchema, quoteSections } from '#/lib/quotes'
 import { submitQuoteAction } from '#/server/quote-actions'
 import {
   clearSavedCalculator,
   useCalculator,
 } from '../-components/calculator-context'
 import { callAction } from '#/lib/action-errors'
-import { bpsToPercent } from '#/lib/decimal'
-import { BILLING_LABELS } from '#/lib/services'
+import { localToday } from '#/lib/leads'
 
 export const Route = createFileRoute('/_site/_calculator/review/')({
   loader: () => getQuoteConfig(),
   component: ReviewPage,
 })
 
+const ESTIMATE_SECTIONS = quoteSections({
+  itemDetails: false,
+  signature: false,
+})
+
 function ReviewPage() {
-  const { turnstileSiteKey } = Route.useLoaderData()
-  const { catalog, state, evaluation, displayCurrency, money } = useCalculator()
+  const { turnstileSiteKey, business, timeZone } = Route.useLoaderData()
+  const {
+    catalog,
+    state,
+    evaluation,
+    displayCurrency,
+    reset,
+    sentTo,
+    setSentTo,
+  } = useCalculator()
+  const navigate = useNavigate()
   const [token, setToken] = useState('')
   const [widgetKey, setWidgetKey] = useState(0)
-  const [sent, setSent] = useState(false)
+
+  // Leaving the step brings the form and the step tabs back.
+  useEffect(() => () => setSentTo(null), [setSentTo])
 
   const selections = catalog.services.flatMap((service) => {
     const choice = state[service.id]
@@ -59,9 +74,18 @@ function ReviewPage() {
     ]
   })
   const hasProblems = Object.keys(evaluation.problems).length > 0
+  const unpriced = catalog.services
+    .filter((service) => evaluation.problems[service.id])
+    .map((service) => service.name)
 
   const form = useForm({
-    defaultValues: { name: '', email: '', message: '', website: '' },
+    defaultValues: {
+      name: '',
+      email: '',
+      phone: '',
+      message: '',
+      website: '',
+    },
     validators: { onSubmit: quoteFormSchema },
     onSubmit: async ({ value }) => {
       if (!token) {
@@ -91,7 +115,7 @@ function ReviewPage() {
       if (result.ok) {
         toast.success('Quote request sent.')
         clearSavedCalculator()
-        setSent(true)
+        setSentTo(value.email.trim())
         return
       }
       toast.error(result.error)
@@ -100,20 +124,30 @@ function ReviewPage() {
     },
   })
 
-  if (sent) {
+  if (sentTo) {
     return (
       <Alert data-testid="quote-confirmation">
         <CheckCircle2Icon />
         <AlertTitle>Quote request sent</AlertTitle>
-        <AlertDescription>
-          Thank you. We sent a copy to your email address and will reply there.
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <p>Thank you. We sent a copy to {sentTo} and will reply there.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              reset()
+              void navigate({ to: '/' })
+            }}
+          >
+            Start a new estimate
+          </Button>
         </AlertDescription>
       </Alert>
     )
   }
 
   const text = (
-    name: 'name' | 'email',
+    name: 'name' | 'email' | 'phone',
     label: string,
     props: React.ComponentProps<typeof Input> = {},
   ) => (
@@ -142,6 +176,42 @@ function ReviewPage() {
 
   const blocked =
     selections.length === 0 || hasProblems || turnstileSiteKey === ''
+
+  const estimate = (clientName: string) => (
+    <QuoteDocument
+      title="Estimate"
+      business={{ ...business, address: '', signerName: '' }}
+      quote={{
+        number: null,
+        clientName,
+        clientEmail: '',
+        clientCompany: '',
+        projectTitle: '',
+        projectSubtitle: '',
+        intro: [
+          'This is an estimate. The final price is confirmed in your quote.',
+          unpriced.length > 0 &&
+            `Not priced yet, so left out: ${unpriced.join(', ')}.`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        terms: '',
+        date: localToday(new Date(), timeZone),
+        validUntil: null,
+        taxRateBps: catalog.taxRateBps,
+        currency: catalog.currency,
+        display:
+          displayCurrency === catalog.currency
+            ? null
+            : {
+                currency: displayCurrency,
+                rate: catalog.rates[displayCurrency],
+              },
+      }}
+      sections={ESTIMATE_SECTIONS}
+      breakdown={evaluation.breakdown}
+    />
+  )
 
   return (
     <Card>
@@ -178,6 +248,10 @@ function ReviewPage() {
             )}
             {text('name', 'Name', { autoComplete: 'name' })}
             {text('email', 'Email', { type: 'email', autoComplete: 'email' })}
+            {text('phone', 'Phone or WhatsApp (optional)', {
+              type: 'tel',
+              autoComplete: 'tel',
+            })}
             <form.Field name="message">
               {(field) => {
                 const errors = field.state.meta.errors
@@ -237,95 +311,32 @@ function ReviewPage() {
             selector={(s) => ({
               submitting: s.isSubmitting,
               name: s.values.name.trim(),
-              email: s.values.email.trim(),
             })}
           >
-            {({ submitting, name, email }) => (
-              <div className="flex items-center gap-2">
-                <Button type="submit" disabled={blocked || submitting}>
-                  {submitting ? 'Sending...' : 'Send quote request'}
+            {({ submitting, name }) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="submit"
+                  disabled={blocked || submitting || !token}
+                >
+                  {submitting
+                    ? 'Sending...'
+                    : turnstileSiteKey && !token
+                      ? 'Checking...'
+                      : 'Send quote request'}
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={selections.length === 0 || !name || !email}
-                  onClick={() => printPortal()}
+                  disabled={selections.length === 0}
+                  onClick={() => printPortal('Estimate')}
                 >
                   <DownloadIcon data-icon="inline-start" />
                   Download PDF
                 </Button>
-                <PrintPortal className="p-8 text-sm">
-                  <h1 className="text-2xl font-semibold">Quote estimate</h1>
-                  <p className="mt-2">
-                    Prepared for {name} ({email})
-                  </p>
-                  <p className="text-muted-foreground">
-                    {format(new Date(), 'd MMM yyyy')}
-                  </p>
-                  <table className="mt-6 w-full">
-                    <thead>
-                      <tr className="border-b text-left">
-                        <th className="py-2">Service</th>
-                        <th className="py-2 text-right">Qty</th>
-                        <th className="py-2 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {evaluation.breakdown.lines.map((line) => (
-                        <tr key={line.serviceId} className="border-b">
-                          <td className="py-2">{line.name}</td>
-                          <td className="py-2 text-right">{line.quantity}</td>
-                          <td className="py-2 text-right">
-                            {money(line.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <dl className="mt-4 ml-auto flex w-64 flex-col gap-1">
-                    <div className="flex justify-between">
-                      <dt>Subtotal</dt>
-                      <dd>{money(evaluation.breakdown.subtotal)}</dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt>Tax ({bpsToPercent(catalog.taxRateBps)}%)</dt>
-                      <dd>{money(evaluation.breakdown.taxAmount)}</dd>
-                    </div>
-                    <div className="flex justify-between text-base font-semibold">
-                      <dt>Total</dt>
-                      <dd>{money(evaluation.breakdown.total)}</dd>
-                    </div>
-                  </dl>
-                  {evaluation.breakdown.recurring.lines.length > 0 && (
-                    <div className="mt-6">
-                      <p className="font-medium">Recurring charges</p>
-                      <dl className="mt-2 flex flex-col gap-1">
-                        {evaluation.breakdown.recurring.lines.map((line) => (
-                          <div
-                            key={line.serviceId}
-                            className="flex justify-between"
-                          >
-                            <dt>
-                              {line.name} (
-                              {BILLING_LABELS[line.billing].toLowerCase()})
-                            </dt>
-                            <dd>{money(line.amount)}</dd>
-                          </div>
-                        ))}
-                        <div className="flex justify-between font-medium">
-                          <dt>Recurring total</dt>
-                          <dd>{money(evaluation.breakdown.recurring.total)}</dd>
-                        </div>
-                      </dl>
-                    </div>
-                  )}
-                  {displayCurrency !== catalog.currency && (
-                    <p className="mt-6 text-xs text-muted-foreground">
-                      Converted from {catalog.currency} at today&apos;s rate.
-                      The final quote is issued in {catalog.currency}.
-                    </p>
-                  )}
-                </PrintPortal>
+                {selections.length > 0 && (
+                  <PrintPortal>{estimate(name)}</PrintPortal>
+                )}
               </div>
             )}
           </form.Subscribe>

@@ -81,6 +81,7 @@ export const quoteDetailsSchema = z.object({
 })
 
 export const quoteFormSchema = quoteDetailsSchema.extend({
+  phone: phoneSchema,
   website: z.string().max(200),
 })
 

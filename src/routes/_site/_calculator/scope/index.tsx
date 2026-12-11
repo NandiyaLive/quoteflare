@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { CalculatorCatalog, CalculatorService } from '#/lib/calculator'
 import { useCalculator } from '../-components/calculator-context'
 import { ALL_CATEGORIES, CategoryFilter } from '../-components/category-filter'
@@ -32,6 +33,7 @@ function groupByCategory(catalog: CalculatorCatalog): Section[] {
 function ScopeStep() {
   const { catalog, state, evaluation, toggle, change } = useCalculator()
   const [category, setCategory] = useState(ALL_CATEGORIES)
+  const [selectedOnly, setSelectedOnly] = useState(false)
   const sections = useMemo(() => groupByCategory(catalog), [catalog])
   const names = useMemo(
     () => new Map(catalog.services.map((s) => [s.id, s.name])),
@@ -46,14 +48,40 @@ function ScopeStep() {
     )
   }
 
-  const shown =
+  const selectedCount = catalog.services.filter((s) => state[s.id]).length
+  const inCategory =
     category === ALL_CATEGORIES
       ? sections
       : sections.filter((s) => s.id === category)
+  const shown = selectedOnly
+    ? inCategory
+        .map((s) => ({
+          ...s,
+          services: s.services.filter((service) => state[service.id]),
+        }))
+        .filter((s) => s.services.length > 0)
+    : inCategory
 
   return (
     <div className="flex flex-col gap-10">
-      <div className="flex w-full justify-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <ToggleGroup
+          aria-label="Services to show"
+          variant="outline"
+          spacing={0}
+          value={[selectedOnly ? 'selected' : 'all']}
+          onValueChange={([next]) => {
+            if (!next) return
+            setSelectedOnly(next === 'selected')
+            // Selected lists every chosen service until a category narrows it.
+            if (next === 'selected') setCategory(ALL_CATEGORIES)
+          }}
+        >
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="selected">
+            Selected ({selectedCount})
+          </ToggleGroupItem>
+        </ToggleGroup>
         <CategoryFilter
           sections={sections}
           value={category}
@@ -61,6 +89,14 @@ function ScopeStep() {
           label="Filter services by category"
         />
       </div>
+
+      {shown.length === 0 && (
+        <p className="text-muted-foreground">
+          {category === ALL_CATEGORIES
+            ? 'Nothing selected yet.'
+            : 'Nothing selected in this category.'}
+        </p>
+      )}
 
       {shown.map((section) => (
         <section key={section.id} className="flex flex-col gap-4">

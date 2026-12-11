@@ -115,7 +115,14 @@ function PackageStep() {
   return (
     <>
       <div className="grid gap-8">
-        <div className="flex w-full justify-end">
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+          <Button
+            variant={chosen === SCRATCH ? 'default' : 'outline'}
+            onClick={() => pick(SCRATCH)}
+          >
+            <PencilRulerIcon data-icon="inline-start" />
+            Start from scratch
+          </Button>
           <CategoryFilter
             sections={sections}
             value={category}
@@ -143,7 +150,6 @@ function PackageStep() {
                       return i.quantity > 1 ? `${name} x${i.quantity}` : name
                     })}
                     price={price && describePrice(price, money)}
-                    action="Choose package"
                     onSelect={() => pick(pkg.id)}
                   />
                 )
@@ -151,16 +157,6 @@ function PackageStep() {
             </div>
           </section>
         ))}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <PackageCard
-            selected={chosen === SCRATCH}
-            title="Start from scratch"
-            description="Pick each service yourself."
-            action="Choose services"
-            icon={<PencilRulerIcon className="size-5" />}
-            onSelect={() => pick(SCRATCH)}
-          />
-        </div>
       </div>
 
       <Dialog
@@ -193,38 +189,29 @@ function PackageCard({
   description,
   services,
   price,
-  action,
-  icon,
   onSelect,
 }: {
   selected: boolean
   title: string
   description: string
-  services?: string[]
+  services: string[]
   price?: string
-  action: string
-  icon?: React.ReactNode
   onSelect: () => void
 }) {
   return (
     <Card className={cn(selected && 'ring-2 ring-primary')}>
       <CardContent className="flex h-full flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            {icon}
-            <h3 className="text-lg font-semibold">{title}</h3>
-          </div>
+          <h3 className="text-lg font-semibold">{title}</h3>
           {description && (
             <p className="text-muted-foreground">{description}</p>
           )}
         </div>
-        {services && (
-          <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
-            {services.map((name, index) => (
-              <li key={index}>{name}</li>
-            ))}
-          </ul>
-        )}
+        <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+          {services.map((name, index) => (
+            <li key={index}>{name}</li>
+          ))}
+        </ul>
         <div className="mt-auto flex items-center justify-between gap-3 pt-2">
           {price ? (
             <div className="flex flex-col text-sm">
@@ -242,7 +229,7 @@ function PackageCard({
           variant={selected ? 'default' : 'outline'}
           onClick={onSelect}
         >
-          {action}
+          Choose package
           <ArrowRightIcon data-icon="inline-end" />
         </Button>
       </CardFooter>
