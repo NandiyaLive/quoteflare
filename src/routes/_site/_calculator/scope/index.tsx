@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import type { CalculatorCatalog, CalculatorService } from '#/lib/calculator'
 import { useCalculator } from '../-components/calculator-context'
 import { ALL_CATEGORIES, CategoryFilter } from '../-components/category-filter'
@@ -65,23 +66,26 @@ function ScopeStep() {
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <ToggleGroup
-          aria-label="Services to show"
-          variant="outline"
-          spacing={0}
-          value={[selectedOnly ? 'selected' : 'all']}
-          onValueChange={([next]) => {
-            if (!next) return
-            setSelectedOnly(next === 'selected')
-            // Selected lists every chosen service until a category narrows it.
-            if (next === 'selected') setCategory(ALL_CATEGORIES)
-          }}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="selected">
+        <ButtonGroup aria-label="Services to show">
+          <Button
+            variant={selectedOnly ? 'outline' : 'default'}
+            aria-pressed={!selectedOnly}
+            onClick={() => setSelectedOnly(false)}
+          >
+            All
+          </Button>
+          <Button
+            variant={selectedOnly ? 'default' : 'outline'}
+            aria-pressed={selectedOnly}
+            onClick={() => {
+              setSelectedOnly(true)
+              // Selected lists every chosen service until a category narrows it.
+              setCategory(ALL_CATEGORIES)
+            }}
+          >
             Selected ({selectedCount})
-          </ToggleGroupItem>
-        </ToggleGroup>
+          </Button>
+        </ButtonGroup>
         <CategoryFilter
           sections={sections}
           value={category}
