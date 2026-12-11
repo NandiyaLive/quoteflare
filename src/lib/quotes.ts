@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { phoneSchema } from './clients'
 import { decimalToMinor, minorToDecimal } from './decimal'
 import { createId } from './id'
 import { totalsFor } from './pricing'
@@ -88,6 +89,7 @@ export const quoteRequestSchema = z.strictObject({
   // Hidden form field. People leave it empty and form-filling bots do not.
   website: z.string().max(200).optional(),
   message: messageSchema.default(''),
+  phone: phoneSchema.default(''),
   turnstileToken: z
     .string()
     .min(1, 'Complete the spam check')

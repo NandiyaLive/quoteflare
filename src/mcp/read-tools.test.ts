@@ -96,6 +96,7 @@ beforeAll(async () => {
       id: ids.acme,
       name: 'Acme',
       email: 'a@example.com',
+      phone: '+94 77 123 4567',
       address: '1 Road',
       notes: 'Prefers calls',
     },
@@ -124,6 +125,7 @@ beforeAll(async () => {
       number: 'QUO-0001',
       contactName: 'Acme Buyer',
       contactEmail: 'a@example.com',
+      contactPhone: 'WhatsApp 0771234567',
       message: 'Please quote',
       contactCompany: 'Acme Ltd',
       projectTitle: 'Site',
@@ -165,6 +167,9 @@ beforeAll(async () => {
       clientId: ids.acme,
       interval: 'monthly',
       nextRunDate: '2030-01-01',
+      endDate: '2030-12-31',
+      maxRuns: 6,
+      runCount: 2,
       items: [{ description: 'Care', quantity: 2, unitPrice: 1000 }],
     },
     {
@@ -372,6 +377,7 @@ describe('clients', () => {
     const data = await ok(await clientWith(), 'get_client', { id: ids.acme })
     expect(data.client).toMatchObject({
       name: 'Acme',
+      phone: '+94 77 123 4567',
       address: '1 Road',
       notes: 'Prefers calls',
       adminUrl: `${ORIGIN}/admin/clients/${ids.acme}`,
@@ -417,6 +423,7 @@ describe('quotes', () => {
       id: ids.quote,
     })
     expect(quote).toMatchObject({
+      contactPhone: 'WhatsApp 0771234567',
       message: 'Please quote',
       taxRatePercent: '10',
       breakdown: {
@@ -518,6 +525,10 @@ describe('recurring', () => {
     expect(schedule).toMatchObject({
       interval: 'monthly',
       active: true,
+      ended: false,
+      endDate: '2030-12-31',
+      maxRuns: 6,
+      runCount: 2,
       total: { amount: 2200 },
       items: [{ description: 'Care', quantity: 2 }],
       adminUrl: `${ORIGIN}/admin/recurring/${ids.schedule}`,

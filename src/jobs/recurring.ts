@@ -2,7 +2,7 @@ import { and, asc, eq, lte, sql } from 'drizzle-orm'
 import { schema, type Db } from '#/db'
 import { createId } from '#/lib/id'
 import { addDays, toIsoDate } from '#/lib/invoices'
-import { nextRunAfter } from '#/lib/recurring'
+import { hasEnded, nextRunAfter } from '#/lib/recurring'
 import {
   batch,
   incrementInvoiceNumber,
@@ -79,7 +79,26 @@ export async function runRecurringSchedules(
 
   for (const { schedule } of due) {
     if (result.created >= limit) break
+    // Reached its end before this run, for example a schedule resumed after
+    // it ended or edited to a lower limit. It makes no invoice and takes no slot.
+    if (hasEnded(schedule)) {
+      await db
+        .update(recurringSchedules)
+        .set({ active: false })
+        .where(
+          and(
+            eq(recurringSchedules.id, schedule.id),
+            eq(recurringSchedules.nextRunDate, schedule.nextRunDate),
+          ),
+        )
+      continue
+    }
     const invoiceId = createId()
+    const nextRunDate = nextRunAfter(
+      schedule.nextRunDate,
+      schedule.interval,
+      today,
+    )
     try {
       const claimed = sql`exists (select 1 from ${recurringSchedules} where ${recurringSchedules.id} = ${schedule.id} and ${recurringSchedules.active} = 1 and ${recurringSchedules.nextRunDate} = ${schedule.nextRunDate})`
       const created = sql`exists (select 1 from ${invoices} where ${invoices.id} = ${invoiceId})`
@@ -110,15 +129,16 @@ export async function runRecurringSchedules(
         db
           .update(recurringSchedules)
           .set({
-            nextRunDate: nextRunAfter(
-              schedule.nextRunDate,
-              schedule.interval,
-              today,
-            ),
+            nextRunDate,
+            runCount: sql`${recurringSchedules.runCount} + 1`,
+            // Ends the schedule when the next run falls after its end date
+            // or this invoice was its last.
+            active: sql`not ((${recurringSchedules.endDate} is not null and ${nextRunDate} > ${recurringSchedules.endDate}) or (${recurringSchedules.maxRuns} is not null and ${recurringSchedules.runCount} + 1 >= ${recurringSchedules.maxRuns}))`,
           })
           .where(
             and(
               eq(recurringSchedules.id, schedule.id),
+              eq(recurringSchedules.active, true),
               eq(recurringSchedules.nextRunDate, schedule.nextRunDate),
             ),
           ),

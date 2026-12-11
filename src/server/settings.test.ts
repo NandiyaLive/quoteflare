@@ -53,6 +53,7 @@ const input = {
   phone: '+94 77 123 4567',
   signerName: 'Sam Perera',
   quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
+  timeZone: 'Asia/Colombo',
 }
 
 beforeEach(async () => {
@@ -87,6 +88,26 @@ describe('settings persistence', () => {
     })
     expect((await loadSettings(db)).values.taxRate).toBe('10')
     expect((await loadSettings(db)).values.signerName).toBe('Sam Perera')
+  })
+})
+
+describe('time zone', () => {
+  it('defaults to Asia/Colombo and persists a new zone', async () => {
+    expect((await loadSettings(db)).values.timeZone).toBe('Asia/Colombo')
+    await saveSettings(
+      db,
+      settingsSchema.parse({ ...input, timeZone: 'Europe/London' }),
+    )
+    const [row] = await db.select().from(schema.settings)
+    expect(row.timeZone).toBe('Europe/London')
+    expect((await loadSettings(db)).values.timeZone).toBe('Europe/London')
+  })
+
+  it('refuses an unknown zone', () => {
+    expect(
+      settingsSchema.safeParse({ ...input, timeZone: 'Atlantis/Capital' })
+        .success,
+    ).toBe(false)
   })
 })
 

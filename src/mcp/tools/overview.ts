@@ -106,7 +106,7 @@ export const overviewTools = [
     name: 'get_defaults',
     title: 'Invoice defaults',
     description:
-      'The business currency, the other approved currencies with their exchange rates (units per 1 of the business currency), the default tax rate and the payment term in days.',
+      'The business currency, the other approved currencies with their exchange rates (units per 1 of the business currency), the default tax rate, the payment term in days, and the IANA time zone the owner works in. Dates and timestamps in results stay in UTC.',
     needs: { all: [] },
     // Fetches fresh exchange rates when the stored ones are over a day old.
     annotations: { ...READ_ONLY, openWorldHint: true },
@@ -119,6 +119,7 @@ export const overviewTools = [
         rates: defaults.rates,
         taxRatePercent: bpsToPercent(defaults.taxRateBps),
         paymentTermDays: defaults.paymentTermDays,
+        timeZone: defaults.timeZone,
         adminUrl: urls.settings,
       }
     },

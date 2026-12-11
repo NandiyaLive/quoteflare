@@ -3,6 +3,7 @@ import type { Db } from '#/db'
 import { schema } from '#/db'
 import {
   DEFAULT_CURRENCY,
+  DEFAULT_TIME_ZONE,
   LOGO_MAX_BYTES,
   LOGO_TYPES,
   type SettingsData,
@@ -43,6 +44,7 @@ const emptySettings: SettingsFormValues = {
   phone: '',
   signerName: '',
   quoteTerms: '',
+  timeZone: DEFAULT_TIME_ZONE,
 }
 
 export async function loadSettings(db: Db) {
@@ -72,6 +74,7 @@ export async function loadSettings(db: Db) {
     phone: row.phone,
     signerName: row.signerName,
     quoteTerms: row.quoteTerms,
+    timeZone: row.timeZone,
   }
   return { values, logoKey: row.logoKey }
 }
@@ -86,6 +89,7 @@ export async function loadInvoiceDefaults(db: Db, fetcher?: typeof fetch) {
     rates: await getRates(db, currency, approvedCurrencies, fetcher),
     taxRateBps: row?.taxRateBps ?? 0,
     paymentTermDays: row?.paymentTermDays ?? 14,
+    timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
   }
 }
 
@@ -125,6 +129,7 @@ export async function saveSettings(db: Db, data: SettingsData) {
     phone: data.phone,
     signerName: data.signerName,
     quoteTerms: data.quoteTerms,
+    timeZone: data.timeZone,
   }
   await db
     .insert(settings)

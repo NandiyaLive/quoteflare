@@ -78,6 +78,7 @@ function ClientForm({
                     name: value.name,
                     company: value.company,
                     email: value.email,
+                    phone: value.phone,
                     address: value.address,
                     notes: value.notes,
                   },

@@ -25,6 +25,7 @@ const valid = {
   phone: '+94 77 123 4567',
   signerName: 'Sam Perera',
   quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
+  timeZone: 'Asia/Colombo',
 }
 
 const issuesFor = (patch: Record<string, unknown>) => {
@@ -72,6 +73,20 @@ describe('settings schema', () => {
   it('requires a business name', () => {
     expect(issuesFor({ businessName: '   ' })).toEqual(['businessName'])
   })
+
+  it.each(['Asia/Colombo', 'Europe/London', 'America/New_York', 'UTC'])(
+    'accepts time zone %j',
+    (timeZone) => {
+      expect(issuesFor({ timeZone })).toEqual([])
+    },
+  )
+
+  it.each(['', 'Mars/Olympus_Mons', 'GMT+5:30', 'asia/colombo '])(
+    'refuses unknown time zone %j',
+    (timeZone) => {
+      expect(issuesFor({ timeZone })).toEqual(['timeZone'])
+    },
+  )
 
   it('accepts an empty email and rejects a malformed one', () => {
     expect(issuesFor({ email: '' })).toEqual([])

@@ -225,6 +225,13 @@
       "when": 1796882048103,
       "tag": "0031_invoice_polish",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1796973499284,
+      "tag": "0032_platform_polish",
+      "breakpoints": true
     }
   ]
 }

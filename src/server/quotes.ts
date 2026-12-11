@@ -124,6 +124,7 @@ export async function submitQuote(
       number: quoteNumberSql,
       contactName: request.name,
       contactEmail: request.email,
+      contactPhone: request.phone,
       message: request.message,
       selection: requested,
       breakdown,
@@ -288,6 +289,7 @@ export async function duplicateQuote(
       contactName: source.contactName,
       contactEmail: source.contactEmail,
       contactCompany: source.contactCompany,
+      contactPhone: source.contactPhone,
       message: source.message,
       projectTitle: source.projectTitle,
       projectSubtitle: source.projectSubtitle,
@@ -435,6 +437,10 @@ export async function convertQuoteToInvoice(
   const items = convertedInvoiceItems(quote.breakdown)
   const number = invoiceNumberSql(today)
 
+  // The quote's phone goes to a new client, or to a client that has none. A
+  // phone the client already has is kept.
+  const phone = quote.contactPhone.trim()
+
   try {
     await batch(db, [
       ...(client
@@ -444,8 +450,17 @@ export async function convertQuoteToInvoice(
               id: clientId,
               name: quote.contactName,
               email: quote.contactEmail,
+              phone,
             }),
           ]),
+      ...(client && phone && !client.phone.trim()
+        ? [
+            db
+              .update(clients)
+              .set({ phone })
+              .where(and(eq(clients.id, client.id), eq(clients.phone, ''))),
+          ]
+        : []),
       db.insert(invoices).values({
         id: invoiceId,
         number,

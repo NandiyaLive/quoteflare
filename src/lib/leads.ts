@@ -633,6 +633,7 @@ export const leadClientPrefill = (lead: {
   name: lead.name.trim() || lead.handle,
   company: '',
   email: '',
+  phone: '',
   address: '',
   notes: [
     `Lead from ${LEAD_PLATFORM_LABELS[lead.platform]}: ${lead.profileUrl}`,

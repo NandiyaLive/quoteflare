@@ -44,6 +44,23 @@ export function nextRunAfter(
   return next
 }
 
+export const MAX_RECURRING_RUNS = 999
+
+/** Empty means the schedule has no end date. */
+const endDateSchema = z.union([z.literal(''), dateSchema]).default('')
+
+/** A whole number of invoices from 1 to 999, or empty for no limit. */
+const maxRunsSchema = z
+  .string()
+  .trim()
+  .regex(/^\d*$/, 'Enter a whole number of runs')
+  .default('')
+  .transform((value) => (value === '' ? null : Number(value)))
+  .refine(
+    (runs) => runs === null || (runs >= 1 && runs <= MAX_RECURRING_RUNS),
+    `Use 1 to ${MAX_RECURRING_RUNS} runs`,
+  )
+
 export const recurringSchema = z
   .strictObject({
     id: z.string().min(1).max(64).optional(),
@@ -53,6 +70,8 @@ export const recurringSchema = z
     interval: z.enum(recurringIntervals),
     nextRunDate: dateSchema,
     autoSend: z.boolean(),
+    endDate: endDateSchema,
+    maxRuns: maxRunsSchema,
     items: z
       .array(invoiceItemSchema)
       .min(1, 'Add at least one line item')
@@ -65,6 +84,14 @@ export const recurringSchema = z
     path: ['clientId'],
     message: 'Choose a client',
   })
+  .refine(
+    (schedule) =>
+      schedule.endDate === '' || schedule.endDate >= schedule.nextRunDate,
+    {
+      path: ['endDate'],
+      message: 'The end date cannot be before the next run date',
+    },
+  )
 
 export type RecurringFormValues = z.input<typeof recurringSchema>
 export type RecurringData = z.output<typeof recurringSchema>
@@ -73,3 +100,19 @@ export const recurringActiveSchema = z.strictObject({
   id: z.string().min(1).max(64),
   active: z.boolean(),
 })
+
+type ScheduleEnd = {
+  nextRunDate: string
+  endDate: string | null
+  maxRuns: number | null
+  runCount: number
+}
+
+/**
+ * Whether a schedule has reached its end: its next run falls after the end
+ * date, or it has made `maxRuns` invoices. The daily job sets such a schedule
+ * inactive and never runs it again.
+ */
+export const hasEnded = (schedule: ScheduleEnd) =>
+  (schedule.endDate !== null && schedule.nextRunDate > schedule.endDate) ||
+  (schedule.maxRuns !== null && schedule.runCount >= schedule.maxRuns)

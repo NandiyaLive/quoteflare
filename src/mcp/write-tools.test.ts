@@ -276,6 +276,16 @@ describe('client tools', () => {
       name: 'Birch',
       company: '',
     })
+    const withPhone = await wrote('create_client', {
+      name: 'Cedar',
+      phone: ' +94 77 123 4567 ',
+    })
+    expect((await clientRow(withPhone.client.id)).phone).toBe('+94 77 123 4567')
+    await failed(
+      'create_client',
+      { name: 'A', phone: '1'.repeat(41) },
+      /phone: Phone must be 40 characters or fewer/,
+    )
     await failed('create_client', { name: ' ' }, /name: Name is required/)
     await failed('create_client', { name: 'A', email: 'nope' }, /valid email/)
   })
@@ -291,6 +301,11 @@ describe('client tools', () => {
       name: 'Acme',
       company: 'Acme Ltd',
       notes: 'Calls',
+      address: '1 Road',
+    })
+    await wrote('update_client', { id, phone: 'WhatsApp 0771234567' })
+    expect(await clientRow(id)).toMatchObject({
+      phone: 'WhatsApp 0771234567',
       address: '1 Road',
     })
     await failed('update_client', { id, name: '' }, /Name is required/)
@@ -889,6 +904,52 @@ describe('recurring tools', () => {
     ]) {
       await failed(name, { id: 'missing' }, /Schedule not found/)
       await failed(name, {}, /id/)
+    }
+  })
+
+  it('sets, returns and clears an end', async () => {
+    const created = await wrote('create_recurring_schedule', {
+      ...base,
+      clientId: await addClient(),
+      endDate: addDays(today, 90),
+      maxRuns: 3,
+    })
+    expect(created.schedule).toMatchObject({
+      endDate: addDays(today, 90),
+      maxRuns: 3,
+      runCount: 0,
+      ended: false,
+    })
+    const id = created.schedule.id
+    expect(await scheduleRow(id)).toMatchObject({
+      endDate: addDays(today, 90),
+      maxRuns: 3,
+    })
+
+    await wrote('update_recurring_schedule', { id, interval: 'yearly' })
+    expect(await scheduleRow(id)).toMatchObject({
+      endDate: addDays(today, 90),
+      maxRuns: 3,
+    })
+
+    const cleared = await wrote('update_recurring_schedule', {
+      id,
+      endDate: null,
+      maxRuns: null,
+    })
+    expect(cleared.schedule).toMatchObject({ endDate: null, maxRuns: null })
+
+    await failed(
+      'update_recurring_schedule',
+      { id, endDate: addDays(today, -1) },
+      /endDate: The end date cannot be before the next run date/,
+    )
+    for (const maxRuns of [0, 1000]) {
+      await failed(
+        'update_recurring_schedule',
+        { id, maxRuns },
+        /maxRuns: Use 1 to 999 runs/,
+      )
     }
   })
 

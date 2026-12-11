@@ -370,6 +370,13 @@ describe('quote request validation', () => {
     selections: [{ serviceId: 'a', quantity: 1, optionIds: [] }],
   }
 
+  it('takes an optional phone, trimmed', () => {
+    expect(quoteRequestSchema.parse(ok).phone).toBe('')
+    expect(
+      quoteRequestSchema.parse({ ...ok, phone: '  +94 77 123 4567  ' }).phone,
+    ).toBe('+94 77 123 4567')
+  })
+
   it('requires name, valid email, token and a selection', () => {
     expect(quoteRequestSchema.safeParse(ok).success).toBe(true)
     for (const bad of [
@@ -379,6 +386,7 @@ describe('quote request validation', () => {
       { ...ok, selections: [] },
       { ...ok, selections: [{ serviceId: 'a', quantity: 0, optionIds: [] }] },
       { ...ok, message: 'x'.repeat(2001) },
+      { ...ok, phone: '1'.repeat(41) },
       { ...ok, total: 1 },
       {
         ...ok,

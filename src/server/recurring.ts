@@ -22,6 +22,9 @@ export type RecurringRow = {
   nextRunDate: string
   autoSend: boolean
   active: boolean
+  endDate: string | null
+  maxRuns: number | null
+  runCount: number
   items: RecurringItem[]
   total: number
   currency: string
@@ -45,6 +48,9 @@ export async function listSchedules(
         nextRunDate: recurringSchedules.nextRunDate,
         autoSend: recurringSchedules.autoSend,
         active: recurringSchedules.active,
+        endDate: recurringSchedules.endDate,
+        maxRuns: recurringSchedules.maxRuns,
+        runCount: recurringSchedules.runCount,
         items: recurringSchedules.items,
       })
       .from(recurringSchedules)
@@ -78,6 +84,8 @@ export async function getSchedule(
     interval: row.interval,
     nextRunDate: row.nextRunDate,
     autoSend: row.autoSend,
+    endDate: row.endDate ?? '',
+    maxRuns: row.maxRuns === null ? '' : String(row.maxRuns),
     items: row.items.map((item) => ({
       description: item.description,
       quantity: String(item.quantity),
@@ -129,6 +137,7 @@ export async function resolveScheduleClient(
         id: clientId,
         name: quote.contactName,
         email: quote.contactEmail,
+        phone: quote.contactPhone,
       }
     }
   }
@@ -180,6 +189,8 @@ export async function saveSchedule(
     interval: data.interval,
     nextRunDate: data.nextRunDate,
     autoSend: data.autoSend,
+    endDate: data.endDate || null,
+    maxRuns: data.maxRuns,
     items: data.items.map((item): RecurringItem => ({
       description: item.description,
       quantity: item.quantity,

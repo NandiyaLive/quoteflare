@@ -83,6 +83,7 @@ async function submit(
   name = 'Jo',
   taxable = true,
   billing = 'one_time',
+  phone = '',
 ) {
   const saved = await saveService(
     db,
@@ -95,6 +96,7 @@ async function submit(
     quoteRequestSchema.parse({
       name,
       email,
+      phone,
       turnstileToken: 'token',
       selections: [
         {
@@ -269,6 +271,109 @@ describe('converting a quote to an invoice', () => {
         .from(schema.invoices)
         .where(eq(schema.invoices.sourceQuoteId, quoteId)),
     ).toHaveLength(0)
+  })
+})
+
+describe('the phone on a converted quote', () => {
+  const phoneOf = async (id: string) =>
+    (
+      await db
+        .select({ phone: schema.clients.phone })
+        .from(schema.clients)
+        .where(eq(schema.clients.id, id))
+    )[0]?.phone
+
+  it('is stored on the quote request', async () => {
+    const quoteId = await submit(
+      'jo@example.com',
+      'Jo',
+      true,
+      'one_time',
+      ' +94 77 123 4567 ',
+    )
+    expect((await getQuote(db, quoteId))?.contactPhone).toBe('+94 77 123 4567')
+  })
+
+  it('is copied to a new client', async () => {
+    const quoteId = await submit(
+      'new@example.com',
+      'Nia',
+      true,
+      'one_time',
+      '+94 77 123 4567',
+    )
+    const result = await convert(quoteId)
+    if (!result.ok) throw new Error(result.error)
+    const [client] = await db.select().from(schema.clients)
+    expect(client).toMatchObject({
+      name: 'Nia',
+      email: 'new@example.com',
+      phone: '+94 77 123 4567',
+    })
+  })
+
+  it('is copied to an existing client with no phone', async () => {
+    await db
+      .insert(schema.clients)
+      .values({ id: 'c1', name: 'Jo Ltd', email: 'JO@example.com' })
+    const result = await convert(
+      await submit(
+        'jo@example.com',
+        'Jo',
+        true,
+        'one_time',
+        'WhatsApp 0771234567',
+      ),
+    )
+    if (!result.ok) throw new Error(result.error)
+    expect(await db.select().from(schema.clients)).toHaveLength(1)
+    expect(await phoneOf('c1')).toBe('WhatsApp 0771234567')
+  })
+
+  it('leaves the phone of an existing client that has one', async () => {
+    await db.insert(schema.clients).values({
+      id: 'c1',
+      name: 'Jo Ltd',
+      email: 'jo@example.com',
+      phone: '+44 20 7946 0000',
+    })
+    const result = await convert(
+      await submit('jo@example.com', 'Jo', true, 'one_time', '+94 77 123 4567'),
+    )
+    if (!result.ok) throw new Error(result.error)
+    expect(await phoneOf('c1')).toBe('+44 20 7946 0000')
+  })
+
+  it('leaves an existing client alone when the quote has no phone', async () => {
+    await db
+      .insert(schema.clients)
+      .values({ id: 'c1', name: 'Jo Ltd', email: 'jo@example.com' })
+    const result = await convert(await submit('jo@example.com'))
+    if (!result.ok) throw new Error(result.error)
+    expect(await phoneOf('c1')).toBe('')
+  })
+
+  it('is copied to a client made for a schedule from the quote', async () => {
+    const quoteId = await submit(
+      'new@example.com',
+      'Nia',
+      true,
+      'monthly',
+      '+94 77 123 4567',
+    )
+    const prefill = await getQuoteSchedulePrefill(
+      db,
+      quoteId,
+      'monthly',
+      '2026-03-10',
+    )
+    const result = await saveSchedule(
+      db,
+      recurringSchema.parse({ ...prefill?.values, clientId: '', quoteId }),
+    )
+    if (!result.ok) throw new Error(result.error)
+    const [client] = await db.select().from(schema.clients)
+    expect(client.phone).toBe('+94 77 123 4567')
   })
 })
 

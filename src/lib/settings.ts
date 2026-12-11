@@ -17,6 +17,24 @@ export const LOGO_TYPES = {
 
 export const LOGO_ACCEPT = Object.keys(LOGO_TYPES).join(',')
 
+export const DEFAULT_TIME_ZONE = 'Asia/Colombo'
+
+let timeZones: Set<string> | undefined
+
+/**
+ * Whether `value` is an IANA zone this runtime knows. Node leaves `UTC` out of
+ * `Intl.supportedValuesOf`, so it is accepted on its own.
+ */
+export const isTimeZone = (value: string) => {
+  timeZones ??= new Set([...Intl.supportedValuesOf('timeZone'), 'UTC'])
+  return timeZones.has(value)
+}
+
+export const timeZoneSchema = z
+  .string()
+  .trim()
+  .refine(isTimeZone, 'Choose a time zone from the list')
+
 export const settingsSchema = z.strictObject({
   businessName: z
     .string()
@@ -113,6 +131,7 @@ export const settingsSchema = z.strictObject({
     .string()
     .trim()
     .max(5000, 'Quote terms must be 5000 characters or fewer'),
+  timeZone: timeZoneSchema,
 })
 
 export type SettingsFormValues = z.input<typeof settingsSchema>

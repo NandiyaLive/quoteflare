@@ -4,6 +4,12 @@ import { advanceFor } from './invoices'
 
 const CLIENT_STATUS_FILTERS = ['active', 'archived', 'all'] as const
 
+/** Free text, because WhatsApp numbers come in too many formats to check. */
+export const phoneSchema = z
+  .string()
+  .trim()
+  .max(40, 'Phone must be 40 characters or fewer')
+
 export const clientSchema = z.strictObject({
   id: z.string().min(1).max(64).optional(),
   name: z
@@ -23,6 +29,7 @@ export const clientSchema = z.strictObject({
       (value) => value === '' || z.email().safeParse(value).success,
       'Enter a valid email address',
     ),
+  phone: phoneSchema,
   address: z
     .string()
     .trim()
@@ -36,6 +43,7 @@ export const emptyClient: ClientFormValues = {
   name: '',
   company: '',
   email: '',
+  phone: '',
   address: '',
   notes: '',
 }
@@ -59,6 +67,7 @@ export const toClientFormValues = (
   name: client.name,
   company: client.company,
   email: client.email,
+  phone: client.phone,
   address: client.address,
   notes: client.notes,
 })
