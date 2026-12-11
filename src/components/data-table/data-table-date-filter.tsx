@@ -7,7 +7,8 @@ import * as React from 'react'
 
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
-import { formatDate } from '@/lib/format'
+import { formatDay } from '@/lib/format'
+import { format } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { useDirection } from '@/components/ui/direction'
@@ -18,6 +19,10 @@ import {
 } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import { XCircle, CalendarIcon } from 'lucide-react'
+
+/** A day picked on the calendar, which is a `Date` at local midnight. */
+const pickedDay = (date: Date | undefined) =>
+  date ? formatDay(format(date, 'yyyy-MM-dd')) : ''
 
 type DateSelection = Date[] | DateRange
 
@@ -145,9 +150,9 @@ function DataTableDateFilterContent<TData extends RowData>({
   const formatDateRange = React.useCallback((range: DateRange) => {
     if (!range.from && !range.to) return ''
     if (range.from && range.to) {
-      return `${formatDate(range.from)} - ${formatDate(range.to)}`
+      return `${pickedDay(range.from)} - ${pickedDay(range.to)}`
     }
-    return formatDate(range.from ?? range.to)
+    return pickedDay(range.from ?? range.to)
   }, [])
 
   const label = React.useMemo(() => {
@@ -179,7 +184,7 @@ function DataTableDateFilterContent<TData extends RowData>({
 
     const hasSelectedDate = selectedDates.length > 0
     const dateText = hasSelectedDate
-      ? formatDate(selectedDates[0])
+      ? pickedDay(selectedDates[0])
       : 'Select date'
 
     return (

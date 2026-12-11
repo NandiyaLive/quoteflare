@@ -5,6 +5,7 @@ import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
 import { isInvoiceOverdue } from '#/lib/invoices'
 import { groupTodayLeads } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { isNewRequest } from '#/lib/quotes'
 import { groupBy } from '#/lib/utils'
 import { listInvoices, type InvoiceListRow } from './invoices'
@@ -199,10 +200,10 @@ export async function loadOverview(
     db.select().from(schema.leads),
   ])
   // The same grouping the Today section uses, so the two counts always match.
-  const leadsDue = groupTodayLeads(leads, localToday(now)).reduce(
-    (sum, group) => sum + group.leads.length,
-    0,
-  )
+  const leadsDue = groupTodayLeads(
+    leads,
+    localToday(now, settings?.timeZone ?? DEFAULT_TIME_ZONE),
+  ).reduce((sum, group) => sum + group.leads.length, 0)
   return buildOverview({
     invoices,
     quotes,

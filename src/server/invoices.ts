@@ -1,3 +1,4 @@
+import { loadToday } from './settings'
 import { displayOf, type DisplayCurrency } from '#/lib/currencies'
 import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
@@ -19,7 +20,6 @@ import {
   paymentOf,
   paidOnProblem,
   STATUS_EVENTS,
-  toIsoDate,
   type InvoiceAdvance,
   type InvoiceData,
   type InvoicePaymentInput,
@@ -633,7 +633,7 @@ export type ChangeStatusOptions = {
   token?: string
   /** For a move to paid. Without a date it records `today`. */
   payment?: InvoicePaymentInput
-  /** `YYYY-MM-DD`. Defaults to the UTC date. */
+  /** `YYYY-MM-DD`. Defaults to today in the business time zone. */
   today?: string
 }
 
@@ -646,7 +646,7 @@ export async function markInvoicePaid(
   db: Db,
   id: string,
   payment: InvoicePaymentInput,
-  today = toIsoDate(new Date()),
+  today?: string,
 ): Promise<ChangeStatusResult> {
   const parsed = invoicePaymentSchema.safeParse(payment)
   if (!parsed.success) {
@@ -660,8 +660,9 @@ export async function markInvoicePaid(
       error: `An invoice cannot move from ${existing.status} to paid.`,
     }
   }
-  const paidOn = parsed.data.paidOn ?? today
-  const problem = paidOnProblem(paidOn, existing.issueDate, today)
+  const businessToday = today ?? (await loadToday(db))
+  const paidOn = parsed.data.paidOn ?? businessToday
+  const problem = paidOnProblem(paidOn, existing.issueDate, businessToday)
   if (problem) return { ok: false, error: problem }
 
   return moveStatus(db, existing, 'paid', '', {

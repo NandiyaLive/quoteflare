@@ -7,6 +7,7 @@ import {
 } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
 import type { LeadRow } from '#/server/leads'
+import { useTimeZone } from '@/components/common/date-text'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
@@ -18,9 +19,14 @@ import {
 import { LeadActionButtons } from './lead-action-buttons'
 import { LeadSendActions } from './lead-send-actions'
 
-export const lastContactLabel = (lead: LeadRow, today: string) => {
+export const lastContactLabel = (
+  lead: LeadRow,
+  today: string,
+  timeZone: string,
+) => {
   if (!lead.lastContactedAt) return 'Not contacted yet'
-  const days = daysSince(localToday(new Date(lead.lastContactedAt)), today)
+  const contacted = localToday(new Date(lead.lastContactedAt), timeZone)
+  const days = daysSince(contacted, today)
   if (days === 0) return 'Contacted today'
   return `Contacted ${days} ${days === 1 ? 'day' : 'days'} ago`
 }
@@ -43,6 +49,7 @@ export function TodaySection({
   onClose: (lead: LeadRow) => void
 }) {
   const groups = groupTodayLeads(leads, today)
+  const timeZone = useTimeZone()
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -85,7 +92,9 @@ export function TodaySection({
                                 {lead.handle}
                               </Link>
                               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span>{lastContactLabel(lead, today)}</span>
+                                <span>
+                                  {lastContactLabel(lead, today, timeZone)}
+                                </span>
                                 {isOverdue(lead, today) && (
                                   <Badge variant="destructive">Overdue</Badge>
                                 )}
@@ -106,7 +115,9 @@ export function TodaySection({
                                 {lead.handle}
                               </Link>
                               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span>{lastContactLabel(lead, today)}</span>
+                                <span>
+                                  {lastContactLabel(lead, today, timeZone)}
+                                </span>
                                 {isOverdue(lead, today) && (
                                   <Badge variant="destructive">Overdue</Badge>
                                 )}

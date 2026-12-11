@@ -1,3 +1,4 @@
+import { localToday } from '#/lib/leads'
 import { eq } from 'drizzle-orm'
 import type { Db } from '#/db'
 import { schema } from '#/db'
@@ -77,6 +78,16 @@ export async function loadSettings(db: Db) {
     timeZone: row.timeZone,
   }
   return { values, logoKey: row.logoKey }
+}
+
+/**
+ * Today's date in the business time zone, which is the day invoices fall due,
+ * quotes expire and new documents are dated. Never take it from the server's
+ * or the browser's clock.
+ */
+export async function loadToday(db: Db, now: Date = new Date()) {
+  const row = await db.query.settings.findFirst({ columns: { timeZone: true } })
+  return localToday(now, row?.timeZone ?? DEFAULT_TIME_ZONE)
 }
 
 export async function loadInvoiceDefaults(db: Db, fetcher?: typeof fetch) {

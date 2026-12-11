@@ -1,20 +1,4 @@
-export function formatDate(
-  date: Date | string | number | undefined,
-  opts: Intl.DateTimeFormatOptions = {},
-) {
-  if (!date) return ''
-
-  try {
-    return new Intl.DateTimeFormat('en-US', {
-      month: opts.month ?? 'long',
-      day: opts.day ?? 'numeric',
-      year: opts.year ?? 'numeric',
-      ...opts,
-    }).format(new Date(date))
-  } catch {
-    return ''
-  }
-}
+import { isIsoDate, localDateTime } from './leads'
 
 const longDateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -34,14 +18,46 @@ export function formatLongDate(value: string | null) {
 /** Basis points as a percentage without trailing zeros: 1250 is "12.5". */
 export const formatBps = (bps: number) => String(Number((bps / 100).toFixed(2)))
 
-/**
- * A timestamp with the date and time, such as "Dec 10, 2026, 08:15". In UTC,
- * so the server and the browser render the same text.
- */
-export const formatMoment = (value: string) =>
-  formatDate(value, {
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  })
+// Spelled out here rather than taken from `Intl`, whose short month names differ
+// between ICU versions ("Sep" or "Sept") and would then differ between the
+// server and the browser.
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
+/** "19 Dec 2026", for admin tables and cards. Takes `YYYY-MM-DD`. */
+export function formatDay(date: string | null) {
+  if (!date || !isIsoDate(date)) return ''
+  const [year, month, day] = date.split('-').map(Number)
+  return `${day} ${SHORT_MONTHS[month - 1]} ${year}`
+}
+
+/** "2:05 PM", from a 24-hour `HH:mm`. */
+export function formatTime(time: string) {
+  const [hour, minute] = time.split(':')
+  const suffix = Number(hour) < 12 ? 'AM' : 'PM'
+  return `${Number(hour) % 12 || 12}:${minute} ${suffix}`
+}
+
+/** A timestamp as "19 Dec 2026, 2:05 PM" on the clock of `timeZone`. */
+export function formatMoment(value: string, timeZone: string) {
+  const moment = new Date(value)
+  if (Number.isNaN(moment.getTime())) return ''
+  const { date, time } = localDateTime(moment, timeZone)
+  return `${formatDay(date)}, ${formatTime(time)}`
+}
+
+/** `text` with every `YYYY-MM-DD` date in it written as `formatDay` does. */
+export const formatDatesInText = (text: string) =>
+  text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => formatDay(date) || date)

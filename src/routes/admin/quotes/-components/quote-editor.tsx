@@ -44,7 +44,9 @@ import { cn } from '@/lib/utils'
 import { callAction } from '#/lib/action-errors'
 import type { DisplayCurrency } from '#/lib/currencies'
 import { minorToDecimal } from '#/lib/decimal'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
+import { localToday } from '#/lib/leads'
+import { useTimeZone } from '@/components/common/date-text'
 import {
   buildQuoteBreakdown,
   MAX_QUOTE_ITEMS,
@@ -271,10 +273,13 @@ export function QuoteEditor({
     }
   }
 
-  const today = toIsoDate(new Date())
-  const sentOn = quote?.sentAt ?? today
+  const timeZone = useTimeZone()
+  const datedOn = localToday(
+    quote?.sentAt ? new Date(quote.sentAt) : new Date(),
+    timeZone,
+  )
   const validUntil =
-    quote?.validUntil ?? addDays(sentOn.slice(0, 10), context.quoteValidityDays)
+    quote?.validUntil ?? addDays(datedOn, context.quoteValidityDays)
 
   const text = (
     key: 'name' | 'email' | 'company' | 'projectTitle' | 'projectSubtitle',
@@ -682,7 +687,7 @@ export function QuoteEditor({
               projectSubtitle: values.projectSubtitle.trim(),
               intro: values.intro.trim(),
               terms: values.terms.trim(),
-              date: sentOn,
+              date: datedOn,
               validUntil,
               taxRateBps,
               currency: quote?.currency ?? baseCurrency,

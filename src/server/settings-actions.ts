@@ -30,6 +30,11 @@ export const getSettings = createServerFn()
     logoStorage: Boolean(env.FILES),
   }))
 
+/** For the admin layout, so every page writes times in the same zone. */
+export const getTimeZone = createServerFn()
+  .middleware([requireAdmin])
+  .handler(async () => (await loadSettings(createDb(env.DB))).values.timeZone)
+
 export const getBranding = createServerFn().handler(() =>
   loadBranding(createDb(env.DB)),
 )

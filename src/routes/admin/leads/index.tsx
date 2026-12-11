@@ -21,7 +21,7 @@ import {
 } from '#/lib/leads'
 import type { LeadRow } from '#/server/leads'
 import { getLeads } from '#/server/leads-actions'
-import { formatDate } from '@/lib/format'
+import { formatDay } from '@/lib/format'
 import { PlatformBadge, StatusBadge } from './-components/lead-badges'
 import { CloseLeadDialog } from './-components/close-lead-dialog'
 import { AddLeadDialog } from './-components/add-lead-dialog'
@@ -130,13 +130,7 @@ function LeadsPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Next action" />
         ),
-        cell: ({ row }) =>
-          row.original.nextActionOn
-            ? formatDate(row.original.nextActionOn, {
-                month: 'short',
-                timeZone: 'UTC',
-              })
-            : '',
+        cell: ({ row }) => formatDay(row.original.nextActionOn),
         meta: { label: 'Next action' },
       },
     ],

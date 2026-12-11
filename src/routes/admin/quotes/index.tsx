@@ -18,7 +18,7 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { formatDate } from '@/lib/format'
+import { Day, useToday } from '@/components/common/date-text'
 import { ConvertedAmount } from '@/components/common/converted-amount'
 import { formatMinor } from '#/lib/decimal'
 import { isNewRequest, QUOTE_STATUS_LABELS, quotesToCsv } from '#/lib/quotes'
@@ -33,6 +33,7 @@ export const Route = createFileRoute('/admin/quotes/')({
 function QuotesPage() {
   const quotes = Route.useLoaderData()
   const router = useRouter()
+  const today = useToday()
   const { confirm, dialog } = useConfirm()
 
   const counts = useMemo(() => {
@@ -54,7 +55,7 @@ function QuotesPage() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `quotes-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `quotes-${today}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -133,8 +134,7 @@ function QuotesPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Received" />
         ),
-        cell: ({ row }) =>
-          formatDate(row.original.createdAt, { month: 'short' }),
+        cell: ({ row }) => <Day at={row.original.createdAt} />,
         meta: { label: 'Received' },
       },
       {

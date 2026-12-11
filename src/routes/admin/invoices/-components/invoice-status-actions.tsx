@@ -1,3 +1,4 @@
+import { useToday } from '@/components/common/date-text'
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useConfirm } from '@/components/common/confirm-dialog'
@@ -34,7 +35,6 @@ import {
   markPaidChange,
   markPaidFormProblem,
   PAYMENT_METHOD_LABELS,
-  todayIso,
   type MarkPaidForm,
 } from '#/lib/invoices'
 import {
@@ -52,8 +52,8 @@ const ACTION_LABELS: Record<InvoiceStatus, (from: InvoiceStatus) => string> = {
   void: () => 'Void',
 }
 
-const emptyPayment = (): MarkPaidForm => ({
-  paidOn: todayIso(),
+const emptyPayment = (today: string): MarkPaidForm => ({
+  paidOn: today,
   method: '',
   reference: '',
 })
@@ -71,10 +71,11 @@ export function InvoiceStatusActions({
   disabled?: boolean
 }) {
   const router = useRouter()
+  const today = useToday()
   const [busy, setBusy] = useState(false)
   const [confirmVoid, setConfirmVoid] = useState(false)
   const [markingPaid, setMarkingPaid] = useState(false)
-  const [payment, setPayment] = useState(emptyPayment)
+  const [payment, setPayment] = useState(() => emptyPayment(today))
   const [paymentError, setPaymentError] = useState<{
     field: keyof MarkPaidForm | 'form'
     message: string
@@ -88,7 +89,7 @@ export function InvoiceStatusActions({
       const result = await callAction(
         () =>
           changeInvoiceStatusAction({
-            data: { id: invoiceId, status: next, today: todayIso() },
+            data: { id: invoiceId, status: next, today },
           }),
         'Could not update the invoice status. Try again.',
       )
@@ -108,13 +109,12 @@ export function InvoiceStatusActions({
   }
 
   const openMarkPaid = () => {
-    setPayment(emptyPayment())
+    setPayment(emptyPayment(today))
     setPaymentError(null)
     setMarkingPaid(true)
   }
 
   const markPaid = async () => {
-    const today = todayIso()
     const problem = markPaidFormProblem(payment, issueDate, today)
     if (problem) {
       setPaymentError(problem)
@@ -244,7 +244,7 @@ export function InvoiceStatusActions({
                   id="paid-on"
                   type="date"
                   min={issueDate}
-                  max={todayIso()}
+                  max={today}
                   value={payment.paidOn}
                   aria-invalid={invalid('paidOn')}
                   onChange={(e) =>

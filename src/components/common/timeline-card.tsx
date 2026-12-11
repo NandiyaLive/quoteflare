@@ -6,7 +6,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { formatMoment } from '#/lib/format'
+import { formatDatesInText } from '#/lib/format'
+import { Moment } from './date-text'
 import {
   EMAIL_STATUS_LABELS,
   emailTypeLabel,
@@ -41,7 +42,7 @@ export function TimelineCard<EventType extends string>({
     <Card>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
-        <CardDescription>Newest first. Times are in UTC.</CardDescription>
+        <CardDescription>Newest first.</CardDescription>
       </CardHeader>
       <CardContent>
         {entries.length === 0 ? (
@@ -61,7 +62,7 @@ export function TimelineCard<EventType extends string>({
                     </span>
                     {entry.detail && (
                       <span className="text-muted-foreground">
-                        {entry.detail}
+                        {formatDatesInText(entry.detail)}
                       </span>
                     )}
                   </>
@@ -83,12 +84,9 @@ export function TimelineCard<EventType extends string>({
                     )}
                   </>
                 )}
-                <time
-                  dateTime={entry.createdAt}
-                  className="text-muted-foreground"
-                >
-                  {formatMoment(entry.createdAt)}
-                </time>
+                <span className="text-muted-foreground">
+                  <Moment at={entry.createdAt} />
+                </span>
               </li>
             ))}
           </ol>

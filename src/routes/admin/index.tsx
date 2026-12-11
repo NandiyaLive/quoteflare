@@ -29,7 +29,8 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import PageHeader from '@/components/common/page-header'
-import { formatDate } from '@/lib/format'
+import { Day } from '@/components/common/date-text'
+import { formatDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { formatMinor, formatMinorAmount } from '#/lib/decimal'
 import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
@@ -41,9 +42,6 @@ export const Route = createFileRoute('/admin/')({
   loader: () => getOverview(),
   component: AdminHome,
 })
-
-const day = (date: string) =>
-  formatDate(`${date}T00:00:00`, { month: 'short', year: undefined })
 
 function Stat({
   label,
@@ -135,12 +133,8 @@ const otherCurrencies = (tally: Tally, noun: string) =>
       `+ ${other.currency} ${formatMinorAmount(other.amount, other.currency)} in ${count(other.count, noun)}`,
   )
 
-const monthLabel = (month: string) =>
-  formatDate(`${month}-01T00:00:00`, {
-    day: undefined,
-    year: undefined,
-    month: 'short',
-  })
+// "Dec", from "2026-12".
+const monthLabel = (month: string) => formatDay(`${month}-01`).split(' ')[1]
 
 const compact = (minor: number) =>
   new Intl.NumberFormat('en', {
@@ -421,7 +415,7 @@ function AdminHome() {
                 {invoice.number} · {invoice.clientName}
               </Link>
               <span className="flex items-center gap-2 text-muted-foreground">
-                Due {day(invoice.dueDate)}
+                Due {formatDay(invoice.dueDate)}
                 {invoice.overdue && (
                   <Badge variant="destructive">Overdue</Badge>
                 )}
@@ -453,7 +447,7 @@ function AdminHome() {
                 {quote.contactName}
               </Link>
               <span className="text-muted-foreground">
-                Received {day(quote.createdAt.slice(0, 10))}
+                Received <Day at={quote.createdAt} />
               </span>
             </Row>
           ))}
@@ -486,7 +480,7 @@ function AdminHome() {
               </Link>
               <span className="text-muted-foreground">
                 {RECURRING_INTERVAL_LABELS[schedule.interval]}, next{' '}
-                {day(schedule.nextRunDate)}
+                {formatDay(schedule.nextRunDate)}
                 {schedule.autoSend ? ', sent automatically' : ''}
               </span>
             </Row>

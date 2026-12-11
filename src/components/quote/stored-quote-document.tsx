@@ -1,7 +1,7 @@
 import { QuoteDocument } from '@/components/quote/quote-document'
 import type { QuoteDocumentBusiness } from '@/components/quote/quote-document'
 import { displayOf } from '#/lib/currencies'
-import { todayIso } from '#/lib/invoices'
+import { localToday } from '#/lib/leads'
 import type { PricingBreakdown } from '#/lib/pricing'
 import { quoteSections } from '#/lib/quotes'
 
@@ -29,11 +29,14 @@ export function StoredQuoteDocument({
   quote,
   business,
   fallbackTaxRateBps,
+  timeZone,
 }: {
   quote: StoredQuote
   business: QuoteDocumentBusiness
   /** The rate for quotes saved before the rate was stored. */
   fallbackTaxRateBps: number
+  /** The business time zone, which decides the day the quote is dated. */
+  timeZone: string
 }) {
   return (
     <QuoteDocument
@@ -47,7 +50,10 @@ export function StoredQuoteDocument({
         projectSubtitle: quote.projectSubtitle,
         intro: quote.intro,
         terms: quote.terms,
-        date: quote.sentAt ?? todayIso(),
+        date: localToday(
+          quote.sentAt ? new Date(quote.sentAt) : new Date(),
+          timeZone,
+        ),
         validUntil: quote.validUntil,
         taxRateBps: quote.taxRateBps ?? fallbackTaxRateBps,
         currency: quote.currency,

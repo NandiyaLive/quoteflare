@@ -1,6 +1,7 @@
+import { localToday } from '#/lib/leads'
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { and, eq, lt } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
-import { toIsoDate } from '#/lib/invoices'
 import { sendLeadDigest, type LeadDigestResult } from '#/server/lead-email'
 import { sendLeadPush, type LeadPushResult } from '#/server/lead-push'
 import { sendQuoteReminders } from '#/server/quote-email'
@@ -86,7 +87,6 @@ async function executeDailyJobs(
   fetcher?: typeof fetch,
 ): Promise<DailyJobResult> {
   const db = createDb(env.DB)
-  const today = toIsoDate(now)
   const email = {
     apiKey: env.RESEND_API_KEY,
     from: env.EMAIL_FROM,
@@ -111,13 +111,20 @@ async function executeDailyJobs(
     }
   }
 
+  // Read once. If it fails, the exchange rates step reports the error and the
+  // date falls back to the default zone.
+  const settingsRead = Promise.resolve(db.query.settings.findFirst())
+  const row = await settingsRead.catch(() => undefined)
+  // The business day, not the UTC one.
+  const today = localToday(now, row?.timeZone ?? DEFAULT_TIME_ZONE)
+
   const markedOverdue = await step('overdue', 0, () =>
     markOverdueInvoices(db, today),
   )
   console.log(`daily: marked ${markedOverdue} invoices overdue`)
 
   await step('exchange rates', undefined, async () => {
-    const settings = await db.query.settings.findFirst()
+    const settings = await settingsRead
     if (!settings) return
     const refreshed = await refreshRates(
       db,

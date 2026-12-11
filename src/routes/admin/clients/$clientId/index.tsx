@@ -26,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDate } from '@/lib/format'
+import { formatDay } from '@/lib/format'
 import { toClientFormValues } from '#/lib/clients'
 import { formatMinor } from '#/lib/decimal'
 import { LEAD_PLATFORM_LABELS } from '#/lib/leads'
@@ -198,8 +198,8 @@ function ClientPage() {
                         {invoice.status}
                       </Badge>
                     </TableCell>
-                    <TableCell>{formatDate(invoice.issueDate)}</TableCell>
-                    <TableCell>{formatDate(invoice.dueDate)}</TableCell>
+                    <TableCell>{formatDay(invoice.issueDate)}</TableCell>
+                    <TableCell>{formatDay(invoice.dueDate)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -31,7 +31,7 @@ export const MAX_PUSH_DEVICES_PER_RUN = 5
 /**
  * Sends the lead digest as a push notification to subscribed devices. It
  * follows the same rules as the email: the switch must be on and a lead must be
- * due. Each device gets at most one attempt per day in the lead time zone, and
+ * due. Each device gets at most one attempt per day in the business time zone, and
  * a run takes the devices that waited longest, so the rest go first next time.
  * Devices the push service reports as gone are deleted.
  */
@@ -48,7 +48,7 @@ export async function sendLeadPush(
     return { ...none, skipped: 'not_configured' }
   }
 
-  const today = localToday(now)
+  const today = localToday(now, settings.timeZone)
   const groups = groupTodayLeads(await db.select().from(leads), today).filter(
     (group) => group.leads.length > 0,
   )

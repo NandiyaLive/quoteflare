@@ -116,7 +116,7 @@ function PublicQuotePage() {
           projectSubtitle: quote.projectSubtitle,
           intro: quote.intro,
           terms: quote.terms,
-          date: quote.sentAt,
+          date: quote.date,
           validUntil: quote.validUntil,
           taxRateBps: quote.taxRateBps,
           currency,

@@ -20,6 +20,7 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
+import { formatDay } from '#/lib/format'
 import { formatMinor } from '#/lib/decimal'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
 import type { RecurringRow } from '#/server/recurring'
@@ -101,6 +102,7 @@ function RecurringPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Next run" />
         ),
+        cell: ({ row }) => formatDay(row.original.nextRunDate),
         meta: { label: 'Next run' },
       },
       {

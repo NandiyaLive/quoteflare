@@ -1,3 +1,4 @@
+import { useToday } from '@/components/common/date-text'
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
@@ -30,7 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { emptyInvoiceItem, todayIso } from '#/lib/invoices'
+import { emptyInvoiceItem } from '#/lib/invoices'
 import {
   MAX_RECURRING_ITEMS,
   RECURRING_INTERVAL_LABELS,
@@ -60,6 +61,7 @@ export function RecurringEditor({
 }) {
   const router = useRouter()
   const navigate = useNavigate()
+  const today = useToday()
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
 
   const form = useForm({
@@ -67,7 +69,7 @@ export function RecurringEditor({
       prefill?.values ?? {
         clientId: '',
         interval: 'monthly' as RecurringFormValues['interval'],
-        nextRunDate: todayIso(),
+        nextRunDate: today,
         autoSend: false,
         items: [{ ...emptyInvoiceItem }],
       },

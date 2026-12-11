@@ -17,6 +17,7 @@ import {
   type LeadSettings,
   type LeadState,
 } from '#/lib/leads'
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 
 const { leads, leadEvents, settings, clients, quotes } = schema
 
@@ -30,11 +31,15 @@ const DEFAULT_MAX_FOLLOW_UPS = 2
 
 export async function loadLeadSettings(db: Db): Promise<LeadSettings> {
   const row = await db
-    .select({ leadMaxFollowUps: settings.leadMaxFollowUps })
+    .select({
+      leadMaxFollowUps: settings.leadMaxFollowUps,
+      timeZone: settings.timeZone,
+    })
     .from(settings)
     .limit(1)
   return {
     leadMaxFollowUps: row[0]?.leadMaxFollowUps ?? DEFAULT_MAX_FOLLOW_UPS,
+    timeZone: row[0]?.timeZone ?? DEFAULT_TIME_ZONE,
   }
 }
 

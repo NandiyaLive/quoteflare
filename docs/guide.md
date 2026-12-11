@@ -170,7 +170,7 @@ A request that runs no script, such as `curl` or an email scanner, records nothi
 
 The first view also sends a push, such as "INV-2026-0007 was opened by Acme", to at most 5 subscribed devices, newest first. It runs after the response, so a push failure does not affect the count. Devices the push service reports as gone are deleted. Nothing is sent without both VAPID keys.
 
-The admin invoice page has a Timeline card and the quote page an Activity card. Each lists the record's events and its emails with their Resend status (sent, delivered, bounced, marked as spam or failed), newest first, with times in UTC. Delivery statuses arrive through the Resend webhook. The invoice and quote lists have a "Last viewed" column, hidden until you turn it on under View. `get_invoice` and `get_quote` return the same timeline.
+The admin invoice page has a Timeline card and the quote page an Activity card. Each lists the record's events and its emails with their Resend status (sent, delivered, bounced, marked as spam or failed), newest first. Times in the admin and the lead summary use the time zone set under Settings, General. Delivery statuses arrive through the Resend webhook. The invoice and quote lists have a "Last viewed" column, hidden until you turn it on under View. `get_invoice` and `get_quote` return the same timeline, with times in UTC.
 
 A client page shows one row of totals for each currency the client has invoices in. Billed counts invoices that are not draft or void. Paid counts paid invoices in full plus paid advances on sent and overdue ones. Outstanding is billed minus paid. Average days to pay runs from the issue date to the paid date, over paid invoices with a recorded date, and shows how many it counted. `get_client` returns the same totals when the key can read invoices.
 
@@ -235,7 +235,7 @@ Each send writes an `email_log` row with status `pending` before the request, th
 
 ### Automatic reminders
 
-The daily job (03:30 UTC) first marks every `sent` invoice whose due date is before today as `overdue`. This always runs. It then emails clients about unpaid invoices when "Send automatic reminders" is on in settings, which is off by default. The rules:
+The daily job (03:30 UTC) first marks every `sent` invoice whose due date is before today as `overdue`. Today, here and everywhere else, is the date in the time zone set under Settings, General. This always runs. It then emails clients about unpaid invoices when "Send automatic reminders" is on in settings, which is off by default. The rules:
 
 - `due_soon`: a `sent` invoice due today or within the next 3 days.
 - `overdue_3`: an `overdue` invoice 3 to 9 days past due.

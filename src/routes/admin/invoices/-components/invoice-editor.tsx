@@ -1,3 +1,4 @@
+import { useToday } from '@/components/common/date-text'
 import { useMemo, useRef, useState } from 'react'
 import {
   Link,
@@ -51,7 +52,6 @@ import {
   invoiceSchema,
   MAX_INVOICE_ITEMS,
   previewTotals,
-  todayIso,
   toInvoiceFormValues,
   type InvoiceFormValues,
 } from '#/lib/invoices'
@@ -119,9 +119,9 @@ const toEditorValues = (values: InvoiceFormValues): EditorValues => ({
 const initialValues = (
   context: Context,
   invoice: InvoiceDetail | null,
+  issueDate: string,
 ): EditorValues => {
   if (invoice) return toEditorValues(toInvoiceFormValues(invoice))
-  const issueDate = todayIso()
   return {
     clientId: '',
     issueDate,
@@ -229,7 +229,10 @@ export function InvoiceEditor({
 }) {
   const router = useRouter()
   const navigate = useNavigate()
-  const [values, setValues] = useState(() => initialValues(context, invoice))
+  const today = useToday()
+  const [values, setValues] = useState(() =>
+    initialValues(context, invoice, today),
+  )
   // What was last saved, so a save clears the unsaved-changes prompt.
   const [baseline, setBaseline] = useState(values)
   const [busy, setBusy] = useState(false)

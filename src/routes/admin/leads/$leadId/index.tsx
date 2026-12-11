@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { formatDate } from '@/lib/format'
+import { Moment } from '@/components/common/date-text'
+import { formatDatesInText, formatDay } from '@/lib/format'
 import {
   isOpenLead,
   leadClientPrefill,
@@ -39,14 +40,6 @@ export const Route = createFileRoute('/admin/leads/$leadId/')({
   ),
   component: LeadPage,
 })
-
-const formatStamp = (iso: string) =>
-  formatDate(iso, {
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'Asia/Colombo',
-  })
 
 function LeadPage() {
   const { lead, client, quote, events, maxFollowUps } = Route.useLoaderData()
@@ -97,7 +90,7 @@ function LeadPage() {
         <CardContent className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">
             {lead.nextActionOn
-              ? `Next action ${formatDate(lead.nextActionOn, { timeZone: 'UTC' })}.`
+              ? `Next action ${formatDay(lead.nextActionOn)}.`
               : 'No next action.'}{' '}
             Follow-ups sent: {lead.followUps} of {maxFollowUps}. Not-seen
             checks: {lead.unseenChecks}.
@@ -233,12 +226,12 @@ function LeadPage() {
                           ? (LEAD_CLOSE_REASON_LABELS[
                               event.detail as keyof typeof LEAD_CLOSE_REASON_LABELS
                             ] ?? event.detail)
-                          : event.detail}
+                          : formatDatesInText(event.detail)}
                       </span>
                     )}
                   </span>
                   <span className="text-muted-foreground">
-                    {formatStamp(event.createdAt)}
+                    <Moment at={event.createdAt} />
                   </span>
                 </li>
               ))}

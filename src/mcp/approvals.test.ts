@@ -1,3 +1,4 @@
+import { localToday } from '#/lib/leads'
 import type { Client } from '@modelcontextprotocol/client'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -7,7 +8,7 @@ import { runDailyJobs } from '#/jobs/daily'
 import { noPermissions, type ApiPermissions } from '#/lib/api-keys'
 import { formatMinor } from '#/lib/decimal'
 import { createId, createPublicToken } from '#/lib/id'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
 import { totalsFor } from '#/lib/pricing'
 import {
   createApiKey,
@@ -32,7 +33,7 @@ let keyId: string
 
 const { connect, call } = mcpTestClient(() => d1)
 
-const today = toIsoDate(new Date())
+const today = localToday(new Date(), 'Asia/Colombo')
 const HOUR = 60 * 60 * 1000
 const SECRET = 'SECRET-BANK-NUMBER'
 const tokens: string[] = []

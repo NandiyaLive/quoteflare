@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { percentToBps } from './decimal'
+import { localDateTime } from './leads'
 
 export const DEFAULT_CURRENCY = 'USD'
 
@@ -18,6 +19,16 @@ export const LOGO_TYPES = {
 export const LOGO_ACCEPT = Object.keys(LOGO_TYPES).join(',')
 
 export const DEFAULT_TIME_ZONE = 'Asia/Colombo'
+
+/** The UTC time of the daily job, as `crons` in wrangler.toml sets it. */
+const DAILY_RUN_UTC = '03:30'
+
+/** The clock time in `timeZone` at which the daily job runs on `now`'s day. */
+export const dailyRunTime = (timeZone: string, now: Date) =>
+  localDateTime(
+    new Date(`${now.toISOString().slice(0, 10)}T${DAILY_RUN_UTC}:00Z`),
+    timeZone,
+  ).time
 
 let timeZones: Set<string> | undefined
 

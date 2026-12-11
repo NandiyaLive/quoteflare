@@ -34,9 +34,11 @@ import {
 import { SearchSelect } from '@/components/common/search-select'
 import { Textarea } from '@/components/ui/textarea'
 import { CURRENCY_OPTIONS } from '#/lib/currencies'
+import { formatTime } from '#/lib/format'
 import {
   DEFAULT_CALCULATOR_DESCRIPTION,
   DEFAULT_CALCULATOR_TITLE,
+  dailyRunTime,
   hasPaymentDetails,
   settingsSchema,
   type SettingsFormValues,
@@ -57,6 +59,12 @@ function RequiredMark() {
     </span>
   )
 }
+
+/** Every zone, with `current` added when this runtime's list leaves it out. */
+const timeZoneOptions = (current: string) =>
+  [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', current])].map(
+    (zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }),
+  )
 
 export type SettingsSection = 'general' | 'invoicing' | 'leads'
 
@@ -223,6 +231,34 @@ export function SettingsForm({
                           <FieldDescription>
                             Printed on invoices and quotes as written, one line
                             each for the street, the city and the country.
+                          </FieldDescription>
+                          {invalid && <FieldError errors={errors} />}
+                        </Field>
+                      )
+                    }}
+                  </form.Field>
+                  <form.Field name="timeZone">
+                    {(field) => {
+                      const errors = fieldErrors(
+                        field.name,
+                        field.state.meta.errors,
+                      )
+                      const invalid = errors.length > 0
+                      return (
+                        <Field data-invalid={invalid} className="md:col-span-2">
+                          <FieldLabel htmlFor="timeZone">Time zone</FieldLabel>
+                          <SearchSelect
+                            id="timeZone"
+                            value={field.state.value}
+                            options={timeZoneOptions(field.state.value)}
+                            placeholder="Search time zones"
+                            emptyText="No time zone found."
+                            invalid={invalid}
+                            onValueChange={field.handleChange}
+                          />
+                          <FieldDescription>
+                            Times in the admin and the lead summary use this
+                            zone.
                           </FieldDescription>
                           {invalid && <FieldError errors={errors} />}
                         </Field>
@@ -483,7 +519,11 @@ export function SettingsForm({
                             Send a morning lead summary
                           </FieldLabel>
                           <FieldDescription>
-                            Emails you at 09:00 with the leads due today.
+                            Emails you at{' '}
+                            {formatTime(
+                              dailyRunTime(initial.timeZone, new Date()),
+                            )}{' '}
+                            ({initial.timeZone}) with the leads due today.
                             Nothing is sent on days with no leads due.
                           </FieldDescription>
                         </FieldContent>

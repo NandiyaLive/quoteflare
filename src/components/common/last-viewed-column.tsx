@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { formatMoment } from '#/lib/format'
+import { Moment } from './date-text'
 
 /** Hidden until turned on in the view options. Pass in `initialState`. */
 export const HIDE_LAST_VIEWED = { lastViewed: false }
@@ -15,11 +15,11 @@ export function lastViewedColumn<
     // Never-viewed rows sort below every viewed one.
     accessorFn: (row) => row.lastViewedAt ?? '',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} label="Last viewed (UTC)" />
+      <DataTableColumnHeader column={column} label="Last viewed" />
     ),
     cell: ({ row }) =>
       row.original.lastViewedAt ? (
-        formatMoment(row.original.lastViewedAt)
+        <Moment at={row.original.lastViewedAt} />
       ) : (
         <span className="text-muted-foreground">Not viewed</span>
       ),

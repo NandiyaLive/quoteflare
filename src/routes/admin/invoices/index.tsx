@@ -14,7 +14,7 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { formatDate } from '@/lib/format'
+import { formatDay } from '@/lib/format'
 import { ConvertedAmount } from '@/components/common/converted-amount'
 import { formatMinor } from '#/lib/decimal'
 import { INVOICE_STATUS_OPTIONS } from '#/lib/invoices'
@@ -115,8 +115,7 @@ function InvoicesPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Due date" />
         ),
-        cell: ({ row }) =>
-          formatDate(`${row.original.dueDate}T00:00:00`, { month: 'short' }),
+        cell: ({ row }) => formatDay(row.original.dueDate),
         meta: { label: 'Due date' },
       },
       lastViewedColumn<InvoiceListRow>(),

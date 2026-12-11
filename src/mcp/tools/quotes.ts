@@ -1,9 +1,10 @@
+import { loadToday } from '#/server/settings'
 import { z } from 'zod'
 import { quoteStatuses, recurringIntervals } from '#/db/schema'
 import { hasPermission } from '#/lib/api-keys'
 import { displayOf } from '#/lib/currencies'
 import { bpsToPercent, decimalToMinor, formatMinor } from '#/lib/decimal'
-import { computeInvoiceTotals, dateSchema, toIsoDate } from '#/lib/invoices'
+import { computeInvoiceTotals, dateSchema } from '#/lib/invoices'
 import { filterQuotes, paginate } from '#/lib/list-filters'
 import { approvalReason, changedFields, itemLines } from '#/lib/mcp-approvals'
 import {
@@ -227,7 +228,7 @@ export const quoteTools = [
         db,
         quote.id,
         input.interval,
-        toIsoDate(now()),
+        await loadToday(db, now()),
       )
       if (!prefill) {
         throw new ToolError(`This quote has no ${input.interval} items.`)
@@ -439,7 +440,7 @@ export const quoteTools = [
       issueDate: z
         .string()
         .optional()
-        .describe('YYYY-MM-DD. Defaults to today in UTC.'),
+        .describe("YYYY-MM-DD. Defaults to today in the owner's time zone."),
       advancePercent: z
         .number()
         .int()
@@ -450,7 +451,7 @@ export const quoteTools = [
       const issueDate = parseInput(dateSchema.optional(), input.issueDate)
       const values = parseInput(convertQuoteSchema, {
         id: input.id,
-        today: issueDate ?? toIsoDate(now()),
+        today: issueDate ?? (await loadToday(db, now())),
         advancePercent: input.advancePercent,
       })
       const { invoiceId, created } = unwrap(

@@ -19,6 +19,8 @@ import { priceSelections } from '#/lib/calculator'
 import { displayOf, type DisplayCurrency } from '#/lib/currencies'
 import { formatMinor, minorToDecimal } from '#/lib/decimal'
 import { addDays } from '#/lib/invoices'
+import { localToday } from '#/lib/leads'
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { createId, createPublicToken, isPublicToken } from '#/lib/id'
 import {
   totalsFor,
@@ -635,6 +637,8 @@ export type PublicQuote = {
      * kept. Null when the date is hidden.
      */
     sentAt: string | null
+    /** `sentAt` as a `YYYY-MM-DD` date in the business time zone. */
+    date: string | null
     validUntil: string | null
     taxRateBps: number
     currency: string
@@ -701,7 +705,8 @@ const withoutDetails = (lines: PricedLine[]) =>
  */
 async function toPublicQuote(
   quote: typeof quotes.$inferSelect & { breakdown: PricingBreakdown },
-  businessRow: (BusinessRow & { taxRateBps: number }) | undefined,
+  businessRow:
+    (BusinessRow & { taxRateBps: number; timeZone: string }) | undefined,
   today: string,
 ): Promise<PublicQuote> {
   const sections = quoteSections(quote.sections)
@@ -751,6 +756,13 @@ async function toPublicQuote(
   return {
     quote: {
       ...content,
+      // The day the document is dated, in the business time zone.
+      date:
+        content.sentAt &&
+        localToday(
+          new Date(content.sentAt),
+          businessRow?.timeZone ?? DEFAULT_TIME_ZONE,
+        ),
       // The daily job flips lapsed quotes to `expired`; until it runs, the
       // page must not let the client accept one.
       status: isLapsed(quote, today)

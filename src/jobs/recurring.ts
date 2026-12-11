@@ -1,7 +1,8 @@
+import { localToday } from '#/lib/leads'
 import { and, asc, eq, lte, sql } from 'drizzle-orm'
 import { schema, type Db } from '#/db'
 import { createId } from '#/lib/id'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
 import { hasEnded, nextRunAfter } from '#/lib/recurring'
 import {
   batch,
@@ -58,10 +59,9 @@ export async function runRecurringSchedules(
   limit = MAX_SCHEDULES_PER_RUN,
 ): Promise<RecurringResult> {
   const result: RecurringResult = { created: 0, sent: 0, failed: 0 }
-  const today = toIsoDate(now)
-
   const config = await db.query.settings.findFirst()
   if (!config) return result
+  const today = localToday(now, config.timeZone)
 
   const due = await db
     .select({ schedule: recurringSchedules })

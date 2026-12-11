@@ -1,3 +1,4 @@
+import { localToday } from '#/lib/leads'
 import type { Client } from '@modelcontextprotocol/client'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -9,7 +10,7 @@ import {
   type ApiPermissions,
 } from '#/lib/api-keys'
 import { createId } from '#/lib/id'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
 import { totalsFor, type PricedLine } from '#/lib/pricing'
 import { createApiKey } from '#/server/api-keys'
 import { mcpTestClient, ORIGIN } from './test-client'
@@ -20,7 +21,7 @@ let dispose: () => Promise<void>
 
 const { connect, call } = mcpTestClient(() => d1)
 
-const today = toIsoDate(new Date())
+const today = localToday(new Date(), 'Asia/Colombo')
 const daysAgo = (days: number) => addDays(today, -days)
 
 const ids = {

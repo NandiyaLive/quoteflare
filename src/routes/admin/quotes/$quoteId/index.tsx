@@ -17,14 +17,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import { formatDate } from '@/lib/format'
+import { Day, useTimeZone, useToday } from '@/components/common/date-text'
+import { formatDay } from '@/lib/format'
 import { StoredQuoteDocument } from '@/components/quote/stored-quote-document'
 import { formatMinor } from '#/lib/decimal'
-import {
-  MAX_ADVANCE_PERCENT,
-  MIN_ADVANCE_PERCENT,
-  todayIso,
-} from '#/lib/invoices'
+import { MAX_ADVANCE_PERCENT, MIN_ADVANCE_PERCENT } from '#/lib/invoices'
 import {
   EDITABLE_QUOTE_STATUSES,
   INVOICEABLE_QUOTE_STATUSES,
@@ -64,6 +61,8 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/')({
 function QuotePage() {
   const { quote, invoice, timeline, business, fallbackTaxRateBps } =
     Route.useLoaderData()
+  const timeZone = useTimeZone()
+  const today = useToday()
   const router = useRouter()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -99,6 +98,7 @@ function QuotePage() {
       quote={{ ...quote, breakdown }}
       business={business}
       fallbackTaxRateBps={fallbackTaxRateBps}
+      timeZone={timeZone}
     />
   )
 
@@ -173,7 +173,7 @@ function QuotePage() {
           convertQuoteAction({
             data: {
               id: quote.id,
-              today: todayIso(),
+              today,
               advancePercent: advance ? percent : null,
             },
           }),
@@ -206,7 +206,7 @@ function QuotePage() {
           <span className="inline-flex items-center gap-2">
             {quote.number && <span>{quote.number}</span>}
             <QuoteStatusBadge status={quote.status} />
-            {formatDate(quote.createdAt)}
+            <Day at={quote.createdAt} />
           </span>
         }
       >
@@ -381,7 +381,7 @@ function QuotePage() {
               <CardContent className="flex flex-col gap-3 text-sm">
                 {quote.validUntil && (
                   <p className="text-muted-foreground">
-                    Valid until {formatDate(`${quote.validUntil}T00:00:00`)}
+                    Valid until {formatDay(quote.validUntil)}
                   </p>
                 )}
                 <Button

@@ -14,8 +14,6 @@ import { leadCloseReasons } from '#/db/schema'
 //   and never set `status` or `next_action_on` themselves.
 // Neither touches the database, the clock or the network.
 
-export const DEFAULT_LEAD_TIME_ZONE = 'Asia/Colombo'
-
 export const OPEN_LEAD_STATUSES = [
   'saved',
   'messaged',
@@ -80,39 +78,35 @@ export const addDays = (date: string, days: number) => {
   return d.toISOString().slice(0, 10)
 }
 
-/** The calendar date and hour (0 to 23) of `now` in `timeZone`. */
-const localDateAndHour = (now: Date, timeZone: string) => {
+/** The calendar date and the 24-hour clock time of `now` in `timeZone`. */
+export const localDateTime = (now: Date, timeZone: string) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
+    minute: '2-digit',
     hourCycle: 'h23',
   }).formatToParts(now)
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
   return {
     date: `${get('year')}-${get('month')}-${get('day')}`,
-    hour: Number(get('hour')),
+    time: `${get('hour')}:${get('minute')}`,
   }
 }
 
 /** Today's date in `timeZone`, as `YYYY-MM-DD`. */
-export const localToday = (
-  now: Date,
-  timeZone: string = DEFAULT_LEAD_TIME_ZONE,
-) => localDateAndHour(now, timeZone).date
+export const localToday = (now: Date, timeZone: string) =>
+  localDateTime(now, timeZone).date
 
 /**
  * The first action date for a lead saved at `now`: today when it is saved
  * before 12:00 local time, tomorrow otherwise.
  */
-export const defaultNextActionOn = (
-  now: Date,
-  timeZone: string = DEFAULT_LEAD_TIME_ZONE,
-) => {
-  const { date, hour } = localDateAndHour(now, timeZone)
-  return hour < 12 ? date : addDays(date, 1)
+export const defaultNextActionOn = (now: Date, timeZone: string) => {
+  const { date, time } = localDateTime(now, timeZone)
+  return time < '12:00' ? date : addDays(date, 1)
 }
 
 export type ParsedProfile = {
@@ -463,7 +457,7 @@ export type LeadAction =
 
 export type LeadSettings = {
   leadMaxFollowUps: number
-  timeZone?: string
+  timeZone: string
 }
 
 export type LeadTransition =

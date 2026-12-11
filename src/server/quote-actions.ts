@@ -1,3 +1,4 @@
+import { loadToday } from './settings'
 import { createServerFn } from '@tanstack/react-start'
 import {
   getRequest,
@@ -19,7 +20,6 @@ import {
   quoteStatusUpdateSchema,
   sendQuoteSchema,
 } from '#/lib/quotes'
-import { toIsoDate } from '#/lib/invoices'
 import { z } from 'zod'
 import { getQuoteTimeline } from './timeline'
 import { requireAdmin } from './admin-middleware'
@@ -161,14 +161,15 @@ const quoteSchedulePrefillSchema = z.strictObject({
 export const getQuoteSchedulePrefillAction = createServerFn()
   .validator((input: unknown) => quoteSchedulePrefillSchema.parse(input))
   .middleware([requireAdmin])
-  .handler(({ data }) =>
-    getQuoteSchedulePrefill(
-      createDb(env.DB),
+  .handler(async ({ data }) => {
+    const db = createDb(env.DB)
+    return getQuoteSchedulePrefill(
+      db,
       data.quoteId,
       data.interval,
-      toIsoDate(new Date()),
-    ),
-  )
+      await loadToday(db),
+    )
+  })
 
 export const sendQuoteAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => sendQuoteSchema.parse(input))
@@ -202,7 +203,8 @@ export const getPublicQuoteAction = createServerFn()
   .validator((input: unknown) => String(input).slice(0, 64))
   .handler(async ({ data }) => {
     await limitPublicCall()
-    return getPublicQuote(createDb(env.DB), data, toIsoDate(new Date()))
+    const db = createDb(env.DB)
+    return getPublicQuote(db, data, await loadToday(db))
   })
 
 export const respondToQuoteAction = createServerFn({ method: 'POST' })
@@ -214,7 +216,7 @@ export const respondToQuoteAction = createServerFn({ method: 'POST' })
       db,
       data.token,
       data.response,
-      toIsoDate(new Date()),
+      await loadToday(db),
       data.version,
     )
     if (result.ok) {

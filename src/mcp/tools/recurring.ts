@@ -256,7 +256,7 @@ export const recurringTools = [
       interval: z.enum(recurringIntervals),
       nextRunDate: z
         .string()
-        .describe('YYYY-MM-DD of the first invoice, in UTC.'),
+        .describe("YYYY-MM-DD of the first invoice, in the owner's time zone."),
       items: lineItemsInput('The lines of each invoice.'),
       autoSend,
       endDate,

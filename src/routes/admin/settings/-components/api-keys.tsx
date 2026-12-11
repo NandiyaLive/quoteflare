@@ -19,13 +19,11 @@ import { ButtonGroup } from '@/components/ui/button-group'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { callAction } from '#/lib/action-errors'
-import { formatDate } from '#/lib/format'
+import { Day } from '@/components/common/date-text'
 import type { ApiKeyRow } from '#/server/api-keys'
 import { revokeApiKeyAction } from '#/server/api-keys-actions'
 import { ApiKeyDialog } from './api-key-dialog'
 import { PermissionBadges } from './permission-badges'
-
-const day = (value: string) => formatDate(value, { month: 'short' })
 
 export function ApiKeys({ apiKeys }: { apiKeys: ApiKeyRow[] }) {
   const router = useRouter()
@@ -126,7 +124,11 @@ export function ApiKeys({ apiKeys }: { apiKeys: ApiKeyRow[] }) {
           <DataTableColumnHeader column={column} label="Last used" />
         ),
         cell: ({ row }) =>
-          row.original.lastUsedAt ? day(row.original.lastUsedAt) : 'Never',
+          row.original.lastUsedAt ? (
+            <Day at={row.original.lastUsedAt} />
+          ) : (
+            'Never'
+          ),
         meta: { label: 'Last used' },
       },
       {
@@ -135,7 +137,7 @@ export function ApiKeys({ apiKeys }: { apiKeys: ApiKeyRow[] }) {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Created" />
         ),
-        cell: ({ row }) => day(row.original.createdAt),
+        cell: ({ row }) => <Day at={row.original.createdAt} />,
         meta: { label: 'Created' },
       },
       {

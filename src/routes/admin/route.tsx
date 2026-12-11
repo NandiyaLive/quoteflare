@@ -1,6 +1,7 @@
 import '#/lib/breadcrumbs'
 import { requireAdmin } from '#/server/admin-middleware'
 import { getPendingApprovalCount } from '#/server/mcp-approvals-actions'
+import { getTimeZone } from '#/server/settings-actions'
 import { AdminBreadcrumbs } from '@/components/admin/admin-breadcrumbs'
 import { AdminSidebar } from '@/components/admin/admin-sidebar'
 import ThemeToggle from '@/components/common/theme-toggle'
@@ -24,7 +25,14 @@ export const Route = createFileRoute('/admin')({
   beforeLoad: async () => ({ admin: await getAdminIdentity() }),
   // For the sidebar. Approving or rejecting invalidates the router, which
   // loads it again.
-  loader: async () => ({ pendingApprovals: await getPendingApprovalCount() }),
+  // The time zone is for `useTimeZone`. Saving the settings loads it again.
+  loader: async () => {
+    const [pendingApprovals, timeZone] = await Promise.all([
+      getPendingApprovalCount(),
+      getTimeZone(),
+    ])
+    return { pendingApprovals, timeZone }
+  },
   // The installed app starts at /admin, so only the admin offers it.
   head: () => ({
     meta: [{ name: 'robots', content: 'noindex' }],

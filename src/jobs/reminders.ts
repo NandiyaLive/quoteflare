@@ -1,8 +1,9 @@
+import { localToday } from '#/lib/leads'
 import { and, asc, eq, inArray, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import { schema, type Db } from '#/db'
 import { createId } from '#/lib/id'
-import { addDays, computeInvoiceTotals, toIsoDate } from '#/lib/invoices'
+import { addDays, computeInvoiceTotals } from '#/lib/invoices'
 import { groupBy } from '#/lib/utils'
 import {
   MAX_REMINDERS_PER_RUN,
@@ -48,7 +49,7 @@ export async function sendDueReminders(
   const settings = await db.query.settings.findFirst()
   if (!settings?.sendReminders) return NONE
 
-  const today = toIsoDate(now)
+  const today = localToday(now, settings.timeZone)
   const horizon = addDays(today, 3)
   const candidateFilter = and(
     inArray(invoices.status, ['sent', 'overdue']),
