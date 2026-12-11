@@ -117,3 +117,27 @@ export const settingsSchema = z.strictObject({
 
 export type SettingsFormValues = z.input<typeof settingsSchema>
 export type SettingsData = z.output<typeof settingsSchema>
+
+/**
+ * Whether invoices show a way to pay apart from a payment link on the
+ * invoice: a bank detail or payment instructions.
+ */
+export const hasPaymentDetails = (
+  settings: Pick<
+    SettingsFormValues,
+    | 'bankName'
+    | 'bankBranch'
+    | 'bankAccountName'
+    | 'bankAccountNumber'
+    | 'bankSwiftCode'
+    | 'paymentInstructions'
+  >,
+) =>
+  [
+    settings.bankName,
+    settings.bankBranch,
+    settings.bankAccountName,
+    settings.bankAccountNumber,
+    settings.bankSwiftCode,
+    settings.paymentInstructions,
+  ].some((value) => value.trim() !== '')

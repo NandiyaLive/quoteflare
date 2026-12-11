@@ -33,7 +33,7 @@
       "price": "300.00",
       "category": "Design",
       "unitLabel": "page",
-      "note": "The price is a default. Set the real price per quote.",
+      "note": "The final price depends on the scope. We confirm it in your quote.",
       "pricingMode": "custom",
       "estimatedDays": [2, 3]
     },
@@ -106,7 +106,7 @@
     {
       "name": "Third-party API integration",
       "description": "Connects the site to an external service through its API.",
-      "note": "The price is a default. Set the real price per quote.",
+      "note": "The final price depends on the scope. We confirm it in your quote.",
       "price": "400.00",
       "category": "Forms and integrations",
       "unitLabel": "integration",

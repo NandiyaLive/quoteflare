@@ -85,6 +85,8 @@ type UseDataTableProps<TData extends RowData> = Omit<
       }
   )
 
+const ACTIONS_COLUMN_ID = 'actions'
+
 function useDataTable<TData extends RowData>({
   columns,
   mode = 'server',
@@ -131,7 +133,16 @@ function useDataTable<TData extends RowData>({
     ],
   )
 
-  const [initialTableState] = React.useState(initialState)
+  // Row actions stay at the right edge when the table scrolls sideways.
+  const [initialTableState] = React.useState(() =>
+    !initialState?.columnPinning &&
+    columns.some((column) => column.id === ACTIONS_COLUMN_ID)
+      ? {
+          ...initialState,
+          columnPinning: { start: [], end: [ACTIONS_COLUMN_ID] },
+        }
+      : initialState,
+  )
 
   const pageParser = React.useMemo(
     () => parseAsInteger.withOptions(queryStateOptions).withDefault(1),

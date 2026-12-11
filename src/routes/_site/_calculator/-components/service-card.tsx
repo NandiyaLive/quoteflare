@@ -13,7 +13,11 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import type { CalculatorService, ChosenService } from '#/lib/calculator'
+import {
+  formatEstimate,
+  type CalculatorService,
+  type ChosenService,
+} from '#/lib/calculator'
 import { bpsToPercent } from '#/lib/decimal'
 import { BILLING_LABELS } from '#/lib/services'
 import { useCalculator } from './calculator-context'
@@ -24,14 +28,6 @@ const optionPrice = (option: Option, money: (minor: number) => string) =>
   option.modifierType === 'flat'
     ? `+${money(option.modifierValue)}`
     : `+${bpsToPercent(option.modifierValue)}%`
-
-const estimate = (service: CalculatorService) => {
-  const { estimatedDaysMin: min, estimatedDaysMax: max } = service
-  if (min === null && max === null) return null
-  if (min !== null && max !== null && min !== max)
-    return `${min} to ${max} days`
-  return `${min ?? max} days`
-}
 
 export function ServiceCard({
   service,
@@ -57,7 +53,10 @@ export function ServiceCard({
   const single = service.maxQuantity === 1
   const hasDetails =
     !single || service.options.length > 0 || problems.length > 0
-  const days = estimate(service)
+  const days = formatEstimate(
+    service.estimatedDaysMin,
+    service.estimatedDaysMax,
+  )
   const recurring = service.billing !== 'one_time'
   const id = `service-${service.id}`
 

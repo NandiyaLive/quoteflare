@@ -5,7 +5,7 @@ import { createDb } from '#/db'
 import {
   invoiceEmailSettingsSchema,
   invoiceEmailTemplateSchema,
-  SAMPLE_VARIABLES,
+  sampleVariables,
   withDefaults,
 } from '#/lib/email-template'
 import { settingsSchema } from '#/lib/settings'
@@ -84,12 +84,7 @@ export const previewInvoiceEmail = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const settings = await loadSettings(createDb(env.DB))
     const email = await buildInvoiceEmail(
-      {
-        ...SAMPLE_VARIABLES,
-        businessName:
-          settings.values.businessName || SAMPLE_VARIABLES.businessName,
-        url: '#',
-      },
+      { ...sampleVariables(settings.values), url: '#' },
       withDefaults(data),
     )
     return { subject: email.subject, html: email.html }

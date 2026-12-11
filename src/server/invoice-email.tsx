@@ -12,6 +12,7 @@ import {
   type TemplateVariables,
 } from '#/lib/email-template'
 import { InvoiceEmail } from '#/emails/invoice-email'
+import { formatLongDate } from '#/lib/format'
 import { createId, createPublicToken } from '#/lib/id'
 import { amountDue, EMAILABLE_STATUSES } from '#/lib/invoices'
 import { sendEmail } from './email'
@@ -28,6 +29,36 @@ const { emailLog } = schema
 const IN_FLIGHT_MS = 60_000
 
 export type InvoiceEmailInput = TemplateVariables & { url: string }
+
+type EmailInvoice = {
+  number: string
+  dueDate: string
+  currency: string
+  displayCurrency: string | null
+  displayRate: number | null
+  advanceBps: number | null
+  advancePaidAt: string | null
+}
+
+/**
+ * The variables an invoice or reminder email fills. The amount is what is
+ * still due, and the due date is written out ("25 December 2026").
+ */
+export const invoiceEmailInput = (
+  businessName: string,
+  invoice: EmailInvoice,
+  total: number,
+  url: string,
+): InvoiceEmailInput => ({
+  businessName,
+  number: invoice.number,
+  total: moneyWithBase(
+    invoice.currency,
+    displayOf(invoice),
+  )(amountDue(total, invoice.advanceBps, invoice.advancePaidAt)),
+  dueDate: formatLongDate(invoice.dueDate),
+  url,
+})
 
 export type SendInvoiceResult =
   { ok: true; status: InvoiceStatus; to: string } | { ok: false; error: string }
@@ -103,16 +134,12 @@ export async function sendInvoiceEmail(
     to,
     replyTo: settings?.replyToEmail || undefined,
     ...(await buildInvoiceEmail(
-      {
-        businessName: settings?.businessName ?? '',
-        number: invoice.number,
-        total: moneyWithBase(
-          invoice.currency,
-          displayOf(invoice),
-        )(amountDue(totals.total, invoice.advanceBps, invoice.advancePaidAt)),
-        dueDate: invoice.dueDate,
-        url: `${deps.origin}/i/${token}`,
-      },
+      invoiceEmailInput(
+        settings?.businessName ?? '',
+        invoice,
+        totals.total,
+        `${deps.origin}/i/${token}`,
+      ),
       withDefaults({
         subject: settings?.invoiceEmailSubject ?? '',
         body: settings?.invoiceEmailBody ?? '',

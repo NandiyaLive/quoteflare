@@ -1,17 +1,32 @@
 import { describe, expect, it } from 'vitest'
+import { formatMinor } from './decimal'
 import {
   DEFAULT_INVOICE_EMAIL,
   fillTemplate,
   invoiceEmailSettingsSchema,
   invoiceEmailTemplateSchema,
-  SAMPLE_VARIABLES,
+  sampleVariables,
 } from './email-template'
 
 describe('fillTemplate', () => {
   it('fills known placeholders and leaves unknown ones', () => {
     expect(
-      fillTemplate('{{number}} / {{ total }} / {{nope}}', SAMPLE_VARIABLES),
-    ).toBe('INV-0001 / USD 1,100.00 / {{nope}}')
+      fillTemplate(
+        '{{number}} / {{ total }} / {{dueDate}} / {{nope}}',
+        sampleVariables({ businessName: '', currency: 'LKR' }),
+      ),
+    ).toBe(
+      `INV-0001 / ${formatMinor(110000, 'LKR')} / 1 December 2026 / {{nope}}`,
+    )
+  })
+
+  it('fills the sample with the business name and base currency', () => {
+    expect(
+      sampleVariables({ businessName: 'Studio & Co', currency: 'USD' }),
+    ).toMatchObject({
+      businessName: 'Studio & Co',
+      total: formatMinor(110000, 'USD'),
+    })
   })
 })
 

@@ -53,19 +53,41 @@ describe('buildOverview', () => {
         invoice({ number: 'D', status: 'paid' }),
       ],
     })
-    expect(overview.outstanding).toEqual({ amount: 3000, count: 3 })
-    expect(overview.overdue).toEqual({ amount: 2000, count: 2 })
+    expect(overview.outstanding).toEqual({ amount: 3000, count: 3, others: [] })
+    expect(overview.overdue).toEqual({ amount: 2000, count: 2, others: [] })
     expect(overview.unpaid.map((i) => i.number)).toEqual(['C', 'A', 'B'])
   })
 
-  it('ignores records in another currency', () => {
+  it('keeps records in another currency out of the base totals and lists them apart', () => {
     const overview = buildOverview({
       ...base,
-      invoices: [invoice({ currency: 'USD' })],
+      invoices: [
+        invoice({ number: 'A', currency: 'USD', total: 14100000 }),
+        invoice({ number: 'B', currency: 'USD', status: 'draft', total: 700 }),
+        invoice({ number: 'C', currency: 'EUR', status: 'draft', total: 300 }),
+        invoice({ number: 'D', status: 'draft', total: 50 }),
+      ],
       quotes: [quote({ currency: 'USD' })],
     })
-    expect(overview.outstanding.count).toBe(0)
-    expect(overview.newQuotes.count).toBe(0)
+    expect(overview.outstanding).toEqual({
+      amount: 0,
+      count: 0,
+      others: [{ currency: 'USD', amount: 14100000, count: 1 }],
+    })
+    expect(overview.drafts).toEqual({
+      amount: 50,
+      count: 1,
+      others: [
+        { currency: 'EUR', amount: 300, count: 1 },
+        { currency: 'USD', amount: 700, count: 1 },
+      ],
+    })
+    expect(overview.newQuotes).toMatchObject({
+      count: 0,
+      others: [{ currency: 'USD', amount: 500, count: 1 }],
+    })
+    expect(overview.unpaid).toEqual([])
+    expect(overview.quotes).toEqual([])
   })
 
   it('leaves quotes the admin created out of the new requests', () => {

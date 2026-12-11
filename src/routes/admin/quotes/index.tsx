@@ -21,7 +21,7 @@ import type { DataTableFeatures } from '@/lib/data-table-features'
 import { formatDate } from '@/lib/format'
 import { ConvertedAmount } from '@/components/common/converted-amount'
 import { formatMinor } from '#/lib/decimal'
-import { QUOTE_STATUS_LABELS, quotesToCsv } from '#/lib/quotes'
+import { isNewRequest, QUOTE_STATUS_LABELS, quotesToCsv } from '#/lib/quotes'
 import type { QuoteRow } from '#/server/quotes'
 import { QuoteStatusBadge } from './-components/quote-status-badge'
 
@@ -41,6 +41,11 @@ function QuotesPage() {
       result[quote.status] = (result[quote.status] ?? 0) + 1
     return result
   }, [quotes])
+  // The same requests as the dashboard's New quotes card.
+  const newRequests = useMemo(
+    () => quotes.filter(isNewRequest).length,
+    [quotes],
+  )
 
   const exportCsv = () => {
     const blob = new Blob([quotesToCsv(quotes)], {
@@ -218,8 +223,8 @@ function QuotesPage() {
       <PageHeader
         title="Quotes"
         description={
-          counts.new
-            ? `${counts.new} new ${counts.new === 1 ? 'request' : 'requests'} waiting.`
+          newRequests
+            ? `${newRequests} new ${newRequests === 1 ? 'request' : 'requests'} waiting.`
             : 'Requests from the calculator and quotes you create.'
         }
       >

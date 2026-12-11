@@ -5,6 +5,8 @@ import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
 import { isInvoiceOverdue } from '#/lib/invoices'
 import { groupTodayLeads } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
+import { isNewRequest } from '#/lib/quotes'
+import { groupBy } from '#/lib/utils'
 import { listInvoices, type InvoiceListRow } from './invoices'
 import { listQuotes, type QuoteRow } from './quotes'
 import { listSchedules, type RecurringRow } from './recurring'
@@ -43,12 +45,17 @@ type OverviewStatus = {
   amount: number
 }
 
+type Amount = { amount: number; count: number }
+
+/** Records in the base currency, and those in each other currency apart. */
+export type Tally = Amount & { others: (Amount & { currency: string })[] }
+
 export type Overview = {
   currency: string
-  outstanding: { amount: number; count: number }
-  overdue: { amount: number; count: number }
-  drafts: { amount: number; count: number }
-  newQuotes: { amount: number; count: number }
+  outstanding: Tally
+  overdue: Tally
+  drafts: Tally
+  newQuotes: Tally
   leadsDue: number
   months: { month: string; invoiced: number; paid: number }[]
   statuses: OverviewStatus[]
@@ -60,10 +67,26 @@ export type Overview = {
 const sum = (rows: { total: number }[]) =>
   rows.reduce((acc, row) => acc + row.total, 0)
 
-const tally = (rows: { total: number }[]) => ({
+const tally = (rows: { total: number }[]): Amount => ({
   amount: sum(rows),
   count: rows.length,
 })
+
+function tallyByCurrency(
+  rows: { currency: string; total: number }[],
+  currency: string,
+): Tally {
+  const others = groupBy(
+    rows.filter((row) => row.currency !== currency),
+    (row) => row.currency,
+  )
+  return {
+    ...tally(rows.filter((row) => row.currency === currency)),
+    others: [...others]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([other, group]) => ({ currency: other, ...tally(group) })),
+  }
+}
 
 function lastMonths(today: string, count: number) {
   const [year, month] = today.split('-').map(Number)
@@ -74,9 +97,10 @@ function lastMonths(today: string, count: number) {
 }
 
 /**
- * Amounts only include records in the business currency, so totals in
- * different currencies are never added together. Invoices have no paid date,
- * so the chart buckets paid invoices by issue month.
+ * Totals in different currencies are never added together. The stat cards
+ * list each other currency apart, and the charts and lists only include
+ * records in the business currency. Invoices have no paid date, so the chart
+ * buckets paid invoices by issue month.
  */
 export function buildOverview(input: {
   invoices: InvoiceListRow[]
@@ -87,16 +111,14 @@ export function buildOverview(input: {
   leadsDue?: number
 }): Overview {
   const { currency, today } = input
-  const invoices = input.invoices.filter((i) => i.currency === currency)
-  const unpaid = invoices.filter(
+  const inBase = <T extends { currency: string }>(rows: T[]) =>
+    rows.filter((row) => row.currency === currency)
+  const invoices = inBase(input.invoices)
+  const allUnpaid = input.invoices.filter(
     (i) => i.status === 'sent' || i.status === 'overdue',
   )
-  const newQuotes = input.quotes.filter(
-    (q) =>
-      q.status === 'new' &&
-      q.source === 'calculator' &&
-      q.currency === currency,
-  )
+  const unpaid = inBase(allUnpaid)
+  const allRequests = input.quotes.filter(isNewRequest)
 
   const months = lastMonths(today, CHART_MONTHS).map((month) => {
     const issued = invoices.filter(
@@ -118,10 +140,16 @@ export function buildOverview(input: {
 
   return {
     currency,
-    outstanding: tally(unpaid),
-    overdue: tally(unpaid.filter((i) => isInvoiceOverdue(i, today))),
-    drafts: tally(invoices.filter((i) => i.status === 'draft')),
-    newQuotes: tally(newQuotes),
+    outstanding: tallyByCurrency(allUnpaid, currency),
+    overdue: tallyByCurrency(
+      allUnpaid.filter((i) => isInvoiceOverdue(i, today)),
+      currency,
+    ),
+    drafts: tallyByCurrency(
+      input.invoices.filter((i) => i.status === 'draft'),
+      currency,
+    ),
+    newQuotes: tallyByCurrency(allRequests, currency),
     leadsDue: input.leadsDue ?? 0,
     months,
     statuses,
@@ -136,12 +164,14 @@ export function buildOverview(input: {
         dueDate: i.dueDate,
         overdue: isInvoiceOverdue(i, today),
       })),
-    quotes: newQuotes.slice(0, LIST_SIZE).map((q) => ({
-      id: q.id,
-      contactName: q.contactName,
-      total: q.total,
-      createdAt: q.createdAt,
-    })),
+    quotes: inBase(allRequests)
+      .slice(0, LIST_SIZE)
+      .map((q) => ({
+        id: q.id,
+        contactName: q.contactName,
+        total: q.total,
+        createdAt: q.createdAt,
+      })),
     schedules: input.schedules
       .filter((s) => s.active && s.currency === currency)
       .slice(0, LIST_SIZE)

@@ -112,19 +112,30 @@ function ServicesPage() {
         cell: ({ row }) => {
           const service = row.original
           return (
-            <div className="py-1 whitespace-normal" data-testid="service-row">
-              {service.description || service.note ? (
+            <div
+              className="flex items-center gap-1 py-1 whitespace-normal"
+              data-testid="service-row"
+            >
+              <Button
+                variant="link"
+                className="h-auto p-0 text-left font-medium whitespace-normal text-foreground"
+                onClick={() => setEditing(service)}
+              >
+                {service.name}
+              </Button>
+              {(service.description || service.note) && (
                 <Tooltip>
-                  <TooltipTrigger className="cursor-help rounded-sm text-left font-medium underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {service.name}
+                  <TooltipTrigger
+                    render={<Button variant="ghost" size="icon-xs" />}
+                    aria-label={`Details for ${service.name}`}
+                  >
+                    <InfoIcon />
                   </TooltipTrigger>
                   <TooltipContent className="flex-col items-start gap-1">
                     {service.description && <p>{service.description}</p>}
                     {service.note && <p className="italic">{service.note}</p>}
                   </TooltipContent>
                 </Tooltip>
-              ) : (
-                <div className="font-medium">{service.name}</div>
               )}
             </div>
           )

@@ -346,3 +346,21 @@ export function priceSelections(
     },
   }
 }
+
+const days = (n: number) => (n === 1 ? '1 day' : `${n} days`)
+
+/**
+ * A service's time estimate as the calculator writes it: "half a day",
+ * "1 day", "3 days" or "1 to 2 days". Null when the service has none.
+ */
+export function formatEstimate(
+  min: number | null,
+  max: number | null,
+): string | null {
+  if (min === null && max === null) return null
+  if (min !== null && max !== null && min !== max) {
+    return `${min} to ${days(max)}`
+  }
+  const only = (min ?? max) as number
+  return only === 0.5 ? 'half a day' : days(only)
+}

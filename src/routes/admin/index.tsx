@@ -31,11 +31,11 @@ import {
 import PageHeader from '@/components/common/page-header'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { formatMinor } from '#/lib/decimal'
+import { formatMinor, formatMinorAmount } from '#/lib/decimal'
 import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
 import { INVOICE_STATUS_LABELS } from '#/lib/invoices'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
-import type { Overview } from '#/server/overview'
+import type { Overview, Tally } from '#/server/overview'
 
 export const Route = createFileRoute('/admin/')({
   loader: () => getOverview(),
@@ -49,12 +49,15 @@ function Stat({
   label,
   value,
   detail,
+  others,
   to,
   tone,
 }: {
   label: string
   value: string
   detail: string
+  /** Lines for records in other currencies, which the value leaves out. */
+  others?: string[]
   to: '/admin/invoices' | '/admin/quotes' | '/admin/leads'
   tone?: 'danger'
 }) {
@@ -72,7 +75,14 @@ function Stat({
             {value}
           </CardTitle>
         </CardHeader>
-        <CardContent className="text-muted-foreground">{detail}</CardContent>
+        <CardContent className="flex flex-col gap-1 text-muted-foreground">
+          <p>{detail}</p>
+          {others?.map((line) => (
+            <p key={line} className="tabular-nums">
+              {line}
+            </p>
+          ))}
+        </CardContent>
       </Card>
     </Link>
   )
@@ -117,6 +127,13 @@ const Row = ({ children, amount }: { children: ReactNode; amount: string }) => (
 )
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+/** "+ USD 141,000.00 in 1 invoice" for each currency other than the base. */
+const otherCurrencies = (tally: Tally, noun: string) =>
+  tally.others.map(
+    (other) =>
+      `+ ${other.currency} ${formatMinorAmount(other.amount, other.currency)} in ${count(other.count, noun)}`,
+  )
 
 const monthLabel = (month: string) =>
   formatDate(`${month}-01T00:00:00`, {
@@ -335,25 +352,33 @@ function AdminHome() {
           label="Outstanding"
           value={formatMinor(overview.outstanding.amount, currency)}
           detail={`${count(overview.outstanding.count, 'unpaid invoice')}`}
+          others={otherCurrencies(overview.outstanding, 'invoice')}
           to="/admin/invoices"
         />
         <Stat
           label="Overdue"
           value={formatMinor(overview.overdue.amount, currency)}
           detail={`${count(overview.overdue.count, 'invoice')} past due`}
+          others={otherCurrencies(overview.overdue, 'invoice')}
           to="/admin/invoices"
-          tone={overview.overdue.count > 0 ? 'danger' : undefined}
+          tone={
+            overview.overdue.count + overview.overdue.others.length > 0
+              ? 'danger'
+              : undefined
+          }
         />
         <Stat
           label="Drafts"
           value={formatMinor(overview.drafts.amount, currency)}
           detail={`${count(overview.drafts.count, 'draft invoice')} not sent`}
+          others={otherCurrencies(overview.drafts, 'invoice')}
           to="/admin/invoices"
         />
         <Stat
           label="New quotes"
           value={formatMinor(overview.newQuotes.amount, currency)}
           detail={`${count(overview.newQuotes.count, 'request')} to review`}
+          others={otherCurrencies(overview.newQuotes, 'request')}
           to="/admin/quotes"
         />
       </div>

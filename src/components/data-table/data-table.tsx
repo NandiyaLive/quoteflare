@@ -289,6 +289,8 @@ function DataTableActionBar<TData extends RowData>({
 function getCellClassName(pinned: ColumnPinningPosition) {
   return cn(
     'overflow-hidden',
+    pinned === 'start' && 'shadow-[inset_-1px_0_0_var(--border)]',
+    pinned === 'end' && 'shadow-[inset_1px_0_0_var(--border)]',
     pinned &&
       'bg-background transition-colors group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] group-data-[state=selected]/row:bg-muted',
   )

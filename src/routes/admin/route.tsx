@@ -25,7 +25,11 @@ export const Route = createFileRoute('/admin')({
   // For the sidebar. Approving or rejecting invalidates the router, which
   // loads it again.
   loader: async () => ({ pendingApprovals: await getPendingApprovalCount() }),
-  head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
+  // The installed app starts at /admin, so only the admin offers it.
+  head: () => ({
+    meta: [{ name: 'robots', content: 'noindex' }],
+    links: [{ rel: 'manifest', href: '/site.webmanifest' }],
+  }),
   staticData: { breadcrumb: 'Admin' },
   component: AdminRoute,
 })

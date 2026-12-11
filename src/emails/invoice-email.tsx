@@ -49,7 +49,7 @@ export function InvoiceEmail({
 InvoiceEmail.PreviewProps = {
   businessName: 'Your business',
   heading: 'Invoice INV-0001',
-  body: 'Invoice INV-0001 from Your business is ready.\n\nAmount due: USD 1,100.00\nDue date: 2026-12-01',
+  body: 'Invoice INV-0001 from Your business is ready.\n\nAmount due: USD 1,100.00\nDue date: 1 December 2026',
   buttonLabel: 'View the invoice',
   url: 'https://example.com/i/abc',
   preview: 'Invoice INV-0001 from Your business',

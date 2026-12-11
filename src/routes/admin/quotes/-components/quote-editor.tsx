@@ -24,7 +24,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -275,6 +280,7 @@ export function QuoteEditor({
     key: 'name' | 'email' | 'company' | 'projectTitle' | 'projectSubtitle',
     label: string,
     props: React.ComponentProps<typeof Input> = {},
+    description?: string,
   ) => (
     <Field data-invalid={Boolean(fieldError(key))}>
       <FieldLabel htmlFor={`quote-${key}`}>{label}</FieldLabel>
@@ -285,6 +291,7 @@ export function QuoteEditor({
         onChange={(e) => set(key, e.target.value)}
         {...props}
       />
+      {description && <FieldDescription>{description}</FieldDescription>}
       {fieldError(key) && (
         <FieldError errors={[{ message: fieldError(key) }]} />
       )}
@@ -349,12 +356,18 @@ export function QuoteEditor({
           <CardTitle>Project</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          {text('projectTitle', 'Title', {
-            placeholder: 'Restaurant website',
-          })}
-          {text('projectSubtitle', 'Subtitle', {
-            placeholder: 'aplusplus.com',
-          })}
+          {text(
+            'projectTitle',
+            'Title',
+            {},
+            'The heading of the quote, such as "Restaurant website".',
+          )}
+          {text(
+            'projectSubtitle',
+            'Subtitle',
+            {},
+            'A line under the title, such as the site address.',
+          )}
         </CardContent>
       </Card>
 

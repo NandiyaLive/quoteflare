@@ -15,6 +15,13 @@ import {
 } from './invoices'
 import type { PricedLine, PricingBreakdown } from './pricing'
 
+/**
+ * A request from the calculator still waiting for an answer. A quote the
+ * owner created and has not sent is not a request.
+ */
+export const isNewRequest = (quote: { status: QuoteStatus; source: string }) =>
+  quote.status === 'new' && quote.source === 'calculator'
+
 export const QUOTE_EVENT_LABELS = {
   received: 'Request received',
   created: 'Created by you',

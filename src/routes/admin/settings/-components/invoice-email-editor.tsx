@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -196,12 +196,7 @@ export function InvoiceEmailEditor({
                 <p className="text-sm text-muted-foreground">
                   Subject: {preview.subject}
                 </p>
-                <iframe
-                  title="Invoice email preview"
-                  sandbox=""
-                  srcDoc={preview.html}
-                  className="h-80 w-full rounded-md border bg-white"
-                />
+                <EmailPreviewFrame html={preview.html} />
               </Field>
             )}
           </FieldGroup>
@@ -229,5 +224,71 @@ export function InvoiceEmailEditor({
         </CardFooter>
       </form>
     </Card>
+  )
+}
+
+/** The width the email layout is designed for, with room around its card. */
+const EMAIL_WIDTH = 600
+const INITIAL_HEIGHT = 480
+
+/**
+ * Shows the email as a client sees it, scaled down to fit a card narrower
+ * than the email. The frame takes the height of the email, so none of it is
+ * cut off. Scripts stay blocked; `allow-same-origin` only lets this page
+ * measure the email's height.
+ */
+function EmailPreviewFrame({ html }: { html: string }) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const [boxWidth, setBoxWidth] = useState(EMAIL_WIDTH)
+  const [height, setHeight] = useState(INITIAL_HEIGHT)
+
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const observer = new ResizeObserver(([entry]) =>
+      setBoxWidth(entry.contentRect.width),
+    )
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+
+  const frameWidth = Math.max(boxWidth, EMAIL_WIDTH)
+  const scale = boxWidth / frameWidth
+
+  const measure = () => {
+    const frame = frameRef.current
+    const root = frame?.contentDocument?.documentElement
+    if (!frame || !root) return
+    // The document is never shorter than the frame, so collapse the frame
+    // first to read the email's own height.
+    frame.style.height = '0px'
+    const next = root.scrollHeight
+    frame.style.height = `${next}px`
+    setHeight(next)
+  }
+  // The email reflows when the frame width changes.
+  useEffect(measure, [frameWidth])
+
+  return (
+    <div
+      ref={boxRef}
+      className="w-full overflow-hidden rounded-md border bg-white"
+      style={{ height: Math.ceil(height * scale) }}
+    >
+      <iframe
+        ref={frameRef}
+        title="Invoice email preview"
+        sandbox="allow-same-origin"
+        srcDoc={html}
+        onLoad={measure}
+        className="block origin-top-left border-0"
+        style={{
+          width: frameWidth,
+          height,
+          transform: `scale(${scale})`,
+        }}
+      />
+    </div>
   )
 }

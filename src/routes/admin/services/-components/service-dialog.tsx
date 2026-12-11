@@ -256,7 +256,7 @@ function ServiceForm({
           'note',
           'Note',
           { placeholder: 'Requires a Resend account' },
-          'A short caveat shown next to the service.',
+          'Shown to visitors next to the service in the calculator.',
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">

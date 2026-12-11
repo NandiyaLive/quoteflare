@@ -185,7 +185,13 @@ function ClientPage() {
                 {invoices.map((invoice) => (
                   <TableRow key={invoice.id}>
                     <TableCell className="font-medium">
-                      {invoice.number}
+                      <Link
+                        to="/admin/invoices/$invoiceId"
+                        params={{ invoiceId: invoice.id }}
+                        className="underline-offset-4 hover:underline"
+                      >
+                        {invoice.number}
+                      </Link>
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className="capitalize">

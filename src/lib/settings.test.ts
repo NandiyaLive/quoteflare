@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { settingsSchema } from './settings'
+import { hasPaymentDetails, settingsSchema } from './settings'
 
 const valid = {
   businessName: 'Acme Studio',
@@ -92,4 +92,26 @@ describe('settings schema', () => {
   it('rejects unknown fields', () => {
     expect(issuesFor({ extra: 'x' })).toHaveLength(1)
   })
+})
+
+describe('hasPaymentDetails', () => {
+  const none = {
+    bankName: '',
+    bankBranch: '',
+    bankAccountName: '',
+    bankAccountNumber: '',
+    bankSwiftCode: '',
+    paymentInstructions: ' ',
+  }
+
+  it('is false with no bank details and no instructions', () => {
+    expect(hasPaymentDetails(none)).toBe(false)
+  })
+
+  it.each(Object.keys(none) as (keyof typeof none)[])(
+    'is true once %s is filled in',
+    (key) => {
+      expect(hasPaymentDetails({ ...none, [key]: 'x' })).toBe(true)
+    },
+  )
 })

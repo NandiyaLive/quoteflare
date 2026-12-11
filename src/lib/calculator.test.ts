@@ -7,6 +7,7 @@ import {
   missingIncluded,
   dependentsOf,
   evaluate,
+  formatEstimate,
   restoreSaved,
   selectService,
   stateForPackage,
@@ -337,5 +338,20 @@ describe('priceSelections', () => {
       selections: [],
       breakdown: { total: 0 },
     })
+  })
+})
+
+describe('formatEstimate', () => {
+  it.each([
+    [null, null, null],
+    [1, 1, '1 day'],
+    [0.5, 0.5, 'half a day'],
+    [0.5, null, 'half a day'],
+    [null, 3, '3 days'],
+    [2, 2, '2 days'],
+    [1, 2, '1 to 2 days'],
+    [0.5, 1, '0.5 to 1 day'],
+  ])('writes %s to %s as %s', (min, max, expected) => {
+    expect(formatEstimate(min, max)).toBe(expected)
   })
 })
