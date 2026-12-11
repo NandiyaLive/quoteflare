@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
+import { parseAsStringLiteral, useQueryState } from 'nuqs'
 import { CircleDotIcon, GlobeIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import PageHeader from '@/components/common/page-header'
@@ -11,6 +13,7 @@ import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { leadPlatforms, leadStatuses } from '#/db/schema'
+import { groupTodayLeads } from '#/lib/lead-inputs'
 import {
   LEAD_PLATFORM_LABELS,
   LEAD_STATUS_LABELS,
@@ -26,6 +29,17 @@ import { StatsPanel } from './-components/stats-panel'
 import { TodaySection } from './-components/today-section'
 import { useLeadActions } from './-components/use-lead-actions'
 
+const TABS = [
+  { value: 'today', label: 'Today' },
+  { value: 'all', label: 'All leads' },
+  { value: 'stats', label: 'Stats' },
+] as const
+
+// Kept in the URL so that going back from a lead returns to the same tab.
+const tabParser = parseAsStringLiteral(
+  TABS.map((tab) => tab.value),
+).withDefault('today')
+
 export const Route = createFileRoute('/admin/leads/')({
   loader: () => getLeads(),
   component: LeadsPage,
@@ -36,6 +50,11 @@ function LeadsPage() {
   const { run, closeAsNoReply, pendingId, dialog } = useLeadActions()
   const [closing, setClosing] = useState<LeadRow | null>(null)
   const [adding, setAdding] = useState(false)
+  const [tab, setTab] = useQueryState('tab', tabParser)
+  const dueCount = groupTodayLeads(leads, today).reduce(
+    (sum, group) => sum + group.leads.length,
+    0,
+  )
 
   const columns = useMemo<ColumnDef<DataTableFeatures, LeadRow>[]>(
     () => [
@@ -152,22 +171,34 @@ function LeadsPage() {
           Add lead
         </Button>
       </PageHeader>
-      <Tabs defaultValue="leads" className="gap-6">
+      <Tabs
+        value={tab}
+        onValueChange={(value) => void setTab(value)}
+        className="gap-6"
+      >
         <TabsList
           variant="line"
           className="w-full justify-start gap-4 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto"
         >
-          {['leads', 'stats'].map((value) => (
+          {TABS.map(({ value, label }) => (
             <TabsTrigger
               key={value}
               value={value}
-              className="h-auto flex-none px-0 pt-1 pb-1 font-semibold capitalize group-data-[orientation=horizontal]/tabs:after:-bottom-0.5 group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=horizontal]/tabs:after:bg-primary data-active:text-primary"
+              className="h-auto flex-none px-0 pt-1 pb-1 font-semibold group-data-[orientation=horizontal]/tabs:after:-bottom-0.5 group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=horizontal]/tabs:after:bg-primary data-active:text-primary"
             >
-              {value}
+              {label}
+              {value === 'today' && dueCount > 0 && (
+                <Badge
+                  aria-label={`${dueCount} due`}
+                  className="h-4 min-w-4 px-1 text-[0.625rem] tabular-nums"
+                >
+                  {dueCount}
+                </Badge>
+              )}
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="leads" className="flex flex-col gap-6">
+        <TabsContent value="today">
           <TodaySection
             leads={leads}
             today={today}
@@ -177,14 +208,11 @@ function LeadsPage() {
             onCloseAsNoReply={(lead) => void closeAsNoReply(lead)}
             onClose={setClosing}
           />
-          <section className="flex flex-col gap-3" aria-labelledby="leads-all">
-            <h2 id="leads-all" className="text-xl font-semibold tracking-tight">
-              All leads
-            </h2>
-            <DataTable table={table}>
-              <DataTableToolbar table={table} />
-            </DataTable>
-          </section>
+        </TabsContent>
+        <TabsContent value="all">
+          <DataTable table={table}>
+            <DataTableToolbar table={table} />
+          </DataTable>
         </TabsContent>
         <TabsContent value="stats">
           <StatsPanel />
