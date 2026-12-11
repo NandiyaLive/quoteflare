@@ -124,8 +124,17 @@ export function StatsPanel() {
                   width={32}
                   allowDecimals={false}
                 />
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <ChartLegend content={<ChartLegendContent />} />
+                <ChartTooltip
+                  content={<ChartTooltipContent />}
+                  itemSorter={(item) =>
+                    Object.keys(config).indexOf(String(item.dataKey))
+                  }
+                />
+                {/* Keeps the funnel order. Recharts sorts by name otherwise. */}
+                <ChartLegend
+                  content={<ChartLegendContent />}
+                  itemSorter={null}
+                />
                 {Object.keys(config).map((key) => (
                   <Bar
                     key={key}

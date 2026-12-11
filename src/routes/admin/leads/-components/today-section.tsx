@@ -16,7 +16,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { LeadActionButtons } from './lead-action-buttons'
 import { LeadSendActions } from './lead-send-actions'
 
 export const lastContactLabel = (
@@ -70,69 +69,47 @@ export function TodaySection({
                   <li key={lead.id}>
                     <Card size="sm">
                       <CardContent className="flex flex-col gap-3">
-                        {group.id === 'first_message' ||
-                        group.id === 'follow_up' ? (
-                          <LeadSendActions
-                            lead={lead}
-                            maxFollowUps={maxFollowUps}
-                            busy={pendingId === lead.id}
-                            onAction={onAction}
-                            onCloseAsNoReply={() => onCloseAsNoReply(lead)}
-                            onClose={() => onClose(lead)}
-                          >
-                            <div className="flex flex-col gap-0.5">
-                              <p className="truncate font-medium">
-                                {lead.name || lead.handle}
-                              </p>
-                              <Link
-                                to="/admin/leads/$leadId"
-                                params={{ leadId: lead.id }}
-                                className="truncate text-xs text-muted-foreground underline-offset-4 hover:underline"
-                              >
-                                {lead.handle}
-                              </Link>
-                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span>
-                                  {lastContactLabel(lead, today, timeZone)}
+                        <LeadSendActions
+                          lead={lead}
+                          maxFollowUps={maxFollowUps}
+                          busy={pendingId === lead.id}
+                          onAction={onAction}
+                          onCloseAsNoReply={() => onCloseAsNoReply(lead)}
+                          onClose={() => onClose(lead)}
+                          askOnReturn={
+                            group.id === 'first_message' ||
+                            group.id === 'follow_up'
+                          }
+                        >
+                          <div className="flex flex-col gap-0.5">
+                            <p className="flex flex-wrap items-baseline gap-x-1">
+                              {lead.name && (
+                                <span className="max-w-full truncate font-medium">
+                                  {lead.name}
                                 </span>
-                                {isOverdue(lead, today) && (
-                                  <Badge variant="destructive">Overdue</Badge>
-                                )}
-                              </div>
+                              )}
+                              <span className="max-w-full truncate text-xs text-muted-foreground">
+                                {lead.name && '('}
+                                <Link
+                                  to="/admin/leads/$leadId"
+                                  params={{ leadId: lead.id }}
+                                  className="underline-offset-4 hover:underline"
+                                >
+                                  {lead.handle}
+                                </Link>
+                                {lead.name && ')'}
+                              </span>
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <span>
+                                {lastContactLabel(lead, today, timeZone)}
+                              </span>
+                              {isOverdue(lead, today) && (
+                                <Badge variant="destructive">Overdue</Badge>
+                              )}
                             </div>
-                          </LeadSendActions>
-                        ) : (
-                          <>
-                            <div className="flex flex-col gap-0.5">
-                              <p className="truncate font-medium">
-                                {lead.name || lead.handle}
-                              </p>
-                              <Link
-                                to="/admin/leads/$leadId"
-                                params={{ leadId: lead.id }}
-                                className="truncate text-xs text-muted-foreground underline-offset-4 hover:underline"
-                              >
-                                {lead.handle}
-                              </Link>
-                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span>
-                                  {lastContactLabel(lead, today, timeZone)}
-                                </span>
-                                {isOverdue(lead, today) && (
-                                  <Badge variant="destructive">Overdue</Badge>
-                                )}
-                              </div>
-                            </div>
-                            <LeadActionButtons
-                              lead={lead}
-                              maxFollowUps={maxFollowUps}
-                              busy={pendingId === lead.id}
-                              onAction={onAction}
-                              onCloseAsNoReply={() => onCloseAsNoReply(lead)}
-                              onClose={() => onClose(lead)}
-                            />
-                          </>
-                        )}
+                          </div>
+                        </LeadSendActions>
                       </CardContent>
                     </Card>
                   </li>

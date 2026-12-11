@@ -1,0 +1,1 @@
+ALTER TABLE `quotes` ADD `valid_until_fixed` integer DEFAULT false NOT NULL;

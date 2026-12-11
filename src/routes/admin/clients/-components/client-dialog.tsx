@@ -28,12 +28,15 @@ export function ClientDialog({
   open,
   client,
   leadId,
+  onSaved,
   onClose,
 }: {
   open: boolean
   client: ClientFormValues | null
   /** When set, saving creates the client from this lead and links the two. */
   leadId?: string
+  /** Called with the saved client's ID, after the page data has reloaded. */
+  onSaved?: (id: string) => void
   onClose: () => void
 }) {
   return (
@@ -43,6 +46,7 @@ export function ClientDialog({
           <ClientForm
             initial={client ?? emptyClient}
             leadId={leadId}
+            onSaved={onSaved}
             onDone={onClose}
           />
         )}
@@ -54,10 +58,12 @@ export function ClientDialog({
 function ClientForm({
   initial,
   leadId,
+  onSaved,
   onDone,
 }: {
   initial: ClientFormValues
   leadId?: string
+  onSaved?: (id: string) => void
   onDone: () => void
 }) {
   const router = useRouter()
@@ -91,6 +97,7 @@ function ClientForm({
       if (result.ok) {
         toast.success('Client saved.')
         await router.invalidate()
+        onSaved?.(result.id)
         onDone()
         return
       }

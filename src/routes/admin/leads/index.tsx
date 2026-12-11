@@ -13,7 +13,7 @@ import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { leadPlatforms, leadStatuses } from '#/db/schema'
-import { groupTodayLeads } from '#/lib/lead-inputs'
+import { groupTodayLeads, isOverdue } from '#/lib/lead-inputs'
 import {
   LEAD_PLATFORM_LABELS,
   LEAD_STATUS_LABELS,
@@ -130,11 +130,18 @@ function LeadsPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Next action" />
         ),
-        cell: ({ row }) => formatDay(row.original.nextActionOn),
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {formatDay(row.original.nextActionOn)}
+            {isOverdue(row.original, today) && (
+              <Badge variant="destructive">Overdue</Badge>
+            )}
+          </div>
+        ),
         meta: { label: 'Next action' },
       },
     ],
-    [],
+    [today],
   )
 
   const { table } = useDataTable({

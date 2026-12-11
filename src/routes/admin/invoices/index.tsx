@@ -15,9 +15,10 @@ import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { formatDay } from '@/lib/format'
+import { useToday } from '@/components/common/date-text'
 import { ConvertedAmount } from '@/components/common/converted-amount'
 import { formatMinor } from '#/lib/decimal'
-import { INVOICE_STATUS_OPTIONS } from '#/lib/invoices'
+import { dueRelative, INVOICE_STATUS_OPTIONS } from '#/lib/invoices'
 import type { InvoiceListRow } from '#/server/invoices'
 import { InvoiceStatusBadge } from './-components/invoice-status-badge'
 
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/admin/invoices/')({
 
 function InvoicesPage() {
   const invoices = Route.useLoaderData()
+  const today = useToday()
   const columns = useMemo<ColumnDef<DataTableFeatures, InvoiceListRow>[]>(
     () => [
       {
@@ -115,12 +117,22 @@ function InvoicesPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Due date" />
         ),
-        cell: ({ row }) => formatDay(row.original.dueDate),
+        cell: ({ row }) => {
+          const relative = dueRelative(row.original, today)
+          return (
+            <div>
+              {formatDay(row.original.dueDate)}
+              {relative && (
+                <div className="text-xs text-muted-foreground">{relative}</div>
+              )}
+            </div>
+          )
+        },
         meta: { label: 'Due date' },
       },
       lastViewedColumn<InvoiceListRow>(),
     ],
-    [],
+    [today],
   )
 
   const { table } = useDataTable({

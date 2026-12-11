@@ -71,6 +71,7 @@ export type QuoteEditorValues = {
   items: QuoteItemValues[]
   discount: string
   adminNote: string
+  validUntil: string
 }
 
 export type QuoteSaveResult =
@@ -81,6 +82,7 @@ export type QuoteEditorQuote = {
   number: string | null
   sentAt: string | null
   validUntil: string | null
+  validUntilFixed: boolean
   taxRateBps: number
   currency: string
   display: DisplayCurrency | null
@@ -131,6 +133,7 @@ export const newQuoteValues = (
   items: [emptyQuoteItem()],
   discount: '0',
   adminNote: '',
+  validUntil: '',
 })
 
 const isStarterRow = (items: QuoteItemValues[]) =>
@@ -278,8 +281,12 @@ export function QuoteEditor({
     quote?.sentAt ? new Date(quote.sentAt) : new Date(),
     timeZone,
   )
+  // A cleared date is counted again, so only a counted one is carried over.
   const validUntil =
-    quote?.validUntil ?? addDays(datedOn, context.quoteValidityDays)
+    values.validUntil ||
+    (quote && !quote.validUntilFixed && quote.validUntil) ||
+    addDays(datedOn, context.quoteValidityDays)
+  const today = localToday(new Date(), timeZone)
 
   const text = (
     key: 'name' | 'email' | 'company' | 'projectTitle' | 'projectSubtitle',
@@ -308,6 +315,7 @@ export function QuoteEditor({
     label: string,
     rows: number,
     placeholder?: string,
+    description?: string,
   ) => (
     <Field data-invalid={Boolean(fieldError(key))}>
       <FieldLabel htmlFor={`quote-${key}`}>{label}</FieldLabel>
@@ -319,6 +327,7 @@ export function QuoteEditor({
         aria-invalid={Boolean(fieldError(key))}
         onChange={(e) => set(key, e.target.value)}
       />
+      {description && <FieldDescription>{description}</FieldDescription>}
       {fieldError(key) && (
         <FieldError errors={[{ message: fieldError(key) }]} />
       )}
@@ -373,6 +382,27 @@ export function QuoteEditor({
             {},
             'A line under the title, such as the site address.',
           )}
+          <Field
+            className="sm:col-span-2"
+            data-invalid={Boolean(fieldError('validUntil'))}
+          >
+            <FieldLabel htmlFor="quote-valid-until">Valid until</FieldLabel>
+            <Input
+              id="quote-valid-until"
+              type="date"
+              min={today}
+              value={values.validUntil}
+              aria-invalid={Boolean(fieldError('validUntil'))}
+              onChange={(e) => set('validUntil', e.target.value)}
+            />
+            <FieldDescription>
+              Leave empty to count {context.quoteValidityDays} days from the day
+              you send it.
+            </FieldDescription>
+            {fieldError('validUntil') && (
+              <FieldError errors={[{ message: fieldError('validUntil') }]} />
+            )}
+          </Field>
         </CardContent>
       </Card>
 
@@ -600,7 +630,7 @@ export function QuoteEditor({
         <CardContent>
           <Field data-invalid={Boolean(fieldError('discount'))}>
             <FieldLabel htmlFor="quote-discount">
-              Amount off the subtotal
+              Discount ({quote?.currency ?? baseCurrency})
             </FieldLabel>
             <Input
               id="quote-discount"
@@ -653,7 +683,13 @@ export function QuoteEditor({
           <CardTitle>Internal note</CardTitle>
         </CardHeader>
         <CardContent>
-          {area('adminNote', 'Only you can see this', 4)}
+          {area(
+            'adminNote',
+            'Internal note',
+            4,
+            undefined,
+            'Only you see this',
+          )}
         </CardContent>
       </Card>
     </div>

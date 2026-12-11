@@ -6,7 +6,12 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { getQuoteDetail } from '#/server/quote-actions'
-import { ExternalLinkIcon, PrinterIcon } from 'lucide-react'
+import {
+  CopyIcon,
+  ExternalLinkIcon,
+  PrinterIcon,
+  RepeatIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import { useConfirm } from '@/components/common/confirm-dialog'
 import BackButton from '@/components/common/back-button'
@@ -17,8 +22,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import { Day, useTimeZone, useToday } from '@/components/common/date-text'
+import { useTimeZone, useToday } from '@/components/common/date-text'
 import { formatDay } from '@/lib/format'
+import { MoreMenu } from '@/components/common/more-menu'
+import { useDuplicate } from '@/components/common/use-duplicate'
 import { StoredQuoteDocument } from '@/components/quote/stored-quote-document'
 import { formatMinor } from '#/lib/decimal'
 import { MAX_ADVANCE_PERCENT, MIN_ADVANCE_PERCENT } from '#/lib/invoices'
@@ -31,7 +38,6 @@ import {
   SENDABLE_QUOTE_STATUSES,
 } from '#/lib/quotes'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
-import { DuplicateButton } from '@/components/common/duplicate-button'
 import { TimelineCard } from '@/components/common/timeline-card'
 import {
   convertQuoteAction,
@@ -50,7 +56,7 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/')({
   loader: async ({ params }) => {
     const detail = await getQuoteDetail({ data: params.quoteId })
     if (!detail) throw notFound()
-    return { ...detail, crumb: `Quote from ${detail.quote.contactName}` }
+    return { ...detail, crumb: detail.quote.number ?? 'Quote' }
   },
   notFoundComponent: () => (
     <p className="text-muted-foreground">This quote does not exist.</p>
@@ -103,6 +109,14 @@ function QuotePage() {
   )
 
   const { confirm, dialog } = useConfirm()
+  const copy = useDuplicate({
+    title: 'Duplicate this quote?',
+    description:
+      'The copy is a new unsent quote with the same client details, text, settings and items. You can edit it before sending.',
+    duplicate: () => duplicateQuoteAction({ data: { id: quote.id } }),
+    onCopied: (id) =>
+      navigate({ to: '/admin/quotes/$quoteId', params: { quoteId: id } }),
+  })
 
   const change = async (status: 'new' | 'dismissed') => {
     if (
@@ -193,6 +207,23 @@ function QuotePage() {
     }
   }
 
+  // The one primary button. The other actions are "Edit" and the "More" menu.
+  const primary = invoice
+    ? 'view'
+    : quote.status === 'dismissed'
+      ? 'reopen'
+      : canSend && (quote.status === 'new' || quote.status === 'expired')
+        ? 'send'
+        : canInvoice
+          ? 'invoice'
+          : 'duplicate'
+  const sendLabel = quote.status === 'new' ? 'Send quote' : 'Resend quote'
+  const invoiceBlocked = busy || (advance && !advanceValid)
+  const expired =
+    (quote.status === 'sent' || quote.status === 'expired') &&
+    quote.validUntil !== null &&
+    quote.validUntil < today
+
   return (
     <div className="flex w-full flex-col gap-8">
       <PageHeader
@@ -201,78 +232,14 @@ function QuotePage() {
             Back to quotes
           </BackButton>
         }
-        title={`Quote from ${quote.contactName}`}
+        title={quote.number ?? 'Quote'}
         description={
           <span className="inline-flex items-center gap-2">
-            {quote.number && <span>{quote.number}</span>}
             <QuoteStatusBadge status={quote.status} />
-            <Day at={quote.createdAt} />
+            {quote.contactName}
           </span>
         }
       >
-        {invoice && (
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={
-              <Link
-                to="/admin/invoices/$invoiceId"
-                params={{ invoiceId: invoice.id }}
-              />
-            }
-          >
-            View invoice {invoice.number}
-          </Button>
-        )}
-        {quote.status !== 'dismissed' &&
-          recurringIntervals.map((interval) => (
-            <Button
-              key={interval}
-              variant="outline"
-              nativeButton={false}
-              render={
-                <Link
-                  to="/admin/recurring/new"
-                  search={{ quoteId: quote.id, interval }}
-                />
-              }
-            >
-              Create recurring schedule
-              {recurringIntervals.length > 1 &&
-                ` (${RECURRING_INTERVAL_LABELS[interval]})`}
-            </Button>
-          ))}
-        {breakdown && (
-          <Button
-            variant="outline"
-            onClick={() => printPortal(quote.number ?? quote.id)}
-          >
-            <PrinterIcon data-icon="inline-start" />
-            Print
-          </Button>
-        )}
-        {breakdown && (
-          <DuplicateButton
-            title="Duplicate this quote?"
-            description="The copy is a new unsent quote with the same client details, text, settings and items. You can edit it before sending."
-            duplicate={() => duplicateQuoteAction({ data: { id: quote.id } })}
-            onCopied={(id) =>
-              navigate({
-                to: '/admin/quotes/$quoteId',
-                params: { quoteId: id },
-              })
-            }
-          />
-        )}
-        {canDismiss && (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void change('dismissed')}
-          >
-            Dismiss
-          </Button>
-        )}
         {canEdit && (
           <Button
             variant="outline"
@@ -287,32 +254,92 @@ function QuotePage() {
             Edit
           </Button>
         )}
-        {canSend && (
+        {primary === 'view' && invoice && (
           <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void sendQuote()}
+            nativeButton={false}
+            render={
+              <Link
+                to="/admin/invoices/$invoiceId"
+                params={{ invoiceId: invoice.id }}
+              />
+            }
           >
-            {quote.status === 'new' ? 'Send quote' : 'Resend quote'}
+            View invoice {invoice.number}
           </Button>
         )}
-        {canInvoice && (
+        {primary === 'send' && (
+          <Button disabled={busy} onClick={() => void sendQuote()}>
+            {sendLabel}
+          </Button>
+        )}
+        {primary === 'invoice' && (
           <Button
-            disabled={busy || (advance && !advanceValid)}
+            disabled={invoiceBlocked}
             onClick={() => void createInvoice()}
           >
             Create invoice
           </Button>
         )}
-        {quote.status === 'dismissed' && (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void change('new')}
-          >
+        {primary === 'reopen' && (
+          <Button disabled={busy} onClick={() => void change('new')}>
             Reopen
           </Button>
         )}
+        {primary === 'duplicate' && breakdown && (
+          <Button disabled={copy.busy} onClick={() => void copy.run()}>
+            <CopyIcon data-icon="inline-start" />
+            Duplicate
+          </Button>
+        )}
+        <MoreMenu
+          items={[
+            canSend &&
+              primary !== 'send' && {
+                label: sendLabel,
+                disabled: busy,
+                onSelect: () => void sendQuote(),
+              },
+            canInvoice &&
+              primary !== 'invoice' && {
+                label: 'Create invoice',
+                disabled: invoiceBlocked,
+                onSelect: () => void createInvoice(),
+              },
+            ...(quote.status === 'dismissed' ? [] : recurringIntervals).map(
+              (interval) => ({
+                label:
+                  recurringIntervals.length > 1
+                    ? `Create recurring schedule (${RECURRING_INTERVAL_LABELS[interval]})`
+                    : 'Create recurring schedule',
+                icon: <RepeatIcon />,
+                link: (
+                  <Link
+                    to="/admin/recurring/new"
+                    search={{ quoteId: quote.id, interval }}
+                  />
+                ),
+              }),
+            ),
+            breakdown !== null && {
+              label: 'Print',
+              icon: <PrinterIcon />,
+              onSelect: () => printPortal(quote.number ?? quote.id),
+            },
+            breakdown !== null &&
+              primary !== 'duplicate' && {
+                label: 'Duplicate',
+                icon: <CopyIcon />,
+                disabled: copy.busy,
+                onSelect: () => void copy.run(),
+              },
+            canDismiss && {
+              label: 'Dismiss',
+              destructive: true,
+              disabled: busy,
+              onSelect: () => void change('dismissed'),
+            },
+          ]}
+        />
       </PageHeader>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         <Card>
@@ -381,7 +408,8 @@ function QuotePage() {
               <CardContent className="flex flex-col gap-3 text-sm">
                 {quote.validUntil && (
                   <p className="text-muted-foreground">
-                    Valid until {formatDay(quote.validUntil)}
+                    {expired ? 'Expired on' : 'Valid until'}{' '}
+                    {formatDay(quote.validUntil)}
                   </p>
                 )}
                 <Button
@@ -443,6 +471,7 @@ function QuotePage() {
       </div>
       {quoteDocument && <PrintPortal>{quoteDocument}</PrintPortal>}
       {dialog}
+      {copy.dialog}
     </div>
   )
 }

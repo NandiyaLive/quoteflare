@@ -174,6 +174,23 @@ export const daysOverdue = (invoice: DueInvoice, today: string) =>
 
 const days = (count: number) => (count === 1 ? '1 day' : `${count} days`)
 
+const daysUntil = (date: string, today: string) =>
+  Math.round(
+    (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
+      86_400_000,
+  )
+
+/**
+ * "in 8 days" or "3 days late" beside the due date of an invoice still waiting
+ * for payment. Empty for every other status.
+ */
+export function dueRelative(invoice: DueInvoice, today: string) {
+  if (invoice.status !== 'sent' && invoice.status !== 'overdue') return ''
+  const left = daysUntil(invoice.dueDate, today)
+  if (left < 0) return `${days(-left)} late`
+  return left === 0 ? 'today' : `in ${days(left)}`
+}
+
 /** Where an invoice stands, as the public page tells the client. */
 export function invoiceNotice(
   invoice: DueInvoice & { paidOn: string | null },
@@ -184,10 +201,7 @@ export function invoiceNotice(
   if (status === 'paid') {
     return paidOn ? `Paid on ${formatLongDate(paidOn)}` : 'Paid'
   }
-  const left = Math.round(
-    (Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
-      86_400_000,
-  )
+  const left = daysUntil(dueDate, today)
   if (left < 0) return `Overdue by ${days(-left)}`
   if (left === 0) return 'Due today'
   return `Due ${formatLongDate(dueDate)}, in ${days(left)}`
@@ -271,7 +285,7 @@ export const invoiceItemSchema = z.strictObject({
   description: z
     .string()
     .trim()
-    .min(1, 'Description is required')
+    .min(1, 'Name is required')
     .max(500, 'Description must be 500 characters or fewer'),
   quantity: z
     .string()

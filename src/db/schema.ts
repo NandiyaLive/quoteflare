@@ -442,6 +442,10 @@ export const quotes = sqliteTable(
     number: text('number').unique(),
     publicToken: text('public_token').unique(),
     validUntil: text('valid_until'),
+    // The owner chose `validUntil`, so sending keeps it.
+    validUntilFixed: integer('valid_until_fixed', { mode: 'boolean' })
+      .notNull()
+      .default(false),
     sentAt: text('sent_at'),
     respondedAt: text('responded_at'),
     contactName: text('contact_name').notNull(),

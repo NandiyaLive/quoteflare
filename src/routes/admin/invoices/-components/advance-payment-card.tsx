@@ -64,7 +64,7 @@ export function AdvancePaymentCard({
         </p>
         {canChange ? (
           <Button
-            variant={advance.paidAt ? 'outline' : 'default'}
+            variant="outline"
             disabled={busy}
             onClick={() => void toggle()}
           >

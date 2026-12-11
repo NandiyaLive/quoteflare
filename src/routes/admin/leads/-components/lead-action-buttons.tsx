@@ -23,6 +23,7 @@ export function LeadActionButtons({
   onAction,
   onCloseAsNoReply,
   onClose,
+  secondary = false,
 }: {
   lead: ButtonLead
   maxFollowUps: number
@@ -30,6 +31,8 @@ export function LeadActionButtons({
   onAction: (action: LeadActionInput) => void
   onCloseAsNoReply: () => void
   onClose: () => void
+  /** The page has a more obvious next step, so no step button is primary. */
+  secondary?: boolean
 }) {
   const offerClose = shouldOfferClose(lead, {
     leadMaxFollowUps: maxFollowUps,
@@ -50,7 +53,9 @@ export function LeadActionButtons({
         <Button
           key={step.type}
           className="max-sm:min-h-11"
-          variant={index === 0 && !offerClose ? 'default' : 'outline'}
+          variant={
+            index === 0 && !offerClose && !secondary ? 'default' : 'outline'
+          }
           disabled={busy}
           onClick={() => onAction({ type: step.type, id: lead.id })}
         >
@@ -64,7 +69,7 @@ export function LeadActionButtons({
           disabled={busy}
           onClick={onClose}
         >
-          Close
+          Close lead
         </Button>
       )}
     </div>

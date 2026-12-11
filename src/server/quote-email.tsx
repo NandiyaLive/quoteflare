@@ -169,7 +169,17 @@ export async function sendQuoteToClient(
     quantity: line.quantity,
     amount: moneyIn(quote.currency, displayOf(quote))(line.amount),
   }))
-  const validUntil = addDays(today, settings.quoteValidityDays)
+  const validUntil =
+    quote.validUntilFixed && quote.validUntil
+      ? quote.validUntil
+      : addDays(today, settings.quoteValidityDays)
+  if (validUntil < today) {
+    return {
+      ok: false,
+      error:
+        'The valid until date has passed. Edit the quote to change or clear it.',
+    }
+  }
   const businessName = settings.businessName
 
   await db

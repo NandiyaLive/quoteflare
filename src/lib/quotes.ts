@@ -389,6 +389,8 @@ export const quoteDocumentSchema = z.strictObject({
     .max(MAX_QUOTE_ITEMS, `Use ${MAX_QUOTE_ITEMS} items or fewer`),
   discount: editMoney(9, 'Discount'),
   adminNote: adminNoteSchema,
+  // The owner's own date. Empty counts from the day the quote is sent.
+  validUntil: z.union([z.literal(''), dateSchema]).default(''),
 })
 
 export type QuoteDocumentInput = z.output<typeof quoteDocumentSchema>
@@ -422,6 +424,8 @@ type StoredQuoteDocument = {
   sections: Partial<Record<string, unknown>> | null
   breakdown: PricingBreakdown
   adminNote: string
+  validUntil: string | null
+  validUntilFixed: boolean
 }
 
 export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
@@ -436,6 +440,7 @@ export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
   items: quoteItemValues(quote.breakdown),
   discount: minorToDecimal(quote.breakdown.discountAmount),
   adminNote: quote.adminNote,
+  validUntil: quote.validUntilFixed ? (quote.validUntil ?? '') : '',
 })
 
 export const toQuoteEditValues = (

@@ -390,8 +390,8 @@ describe('shouldOfferClose', () => {
     ).toBe(true)
   })
 
-  it('is false for replied, won and closed leads', () => {
-    for (const status of ['replied', 'won', 'closed'] as const) {
+  it('is false for saved, replied, won and closed leads', () => {
+    for (const status of ['saved', 'replied', 'won', 'closed'] as const) {
       expect(shouldOfferClose(lead({ status, followUps: 5 }), settings)).toBe(
         false,
       )

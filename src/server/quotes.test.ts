@@ -38,6 +38,7 @@ import {
   saveQuoteNote,
   setQuoteStatus,
   submitQuote,
+  markQuoteSent,
 } from './quotes'
 import { changeInvoiceStatus } from './invoices'
 import { saveService, setServiceActive } from './services'
@@ -504,6 +505,27 @@ describe('quote lifecycle', () => {
     expect(quote).toMatchObject({ status: 'sent', validUntil: '2026-07-01' })
     expect(quote.publicToken).toMatch(/^[0-9a-f]{32}$/)
     expect(sent[0].html).toContain(`/q/${quote.publicToken}`)
+  })
+
+  it('emails the date set on the quote, and refuses one that has passed', async () => {
+    const quoteId = await submit()
+    const setDate = (validUntil: string) =>
+      db
+        .update(schema.quotes)
+        .set({ validUntil, validUntilFixed: true })
+        .where(eq(schema.quotes.id, quoteId))
+    await setDate('2026-05-31')
+    const sent: { to: string[]; html: string }[] = []
+    expect(await sendQuoteToClient(db, deps(sent), quoteId, NOW)).toMatchObject(
+      { ok: false },
+    )
+    expect(sent).toHaveLength(0)
+
+    await setDate('2026-08-15')
+    expect(await sendQuoteToClient(db, deps(sent), quoteId, NOW)).toMatchObject(
+      { ok: true, validUntil: '2026-08-15' },
+    )
+    expect(sent[0].html).toContain('15 August 2026')
   })
 
   it('leaves the quote untouched when the email fails', async () => {
@@ -1621,5 +1643,109 @@ describe('quote documents', () => {
       ['Web', 'Five pages, responsive'],
       ['Extra', null],
     ])
+  })
+})
+
+describe('the validity date of a quote', () => {
+  const NOW = new Date('2026-06-01T06:00:00Z')
+  const input = (validUntil?: string) =>
+    quoteCreateSchema.parse({
+      name: 'Pat',
+      email: 'pat@example.com',
+      items: [
+        { name: 'Design', quantity: '1', unitPrice: '50', taxable: true },
+      ],
+      discount: '0',
+      adminNote: '',
+      validUntil,
+    })
+
+  const created = async (validUntil?: string) => {
+    const result = await createQuote(db, input(validUntil))
+    if (!result.ok) throw new Error(result.error)
+    return result.id
+  }
+
+  const edit = async (id: string, validUntil: string) => {
+    const quote = (await getQuote(db, id))!
+    const values = toQuoteEditValues({
+      ...quote,
+      breakdown: quote.breakdown!,
+    })
+    return saveQuoteEdit(
+      db,
+      quoteEditSchema.parse({ ...values, validUntil }),
+      NOW,
+    )
+  }
+
+  const stored = async (id: string) => {
+    const { validUntil, validUntilFixed } = (await getQuote(db, id))!
+    return { validUntil, validUntilFixed }
+  }
+
+  it('keeps the date set on the quote when it is sent and sent again', async () => {
+    const id = await created('2026-08-15')
+    for (const today of ['2026-06-01', '2026-07-01']) {
+      expect(await markQuoteSent(db, id, today, 30)).toMatchObject({
+        ok: true,
+        validUntil: '2026-08-15',
+      })
+    }
+    expect(await stored(id)).toEqual({
+      validUntil: '2026-08-15',
+      validUntilFixed: true,
+    })
+  })
+
+  it('counts a quote without a date from the day it is sent', async () => {
+    const id = await created()
+    expect(await stored(id)).toEqual({
+      validUntil: null,
+      validUntilFixed: false,
+    })
+    expect(await markQuoteSent(db, id, '2026-06-10', 30)).toMatchObject({
+      validUntil: '2026-07-10',
+    })
+    expect(await markQuoteSent(db, id, '2026-06-20', 30)).toMatchObject({
+      validUntil: '2026-07-20',
+    })
+  })
+
+  it('sets and clears the date from an edit', async () => {
+    const id = await created()
+    expect(await edit(id, '2026-09-01')).toEqual({ ok: true })
+    expect(await stored(id)).toEqual({
+      validUntil: '2026-09-01',
+      validUntilFixed: true,
+    })
+    expect(await edit(id, '')).toEqual({ ok: true })
+    expect(await stored(id)).toEqual({
+      validUntil: null,
+      validUntilFixed: false,
+    })
+  })
+
+  it('counts from the sending day again when a sent quote is cleared', async () => {
+    const id = await created('2026-09-01')
+    await markQuoteSent(db, id, '2026-06-01', 30)
+    await db
+      .update(schema.quotes)
+      .set({ sentAt: '2026-06-01T06:00:00.000Z' })
+      .where(eq(schema.quotes.id, id))
+    expect(await edit(id, '')).toEqual({ ok: true })
+    expect(await stored(id)).toEqual({
+      validUntil: '2026-07-01',
+      validUntilFixed: false,
+    })
+  })
+
+  it('refuses a new date in the past but keeps an old one', async () => {
+    const id = await created('2026-05-01')
+    expect(await edit(id, '2026-05-01')).toEqual({ ok: true })
+    expect(await edit(id, '2026-05-02')).toEqual({
+      ok: false,
+      error: 'Valid until cannot be in the past.',
+    })
   })
 })

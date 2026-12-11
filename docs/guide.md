@@ -146,6 +146,10 @@ Each quote can hold a company, a project title and subtitle, an intro paragraph 
 
 The phone number, signer name and default terms are set in `/admin/settings`. A new quote copies the default terms.
 
+"Valid until" in the editor sets the quote's last day. Sending and resending keep that date, and a date that has passed stops the send. Left empty, the date is counted from the day the quote is sent, using the validity days in settings.
+
+The quote page has one primary button for the status: "Send quote" for a new quote, "Create invoice" for a sent or accepted one, "Resend quote" for an expired one. "Edit" stays beside it, and the "More" menu holds the rest.
+
 A client's answer applies to the version of the quote they saw. If you change the quote while their page is open, accepting or declining is refused and the page reloads the new version. A declined or dismissed quote cannot be turned into an invoice.
 
 ## Invoice layout
@@ -160,7 +164,9 @@ An invoice has no show and hide switches. A part with no value is left out: tax 
 
 ## Writing and paying invoices
 
-A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved.
+A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved. The client picker has a "New client" item, and buttons under the due date set it to the issue date or 7, 14 or 30 days after.
+
+A saved draft has "Send to client" as its primary button, and a sent or overdue invoice has "Mark as paid" with "Resend to client" beside it. "Print", "Duplicate" and "Void" are in the "More" menu. The daily job marks invoices overdue, so the page has no button for it.
 
 "Mark as paid" asks for the date the money arrived (today by default), the method and an optional reference. The date cannot be before the issue date or after today. The admin invoice page shows all three in a Payment card. "Undo paid" moves the invoice back to sent and clears them.
 

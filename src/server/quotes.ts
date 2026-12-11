@@ -246,6 +246,8 @@ export async function createQuote(
       id,
       number: quoteNumberSql,
       ...documentFields(input),
+      validUntil: input.validUntil || null,
+      validUntilFixed: input.validUntil !== '',
       selection: [],
       breakdown,
       taxRateBps: business.taxRateBps,
@@ -588,8 +590,9 @@ export type MarkSentResult =
 
 /**
  * Opens the quote to the client: it gets a public token, a validity date and
- * the `sent` status. Call it after the email left, so a failed send changes
- * nothing.
+ * the `sent` status. A date the owner chose is kept. Otherwise the quote is
+ * valid for `validityDays` from `today`. Call it after the email left, so a
+ * failed send changes nothing.
  */
 export async function markQuoteSent(
   db: Db,
@@ -598,13 +601,13 @@ export async function markQuoteSent(
   validityDays: number,
 ): Promise<MarkSentResult> {
   const token = createPublicToken()
-  const validUntil = addDays(today, validityDays)
+  const counted = addDays(today, validityDays)
   const [row] = await db
     .update(quotes)
     .set({
       status: 'sent',
       publicToken: sql`coalesce(${quotes.publicToken}, ${token})`,
-      validUntil,
+      validUntil: sql`case when ${quotes.validUntilFixed} then ${quotes.validUntil} else ${counted} end`,
       sentAt: new Date().toISOString(),
       respondedAt: null,
     })
@@ -614,12 +617,13 @@ export async function markQuoteSent(
         inArray(quotes.status, [...SENDABLE_QUOTE_STATUSES]),
       ),
     )
-    .returning({ token: quotes.publicToken })
-  if (!row?.token) {
+    .returning({ token: quotes.publicToken, validUntil: quotes.validUntil })
+  if (!row?.token || !row.validUntil) {
     return { ok: false, error: 'This quote can no longer be sent.' }
   }
+  const { token: publicToken, validUntil } = row
   await logQuoteEvent(db, quoteId, 'sent', `Valid until ${validUntil}`)
-  return { ok: true, token: row.token, validUntil }
+  return { ok: true, token: publicToken, validUntil }
 }
 
 export type PublicQuote = {
@@ -1009,17 +1013,66 @@ export async function saveQuoteNote(
 export async function saveQuoteEdit(
   db: Db,
   edit: QuoteEditInput,
+  now = new Date(),
 ): Promise<SaveQuoteEditResult> {
   const found = await findEditableQuote(db, edit.id)
   if (!found.ok) return found
+  const validity = await validityEdit(db, found.quote, edit.validUntil, now)
+  if (!validity.ok) return validity
   const taxRateBps = await quoteTaxRate(db, found.quote)
   return writeQuoteEdit(
     db,
     found.quote,
     buildQuoteBreakdown(edit.items, edit.discount, taxRateBps),
     taxRateBps,
-    documentFields(edit),
+    { ...documentFields(edit), ...validity.columns },
   )
+}
+
+/**
+ * What the editor's "Valid until" field changes. A date is stored as the
+ * owner's own. Clearing one on a sent quote goes back to counting from the day
+ * it was sent, and an unsent quote has no date until then.
+ */
+async function validityEdit(
+  db: Db,
+  quote: {
+    validUntil: string | null
+    validUntilFixed: boolean
+    sentAt: string | null
+  },
+  chosen: string,
+  now: Date,
+): Promise<
+  | {
+      ok: true
+      columns: { validUntil?: string | null; validUntilFixed?: boolean }
+    }
+  | { ok: false; error: string }
+> {
+  if (!chosen && !quote.validUntilFixed) return { ok: true, columns: {} }
+  // The stored date may be saved again after it has passed.
+  if (quote.validUntilFixed && chosen === quote.validUntil) {
+    return { ok: true, columns: {} }
+  }
+  const settings = await db.query.settings.findFirst()
+  const timeZone = settings?.timeZone ?? DEFAULT_TIME_ZONE
+  if (chosen) {
+    if (chosen < localToday(now, timeZone)) {
+      return { ok: false, error: 'Valid until cannot be in the past.' }
+    }
+    return {
+      ok: true,
+      columns: { validUntil: chosen, validUntilFixed: true },
+    }
+  }
+  const validUntil = quote.sentAt
+    ? addDays(
+        localToday(new Date(quote.sentAt), timeZone),
+        settings?.quoteValidityDays ?? 30,
+      )
+    : null
+  return { ok: true, columns: { validUntil, validUntilFixed: false } }
 }
 
 /**
@@ -1069,7 +1122,12 @@ async function writeQuoteEdit(
   quote: { id: string; total: number; currency: string },
   breakdown: PricingBreakdown,
   taxRateBps: number,
-  fields: Partial<ReturnType<typeof documentFields>>,
+  fields: Partial<
+    ReturnType<typeof documentFields> & {
+      validUntil: string | null
+      validUntilFixed: boolean
+    }
+  >,
 ): Promise<SaveQuoteEditResult> {
   const changed = breakdown.total !== quote.total
   await batch(db, [

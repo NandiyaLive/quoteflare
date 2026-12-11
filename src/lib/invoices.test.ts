@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { invoiceNotice } from './invoices'
+import { dueRelative, invoiceNotice } from './invoices'
 
 describe('invoiceNotice', () => {
   const notice = (
@@ -31,5 +31,25 @@ describe('invoiceNotice', () => {
 
   it('says void', () => {
     expect(notice('void', '2026-12-01')).toBe('Void')
+  })
+})
+
+describe('dueRelative', () => {
+  const relative = (
+    status: 'draft' | 'sent' | 'overdue' | 'paid' | 'void',
+    dueDate: string,
+  ) => dueRelative({ status, dueDate }, '2026-12-11')
+
+  it('counts days to or past the due date of a waiting invoice', () => {
+    expect(relative('sent', '2026-12-19')).toBe('in 8 days')
+    expect(relative('sent', '2026-12-11')).toBe('today')
+    expect(relative('sent', '2026-12-10')).toBe('1 day late')
+    expect(relative('overdue', '2026-12-08')).toBe('3 days late')
+  })
+
+  it('says nothing for draft, paid and void invoices', () => {
+    for (const status of ['draft', 'paid', 'void'] as const) {
+      expect(relative(status, '2026-12-01')).toBe('')
+    }
   })
 })

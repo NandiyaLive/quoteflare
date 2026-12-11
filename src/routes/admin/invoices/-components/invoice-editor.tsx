@@ -58,8 +58,8 @@ import {
 import type { InvoiceDetail } from '#/server/invoices'
 import type { getInvoiceFormContext } from '#/server/invoices-actions'
 import { saveInvoiceAction } from '#/server/invoices-actions'
-import { DuplicateInvoiceButton } from './duplicate-invoice-button'
-import { InvoiceStatusActions } from './invoice-status-actions'
+import { InvoiceActions } from './invoice-actions'
+import { ClientDialog } from '../../clients/-components/client-dialog'
 
 type Context = Awaited<ReturnType<typeof getInvoiceFormContext>>
 
@@ -136,6 +136,13 @@ const initialValues = (
     items: [blankItem()],
   }
 }
+
+const DUE_PRESETS = [
+  { label: 'On receipt', days: 0 },
+  { label: '7 days', days: 7 },
+  { label: '14 days', days: 14 },
+  { label: '30 days', days: 30 },
+]
 
 const isStarterRow = (items: ItemValues[]) =>
   items.length === 1 &&
@@ -239,6 +246,7 @@ export function InvoiceEditor({
   const [showErrors, setShowErrors] = useState(false)
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
   const [tab, setTab] = useState('edit')
+  const [addingClient, setAddingClient] = useState(false)
   const left = useRef(false)
   const currency = invoice?.invoice.currency ?? context.currency
   const money = (minor: number) => formatMinor(minor, currency)
@@ -403,6 +411,10 @@ export function InvoiceEditor({
                 label: c.company ? `${c.name} (${c.company})` : c.name,
               }))}
               onValueChange={(id) => set('clientId', id)}
+              action={{
+                label: 'New client',
+                onSelect: () => setAddingClient(true),
+              }}
             />
             {errorOf('clientId')}
           </Field>
@@ -416,6 +428,28 @@ export function InvoiceEditor({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           {text('issueDate', 'Issue date', { type: 'date' })}
           {text('dueDate', 'Due date', { type: 'date' })}
+          <ButtonGroup
+            aria-label="Due date from the issue date"
+            className="sm:col-span-2"
+          >
+            {DUE_PRESETS.map(({ label, days }) => {
+              const issued = dateSchema.safeParse(values.issueDate).success
+              const date = issued ? addDays(values.issueDate, days) : ''
+              return (
+                <Button
+                  key={days}
+                  type="button"
+                  size="sm"
+                  variant={values.dueDate === date ? 'secondary' : 'outline'}
+                  aria-pressed={values.dueDate === date}
+                  disabled={!issued}
+                  onClick={() => set('dueDate', date)}
+                >
+                  {label}
+                </Button>
+              )
+            })}
+          </ButtonGroup>
           <Field
             data-invalid={Boolean(fieldError('displayCurrency'))}
             className={cn(!values.displayCurrency && 'sm:col-span-2')}
@@ -483,7 +517,7 @@ export function InvoiceEditor({
                   )}
                 >
                   <FieldLabel htmlFor={`invoice-item-${index}-description`}>
-                    Description
+                    Name
                   </FieldLabel>
                   <Input
                     id={`invoice-item-${index}-description`}
@@ -502,7 +536,7 @@ export function InvoiceEditor({
                   data-invalid={Boolean(fieldError(`items.${index}.details`))}
                 >
                   <FieldLabel htmlFor={`invoice-item-${index}-details`}>
-                    Details, optional
+                    Details
                   </FieldLabel>
                   <Textarea
                     id={`invoice-item-${index}-details`}
@@ -700,7 +734,8 @@ export function InvoiceEditor({
 
   const previewPane = (
     <div className="flex flex-col gap-3">
-      {firstError && (
+      {/* Not on an untouched form, where every empty field is expected. */}
+      {firstError && (showErrors || dirty) && (
         <Alert variant="destructive" data-testid="invoice-preview-invalid">
           <TriangleAlertIcon />
           <AlertDescription>Not ready to save. {firstError}</AlertDescription>
@@ -730,24 +765,23 @@ export function InvoiceEditor({
             : 'The invoice number is assigned when you first save.'
         }
       >
-        {invoice && (
-          <>
-            <DuplicateInvoiceButton
-              invoiceId={invoice.invoice.id}
-              number={invoice.invoice.number}
-              disabled={dirty}
-            />
-            <InvoiceStatusActions
-              invoiceId={invoice.invoice.id}
-              status={invoice.invoice.status}
-              issueDate={invoice.invoice.issueDate}
-              disabled={dirty}
-            />
-          </>
-        )}
-        <Button disabled={busy} onClick={() => void save()}>
+        {/* A draft has one primary button: Save until saved, then Send. */}
+        <Button
+          variant={invoice && !dirty ? 'outline' : 'default'}
+          disabled={busy}
+          onClick={() => void save()}
+        >
           {busy ? 'Saving...' : 'Save invoice'}
         </Button>
+        {invoice && (
+          <InvoiceActions
+            invoiceId={invoice.invoice.id}
+            number={invoice.invoice.number}
+            status={invoice.invoice.status}
+            issueDate={invoice.invoice.issueDate}
+            unsaved={dirty}
+          />
+        )}
       </PageHeader>
       {/* One copy of each pane. Below lg the tabs choose which one shows. */}
       <Tabs value={tab} onValueChange={setTab} className="lg:hidden">
@@ -767,6 +801,13 @@ export function InvoiceEditor({
           {previewPane}
         </div>
       </div>
+
+      <ClientDialog
+        open={addingClient}
+        client={null}
+        onSaved={(id) => set('clientId', id)}
+        onClose={() => setAddingClient(false)}
+      />
 
       <Dialog
         open={blocker.status === 'blocked'}

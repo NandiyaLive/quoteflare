@@ -600,6 +600,10 @@ export const nextLeadState = (
   }
 }
 
+/** "No reply" needs a message that has gone unanswered. */
+export const canCloseAsNoReply = (status: LeadStatus) =>
+  status === 'messaged' || status === 'seen'
+
 /**
  * True when the lead has used up its follow-ups or unseen checks, so the card
  * offers "Close as no reply" as its main button.
@@ -608,8 +612,7 @@ export const shouldOfferClose = (
   lead: Pick<LeadState, 'status' | 'followUps' | 'unseenChecks'>,
   settings: Pick<LeadSettings, 'leadMaxFollowUps'>,
 ) =>
-  isOpen(lead.status) &&
-  lead.status !== 'replied' &&
+  canCloseAsNoReply(lead.status) &&
   (lead.followUps >= settings.leadMaxFollowUps ||
     lead.unseenChecks >= MAX_UNSEEN_CHECKS)
 

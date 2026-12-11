@@ -59,6 +59,7 @@ function EditQuotePage() {
         number: quote.number,
         sentAt: quote.sentAt,
         validUntil: quote.validUntil,
+        validUntilFixed: quote.validUntilFixed,
         taxRateBps: quote.taxRateBps ?? fallbackTaxRateBps,
         currency: quote.currency,
         display: displayOf(quote),
