@@ -12,6 +12,7 @@ import {
   minorToDecimal,
   percentToBps,
 } from './decimal'
+import { formatLongDate } from './format'
 import { calculatePrice, type PricingService } from './pricing'
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
@@ -170,6 +171,27 @@ export const daysOverdue = (invoice: DueInvoice, today: string) =>
         ),
       )
     : 0
+
+const days = (count: number) => (count === 1 ? '1 day' : `${count} days`)
+
+/** Where an invoice stands, as the public page tells the client. */
+export function invoiceNotice(
+  invoice: DueInvoice & { paidOn: string | null },
+  today: string,
+) {
+  const { status, dueDate, paidOn } = invoice
+  if (status === 'void') return 'Void'
+  if (status === 'paid') {
+    return paidOn ? `Paid on ${formatLongDate(paidOn)}` : 'Paid'
+  }
+  const left = Math.round(
+    (Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
+      86_400_000,
+  )
+  if (left < 0) return `Overdue by ${days(-left)}`
+  if (left === 0) return 'Due today'
+  return `Due ${formatLongDate(dueDate)}, in ${days(left)}`
+}
 
 const isRealDate = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`)

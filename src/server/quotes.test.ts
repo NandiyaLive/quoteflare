@@ -39,6 +39,7 @@ import {
   setQuoteStatus,
   submitQuote,
 } from './quotes'
+import { changeInvoiceStatus } from './invoices'
 import { saveService, setServiceActive } from './services'
 import { verifyTurnstile } from './turnstile'
 
@@ -773,6 +774,23 @@ describe('quote lifecycle', () => {
     const result = await convertQuoteToInvoice(db, quote.id, '2026-06-03')
     expect(result).toMatchObject({ ok: true, created: true })
     expect((await getQuote(db, quote.id))?.status).toBe('converted')
+  })
+
+  it('links a converted quote to its invoice only while that invoice is public', async () => {
+    const quote = await sendOut(await submit())
+    const token = quote.publicToken!
+    const linked = async () =>
+      (await getPublicQuote(db, token, '2026-06-03'))?.invoiceToken
+    const converted = await convertQuoteToInvoice(db, quote.id, '2026-06-03')
+    if (!converted.ok) throw new Error(converted.error)
+    expect(await linked()).toBeNull()
+
+    const sent = await changeInvoiceStatus(db, converted.invoiceId, 'sent')
+    if (!sent.ok) throw new Error(sent.error)
+    expect(await linked()).toBe(sent.publicToken)
+
+    await changeInvoiceStatus(db, converted.invoiceId, 'void')
+    expect(await linked()).toBeNull()
   })
 
   it('does not invoice a declined quote', async () => {

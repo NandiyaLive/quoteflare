@@ -1,4 +1,6 @@
 import { loadToday } from './settings'
+import { localToday } from '#/lib/leads'
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { displayOf, type DisplayCurrency } from '#/lib/currencies'
 import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
@@ -125,6 +127,8 @@ export type PublicInvoice = {
     paidOn: string | null
   }
   advance: InvoiceAdvance | null
+  /** `YYYY-MM-DD` in the business time zone, to count the days to the due date. */
+  today: string
   client: { name: string; company: string; email: string; address: string }
   business: InvoiceBusiness
   items: InvoiceItemRow[]
@@ -706,6 +710,7 @@ export const applyStatusChange = (
 export async function getPublicInvoice(
   db: Db,
   token: string,
+  now = new Date(),
 ): Promise<PublicInvoice | null> {
   if (!isPublicToken(token)) return null
 
@@ -756,6 +761,7 @@ export async function getPublicInvoice(
       invoice.advanceBps,
       invoice.advancePaidAt,
     ),
+    today: localToday(now, business?.timeZone ?? DEFAULT_TIME_ZONE),
     client: {
       name: client[0].name,
       company: client[0].company,

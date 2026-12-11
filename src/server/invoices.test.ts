@@ -525,6 +525,19 @@ describe('status workflow', () => {
     )
   })
 
+  it('gives the public page today in the business time zone', async () => {
+    const id = await create()
+    const sent = await changeInvoiceStatus(db, id, 'sent')
+    const token = sent.ok ? sent.publicToken! : ''
+    // 20:00 UTC is already the next day in the default zone, Asia/Colombo.
+    const view = await getPublicInvoice(
+      db,
+      token,
+      new Date('2026-03-12T20:00:00Z'),
+    )
+    expect(view?.today).toBe('2026-03-13')
+  })
+
   it('hides a public invoice that goes back to draft', async () => {
     const id = await create()
     const sent = await changeInvoiceStatus(db, id, 'sent')

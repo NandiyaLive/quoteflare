@@ -150,7 +150,11 @@ A client's answer applies to the version of the quote they saw. If you change th
 
 ## Invoice layout
 
-Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components/invoice`). The admin invoice page, the public page at `/i/<token>` and the PDF draw the same document, and "Print" on either page opens the browser's print dialog with the invoice number as the PDF name.
+Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components/invoice`). The admin invoice page, the public page at `/i/<token>` and the PDF draw the same document. "Print" on the admin page and "Download PDF" on the public page open the browser's print dialog with the invoice number as the PDF name.
+
+## Public pages
+
+The bar above a public invoice says where the invoice stands: the due date and the days left, "Due today", the days overdue, "Paid on" with the date, or "Void". It counts days in the business time zone. An unpaid invoice also shows the amount due and, when it has a payment link, "Pay online". While a quote is sent, its bar shows the total with "Accept" and "Decline". On a phone both of those bars stick to the bottom of the screen. A converted quote shows "View invoice" once its invoice is sent, and drops it if the invoice is void. Neither bar prints.
 
 An invoice has no show and hide switches. A part with no value is left out: tax when the rate is 0, the discount when there is none, and how to pay when there is no payment link, instructions or bank details. A paid invoice shows "Paid on" and the paid date, or "Paid" when the date was not recorded, and drops the payment link. A void invoice shows "Void" and drops how to pay. An invoice with an advance shows the advance and the amount still due.
 

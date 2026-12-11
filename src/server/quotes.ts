@@ -655,6 +655,11 @@ export type PublicQuote = {
   contactName: string
   breakdown: PricingBreakdown
   business: ReturnType<typeof quoteBusiness>
+  /**
+   * The public token of the invoice made from a converted quote. Null until
+   * that invoice is sent, and again once it is void.
+   */
+  invoiceToken: string | null
 }
 
 const isLapsed = (
@@ -708,7 +713,7 @@ async function toPublicQuote(
   businessRow:
     (BusinessRow & { taxRateBps: number; timeZone: string }) | undefined,
   today: string,
-): Promise<PublicQuote> {
+): Promise<Omit<PublicQuote, 'invoiceToken'>> {
   const sections = quoteSections(quote.sections)
   const business = quoteBusiness(businessRow)
   const lines = (items: PricedLine[]) =>
@@ -799,12 +804,33 @@ export async function getPublicQuote(
   if (!isPublicToken(token)) return null
   const quote = await findPublicQuoteRow(db, token)
   if (!quote?.breakdown) return null
-  return toPublicQuote(
+  const view = await toPublicQuote(
     { ...quote, breakdown: quote.breakdown },
     await db.query.settings.findFirst(),
     today,
   )
+  return {
+    ...view,
+    invoiceToken:
+      quote.status === 'converted'
+        ? await publicInvoiceToken(db, quote.id)
+        : null,
+  }
 }
+
+const publicInvoiceToken = async (db: Db, quoteId: string) =>
+  (
+    await db
+      .select({ token: schema.invoices.publicToken })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.sourceQuoteId, quoteId),
+          inArray(schema.invoices.status, ['sent', 'overdue', 'paid']),
+        ),
+      )
+      .limit(1)
+  )[0]?.token ?? null
 
 export type RespondResult =
   | { ok: true; id: string; status: 'accepted' | 'declined' }

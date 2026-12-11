@@ -1,10 +1,16 @@
-import { createFileRoute, notFound, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  Link,
+  notFound,
+  useRouter,
+} from '@tanstack/react-router'
 import { useState } from 'react'
 import { PrinterIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DocumentBar } from '@/components/common/document-bar'
 import {
   Dialog,
   DialogContent,
@@ -22,6 +28,7 @@ import {
   respondToQuoteAction,
 } from '#/server/quote-actions'
 import { useViewBeacon } from '@/hooks/use-view-beacon'
+import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/q/$token/')({
   loader: async ({ params }) => {
@@ -50,7 +57,8 @@ export const Route = createFileRoute('/q/$token/')({
 
 function PublicQuotePage() {
   const { token } = Route.useParams()
-  const { quote, contactName, breakdown, business } = Route.useLoaderData()
+  const { quote, contactName, breakdown, business, invoiceToken } =
+    Route.useLoaderData()
   const router = useRouter()
   useViewBeacon('quote', token)
   const [busy, setBusy] = useState(false)
@@ -89,21 +97,58 @@ function PublicQuotePage() {
 
   return (
     <main data-doc-page data-print-root className="flex flex-col gap-4">
-      <div
-        data-print-hide
-        className="mx-auto flex w-full max-w-205 flex-wrap items-center justify-between gap-2 px-5.5 pt-4 sm:p-0"
-      >
-        <Badge variant="outline">{QUOTE_STATUS_LABELS[quote.status]}</Badge>
-        <Button
-          variant="outline"
-          size="sm"
-
-          onClick={() => window.print()}
+      <DocumentBar stickOnPhones={quote.status === 'sent'}>
+        {quote.status === 'sent' ? (
+          <p className="text-sm text-muted-foreground">
+            Total{' '}
+            <span className="text-lg font-semibold text-foreground">
+              {money(quote.total)}
+            </span>
+          </p>
+        ) : (
+          <Badge variant="outline">{QUOTE_STATUS_LABELS[quote.status]}</Badge>
+        )}
+        <div
+          className={cn(
+            'flex flex-wrap gap-2',
+            quote.status === 'sent' && 'max-sm:w-full',
+          )}
         >
-          <PrinterIcon data-icon="inline-start" />
-          Download PDF
-        </Button>
-      </div>
+          {quote.status === 'sent' && (
+            <>
+              <Button
+                size="lg"
+                className="max-sm:flex-1"
+                disabled={busy}
+                onClick={() => setConfirming('accepted')}
+              >
+                Accept
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                disabled={busy}
+                onClick={() => setConfirming('declined')}
+              >
+                Decline
+              </Button>
+            </>
+          )}
+          {invoiceToken && (
+            <Button
+              size="lg"
+              nativeButton={false}
+              render={<Link to="/i/$token" params={{ token: invoiceToken }} />}
+            >
+              View invoice
+            </Button>
+          )}
+          <Button variant="outline" size="lg" onClick={() => window.print()}>
+            <PrinterIcon data-icon="inline-start" />
+            Download PDF
+          </Button>
+        </div>
+      </DocumentBar>
 
       <QuoteDocument
         business={business}
