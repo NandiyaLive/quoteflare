@@ -33,6 +33,7 @@ import {
 } from '#/server/settings-actions'
 import { toast } from 'sonner'
 import { callAction, toastFormErrors } from '#/lib/action-errors'
+import { useReportUnsaved } from './unsaved-changes'
 
 export function InvoiceEmailEditor({
   initial,
@@ -58,6 +59,7 @@ export function InvoiceEmailEditor({
       if (!result) return
       if (result.ok) {
         toast.success('Invoice email saved.')
+        form.reset(value)
         await router.invalidate()
         return
       }
@@ -67,6 +69,10 @@ export function InvoiceEmailEditor({
   })
 
   const values = useStore(form.store, (s) => s.values)
+  useReportUnsaved(
+    'invoice-email',
+    JSON.stringify(values) !== JSON.stringify(initial),
+  )
   useEffect(() => {
     // The preview has no use for the reply-to address, so a half-typed one
     // does not stall it.

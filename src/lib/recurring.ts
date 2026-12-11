@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { recurringIntervals, type RecurringInterval } from '#/db/schema'
+import { formatDay } from './format'
 import { addDays, dateSchema, invoiceItemSchema, toIsoDate } from './invoices'
 
 export const RECURRING_INTERVAL_LABELS: Record<RecurringInterval, string> = {
@@ -116,3 +117,45 @@ type ScheduleEnd = {
 export const hasEnded = (schedule: ScheduleEnd) =>
   (schedule.endDate !== null && schedule.nextRunDate > schedule.endDate) ||
   (schedule.maxRuns !== null && schedule.runCount >= schedule.maxRuns)
+
+export type ScheduleStatus = 'Active' | 'Paused' | 'Ended'
+
+export const scheduleStatus = (
+  schedule: ScheduleEnd & { active: boolean },
+): ScheduleStatus =>
+  hasEnded(schedule) ? 'Ended' : schedule.active ? 'Active' : 'Paused'
+
+/** "Never", "On 19 Dec 2026", "After 3 runs", or both limits together. */
+export function describeEnd({
+  endDate,
+  maxRuns,
+}: Pick<ScheduleEnd, 'endDate' | 'maxRuns'>) {
+  const runs =
+    maxRuns === null ? '' : `${maxRuns} ${maxRuns === 1 ? 'run' : 'runs'}`
+  if (endDate && runs) return `On ${formatDay(endDate)} or after ${runs}`
+  if (endDate) return `On ${formatDay(endDate)}`
+  return runs ? `After ${runs}` : 'Never'
+}
+
+/**
+ * The dates of the next invoices the daily job would make, up to `count`, if
+ * the schedule stays active. A run date already past runs today, and the one
+ * after it steps from the old date, as the job does.
+ */
+export function upcomingRuns(
+  { interval, ...schedule }: ScheduleEnd & { interval: RecurringInterval },
+  today: string,
+  count = 3,
+) {
+  const dates: string[] = []
+  let { nextRunDate, runCount } = schedule
+  while (
+    dates.length < count &&
+    !hasEnded({ ...schedule, nextRunDate, runCount })
+  ) {
+    dates.push(nextRunDate < today ? today : nextRunDate)
+    nextRunDate = nextRunAfter(nextRunDate, interval, today)
+    runCount++
+  }
+  return dates
+}

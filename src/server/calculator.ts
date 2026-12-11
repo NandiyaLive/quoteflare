@@ -5,9 +5,64 @@ import {
 } from '#/lib/settings'
 import type { Db } from '#/db'
 import type { CalculatorCatalog } from '#/lib/calculator'
+import type { PackageRow } from './packages'
 import { getRates } from './exchange-rates'
 import { listPackageCategories, listPackages } from './packages'
 import { listCategories, listServices } from './services'
+
+type CatalogRows = {
+  services: Awaited<ReturnType<typeof listServices>>
+  packages: PackageRow[]
+}
+
+/**
+ * Active services and packages as the calculator prices them. A package keeps
+ * only the items whose service is in `services`.
+ */
+export function toCatalogEntries({
+  services,
+  packages,
+}: CatalogRows): Pick<CalculatorCatalog, 'services' | 'packages'> {
+  const activeIds = new Set(services.map((s) => s.id))
+  return {
+    packages: packages
+      .map((p) => ({
+        id: p.id,
+        categoryId: p.categoryId,
+        name: p.name,
+        description: p.description,
+        items: p.items
+          .filter((i) => activeIds.has(i.serviceId))
+          .map((i) => ({
+            serviceId: i.serviceId,
+            quantity: i.quantity,
+            optionIds: i.optionIds,
+          })),
+      }))
+      .filter((p) => p.items.length > 0),
+    services: services.map((s) => ({
+      id: s.id,
+      name: s.name,
+      categoryId: s.categoryId,
+      description: s.description,
+      note: s.note,
+      unitLabel: s.unitLabel,
+      unitPrice: s.unitPrice,
+      pricingMode: s.pricingMode,
+      billing: s.billing,
+      minQuantity: s.minQuantity,
+      maxQuantity: s.maxQuantity,
+      quantityStep: s.quantityStep,
+      taxable: s.taxable,
+      estimatedDaysMin: s.estimatedDaysMin,
+      estimatedDaysMax: s.estimatedDaysMax,
+      alwaysIncluded: s.alwaysIncluded,
+      requires: s.requires.map((r) => r.id).filter((id) => activeIds.has(id)),
+      groups: s.groups,
+      options: s.options.map((o) => ({ ...o, active: true })),
+    })),
+  }
+}
 
 export async function loadCalculatorCatalog(
   db: Db,
@@ -36,9 +91,10 @@ export async function loadCalculatorCatalog(
     settings?.approvedCurrencies ?? [],
     fetcher,
   )
-  const publicServices = services.filter((s) => !s.isPrivate)
-  const publicPackages = packages.filter((p) => !p.isPrivate)
-  const activeIds = new Set(publicServices.map((s) => s.id))
+  const entries = toCatalogEntries({
+    services: services.filter((s) => !s.isPrivate),
+    packages: packages.filter((p) => !p.isPrivate),
+  })
 
   return {
     businessName: settings?.businessName ?? '',
@@ -50,41 +106,6 @@ export async function loadCalculatorCatalog(
     taxRateBps: settings?.taxRateBps ?? 0,
     categories,
     packageCategories,
-    packages: publicPackages
-      .map((p) => ({
-        id: p.id,
-        categoryId: p.categoryId,
-        name: p.name,
-        description: p.description,
-        items: p.items
-          .filter((i) => activeIds.has(i.serviceId))
-          .map((i) => ({
-            serviceId: i.serviceId,
-            quantity: i.quantity,
-            optionIds: i.optionIds,
-          })),
-      }))
-      .filter((p) => p.items.length > 0),
-    services: publicServices.map((s) => ({
-      id: s.id,
-      name: s.name,
-      categoryId: s.categoryId,
-      description: s.description,
-      note: s.note,
-      unitLabel: s.unitLabel,
-      unitPrice: s.unitPrice,
-      pricingMode: s.pricingMode,
-      billing: s.billing,
-      minQuantity: s.minQuantity,
-      maxQuantity: s.maxQuantity,
-      quantityStep: s.quantityStep,
-      taxable: s.taxable,
-      estimatedDaysMin: s.estimatedDaysMin,
-      estimatedDaysMax: s.estimatedDaysMax,
-      alwaysIncluded: s.alwaysIncluded,
-      requires: s.requires.map((r) => r.id).filter((id) => activeIds.has(id)),
-      groups: s.groups,
-      options: s.options.map((o) => ({ ...o, active: true })),
-    })),
+    ...entries,
   }
 }

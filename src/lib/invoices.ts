@@ -492,7 +492,9 @@ export function computeInvoiceTotals(
 }
 
 /** Rows that do not parse are skipped. */
-export function previewTotals(values: InvoiceFormValues): InvoiceTotals {
+export function previewTotals(
+  values: Pick<InvoiceFormValues, 'items' | 'taxRate' | 'discount'>,
+): InvoiceTotals {
   const items = values.items.flatMap((item) => {
     const quantity = invoiceItemSchema.shape.quantity.safeParse(item.quantity)
     const unitPrice = invoiceItemSchema.shape.unitPrice.safeParse(

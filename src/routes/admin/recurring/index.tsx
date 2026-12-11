@@ -22,7 +22,11 @@ import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { formatDay } from '#/lib/format'
 import { formatMinor } from '#/lib/decimal'
-import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
+import {
+  describeEnd,
+  RECURRING_INTERVAL_LABELS,
+  scheduleStatus,
+} from '#/lib/recurring'
 import type { RecurringRow } from '#/server/recurring'
 import { setScheduleActiveAction } from '#/server/recurring-actions'
 import { callAction } from '#/lib/action-errors'
@@ -102,8 +106,22 @@ function RecurringPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Next run" />
         ),
-        cell: ({ row }) => formatDay(row.original.nextRunDate),
+        cell: ({ row }) =>
+          scheduleStatus(row.original) === 'Ended' ? (
+            <span className="text-muted-foreground">None</span>
+          ) : (
+            formatDay(row.original.nextRunDate)
+          ),
         meta: { label: 'Next run' },
+      },
+      {
+        id: 'ends',
+        accessorFn: describeEnd,
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Ends" />
+        ),
+        meta: { label: 'Ends' },
       },
       {
         id: 'total',
@@ -128,16 +146,19 @@ function RecurringPage() {
       },
       {
         id: 'status',
-        accessorFn: (row) => (row.active ? 'Active' : 'Paused'),
+        accessorFn: scheduleStatus,
         enableSorting: false,
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Status" />
         ),
-        cell: ({ row }) => (
-          <Badge variant={row.original.active ? 'secondary' : 'outline'}>
-            {row.original.active ? 'Active' : 'Paused'}
-          </Badge>
-        ),
+        cell: ({ row }) => {
+          const status = scheduleStatus(row.original)
+          return (
+            <Badge variant={status === 'Active' ? 'secondary' : 'outline'}>
+              {status}
+            </Badge>
+          )
+        },
         meta: {
           label: 'Status',
           variant: 'multiSelect',
@@ -145,6 +166,7 @@ function RecurringPage() {
           options: [
             { label: 'Active', value: 'Active' },
             { label: 'Paused', value: 'Paused' },
+            { label: 'Ended', value: 'Ended' },
           ],
         },
         enableColumnFilter: true,
@@ -178,6 +200,8 @@ function RecurringPage() {
                   variant="outline"
                   size="icon-sm"
                   aria-label={`${schedule.active ? 'Pause' : 'Resume'} schedule for ${schedule.clientName}`}
+                  // Raise the limit or the end date to run it again.
+                  disabled={scheduleStatus(schedule) === 'Ended'}
                   onClick={() => void toggleActive(schedule)}
                 >
                   {schedule.active ? <PauseIcon /> : <PlayIcon />}

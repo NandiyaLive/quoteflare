@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useForm } from '@tanstack/react-form'
+import { useForm, useStore } from '@tanstack/react-form'
 import { useRouter } from '@tanstack/react-router'
 import { TriangleAlertIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -32,6 +32,7 @@ import {
   MultiSelectValue,
 } from '@/components/ui/multi-select'
 import { SearchSelect } from '@/components/common/search-select'
+import { useReportUnsaved } from './unsaved-changes'
 import { Textarea } from '@/components/ui/textarea'
 import { CURRENCY_OPTIONS } from '#/lib/currencies'
 import { formatTime } from '#/lib/format'
@@ -109,6 +110,8 @@ export function SettingsForm({
       if (!result) return
       if (result.ok) {
         toast.success('Settings saved.')
+        // Untouched again, so the form takes the values as the server saved them.
+        form.reset(value)
         await router.invalidate()
         return
       }
@@ -116,6 +119,12 @@ export function SettingsForm({
       toastFormErrors(result.errors)
     },
   })
+
+  const values = useStore(form.store, (s) => s.values)
+  useReportUnsaved(
+    'settings',
+    JSON.stringify(values) !== JSON.stringify(initial),
+  )
 
   const fieldErrors = (
     name: string,
@@ -500,38 +509,31 @@ export function SettingsForm({
               </FieldSet>
             )}
             {section === 'leads' && (
-              <FieldSet className="rounded-lg border p-4">
-                <FieldLegend>Leads</FieldLegend>
-                <FieldGroup>
-                  <form.Field name="sendLeadDigest">
-                    {(field) => (
-                      <Field orientation="horizontal">
-                        <Checkbox
-                          id="sendLeadDigest"
-                          name="sendLeadDigest"
-                          checked={field.state.value}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(checked === true)
-                          }
-                        />
-                        <FieldContent>
-                          <FieldLabel htmlFor="sendLeadDigest">
-                            Send a morning lead summary
-                          </FieldLabel>
-                          <FieldDescription>
-                            Emails you at{' '}
-                            {formatTime(
-                              dailyRunTime(initial.timeZone, new Date()),
-                            )}{' '}
-                            ({initial.timeZone}) with the leads due today.
-                            Nothing is sent on days with no leads due.
-                          </FieldDescription>
-                        </FieldContent>
-                      </Field>
-                    )}
-                  </form.Field>
-                </FieldGroup>
-              </FieldSet>
+              <form.Field name="sendLeadDigest">
+                {(field) => (
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id="sendLeadDigest"
+                      name="sendLeadDigest"
+                      checked={field.state.value}
+                      onCheckedChange={(checked) =>
+                        field.handleChange(checked === true)
+                      }
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor="sendLeadDigest">
+                        Send a morning lead summary
+                      </FieldLabel>
+                      <FieldDescription>
+                        Emails you at{' '}
+                        {formatTime(dailyRunTime(initial.timeZone, new Date()))}{' '}
+                        ({initial.timeZone}) with the leads due today. Nothing
+                        is sent on days with no leads due.
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
+                )}
+              </form.Field>
             )}
             {section === 'invoicing' && (
               <FieldSet className="rounded-lg border p-4">

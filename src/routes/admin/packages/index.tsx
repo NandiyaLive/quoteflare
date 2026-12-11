@@ -43,6 +43,8 @@ export const Route = createFileRoute('/admin/packages/')({
   component: PackagesPage,
 })
 
+type ListedPackage = PackageRow & { estimate: string | null }
+
 function PackagesPage() {
   const { packages, categories, services } = Route.useLoaderData()
   const router = useRouter()
@@ -71,7 +73,7 @@ function PackagesPage() {
   }
 
   // The cards are not a table. The columns only describe what can be filtered.
-  const columns = useMemo<ColumnDef<DataTableFeatures, PackageRow>[]>(
+  const columns = useMemo<ColumnDef<DataTableFeatures, ListedPackage>[]>(
     () => [
       {
         id: 'search',
@@ -197,17 +199,24 @@ function PackagesPage() {
                 <CardContent className="flex flex-wrap items-center justify-between gap-x-16 gap-y-3">
                   <div className="min-w-0 flex-1">
                     <AccordionTrigger className="items-center py-0 hover:no-underline">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">{pkg.name}</span>
-                        {pkg.categoryName && (
-                          <Badge variant="outline">{pkg.categoryName}</Badge>
-                        )}
-                        {pkg.isPrivate && (
-                          <Badge variant="outline">Private</Badge>
-                        )}
-                        {!pkg.active && (
-                          <Badge variant="secondary">Archived</Badge>
-                        )}
+                      <span className="flex flex-col gap-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{pkg.name}</span>
+                          {pkg.categoryName && (
+                            <Badge variant="outline">{pkg.categoryName}</Badge>
+                          )}
+                          {pkg.isPrivate && (
+                            <Badge variant="outline">Private</Badge>
+                          )}
+                          {!pkg.active && (
+                            <Badge variant="secondary">Archived</Badge>
+                          )}
+                        </span>
+                        <span className="font-normal text-muted-foreground">
+                          {pkg.items.length}{' '}
+                          {pkg.items.length === 1 ? 'item' : 'items'}
+                          {pkg.estimate && ` · Estimated ${pkg.estimate}`}
+                        </span>
                       </span>
                     </AccordionTrigger>
                   </div>

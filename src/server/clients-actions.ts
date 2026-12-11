@@ -8,12 +8,13 @@ import {
   clientSchema,
 } from '#/lib/clients'
 import { requireAdmin } from './admin-middleware'
+import { listSchedules } from './recurring'
 import {
   getClient,
   getClientLead,
   getClientTotals,
   listClientInvoices,
-  listClients,
+  listClientRows,
   saveClient,
   setClientArchived,
 } from './clients'
@@ -24,7 +25,7 @@ export type SaveClientResult =
 export const getClients = createServerFn()
   .validator((input: unknown) => clientFilterSchema.parse(input))
   .middleware([requireAdmin])
-  .handler(({ data }) => listClients(createDb(env.DB), data))
+  .handler(({ data }) => listClientRows(createDb(env.DB), data))
 
 export const getClientDetail = createServerFn()
   .validator((input: unknown) => String(input))
@@ -33,12 +34,19 @@ export const getClientDetail = createServerFn()
     const db = createDb(env.DB)
     const client = await getClient(db, data)
     if (!client) return null
-    const [invoices, lead, totals] = await Promise.all([
+    const [invoices, lead, totals, schedules] = await Promise.all([
       listClientInvoices(db, data),
       getClientLead(db, data),
       getClientTotals(db, data),
+      listSchedules(db),
     ])
-    return { client, invoices, lead, totals }
+    return {
+      client,
+      invoices,
+      lead,
+      totals,
+      schedules: schedules.filter((s) => s.clientId === data),
+    }
   })
 
 export const saveClientAction = createServerFn({ method: 'POST' })

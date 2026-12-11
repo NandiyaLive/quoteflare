@@ -120,10 +120,11 @@ const initialValues = (
   context: Context,
   invoice: InvoiceDetail | null,
   issueDate: string,
+  clientId: string,
 ): EditorValues => {
   if (invoice) return toEditorValues(toInvoiceFormValues(invoice))
   return {
-    clientId: '',
+    clientId: context.clients.some((c) => c.id === clientId) ? clientId : '',
     issueDate,
     dueDate: addDays(issueDate, context.paymentTermDays),
     taxRate: bpsToPercent(context.taxRateBps),
@@ -230,15 +231,18 @@ function buildPreview(
 export function InvoiceEditor({
   context,
   invoice,
+  initialClientId = '',
 }: {
   context: Context
   invoice: InvoiceDetail | null
+  /** Picked on a new invoice, when that client is active. */
+  initialClientId?: string
 }) {
   const router = useRouter()
   const navigate = useNavigate()
   const today = useToday()
   const [values, setValues] = useState(() =>
-    initialValues(context, invoice, today),
+    initialValues(context, invoice, today, initialClientId),
   )
   // What was last saved, so a save clears the unsaved-changes prompt.
   const [baseline, setBaseline] = useState(values)

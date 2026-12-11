@@ -21,7 +21,9 @@ import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { type ClientFormValues, toClientFormValues } from '#/lib/clients'
-import type { ClientRow } from '#/server/clients'
+import type { ClientListRow } from '#/server/clients'
+import { formatDay } from '#/lib/format'
+import { formatMinor } from '#/lib/decimal'
 import { setClientArchivedAction } from '#/server/clients-actions'
 import { ClientDialog } from './-components/client-dialog'
 import { callAction } from '#/lib/action-errors'
@@ -42,7 +44,7 @@ function ClientsPage() {
 
   const { confirm, dialog: confirmDialog } = useConfirm()
 
-  const toggleArchived = async (client: ClientRow) => {
+  const toggleArchived = async (client: ClientListRow) => {
     if (
       !client.archived &&
       !(await confirm({
@@ -64,7 +66,7 @@ function ClientsPage() {
     await router.invalidate()
   }
 
-  const columns = useMemo<ColumnDef<DataTableFeatures, ClientRow>[]>(
+  const columns = useMemo<ColumnDef<DataTableFeatures, ClientListRow>[]>(
     () => [
       {
         id: 'name',
@@ -104,6 +106,31 @@ function ClientsPage() {
           <DataTableColumnHeader column={column} label="Email" />
         ),
         meta: { label: 'Email' },
+      },
+      {
+        id: 'outstanding',
+        accessorKey: 'outstanding',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Outstanding" />
+        ),
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {formatMinor(row.original.outstanding, row.original.currency)}
+          </span>
+        ),
+        meta: { label: 'Outstanding' },
+      },
+      {
+        id: 'lastInvoice',
+        accessorFn: (client) => client.lastInvoiceDate ?? '',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Last invoice" />
+        ),
+        cell: ({ row }) =>
+          formatDay(row.original.lastInvoiceDate) || (
+            <span className="text-muted-foreground">None</span>
+          ),
+        meta: { label: 'Last invoice' },
       },
       {
         id: 'status',
@@ -178,6 +205,8 @@ function ClientsPage() {
     initialState: {
       pagination: { pageSize: 20, pageIndex: 0 },
       columnFilters: [{ id: 'status', value: ['Active'] }],
+      // The list is filtered to active clients, so the column says nothing.
+      columnVisibility: { status: false },
     },
   })
 

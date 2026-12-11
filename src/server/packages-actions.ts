@@ -3,6 +3,9 @@ import { createServerFn } from '@tanstack/react-start'
 import { env } from 'cloudflare:workers'
 import { createDb } from '#/db'
 import { packageSchema } from '#/lib/packages'
+import { describeEstimate, estimatePackage } from '#/lib/calculator'
+import { formatMinor, percentToBps } from '#/lib/decimal'
+import { toCatalogEntries } from './calculator'
 import {
   categoriesSchema,
   issuePath,
@@ -33,8 +36,31 @@ export const getPackages = createServerFn()
       listServices(db, 'active'),
       loadSettings(db),
     ])
+    const loadedRate = percentToBps(settings.values.taxRate)
+    const catalogOf = (rows: typeof services) => ({
+      categories: [],
+      packageCategories: [],
+      currency: settings.values.currency,
+      rates: {},
+      // The calculator's cards include tax at the saved rate.
+      taxRateBps: loadedRate,
+      ...toCatalogEntries({ services: rows, packages }),
+    })
+    const publicCatalog = catalogOf(services.filter((s) => !s.isPrivate))
+    // Private packages have no card in the calculator, so they count every
+    // active service.
+    const fullCatalog = catalogOf(services)
+    const money = (minor: number) =>
+      formatMinor(minor, settings.values.currency)
+    const estimateOf = (pkg: (typeof packages)[number]) => {
+      const catalog = pkg.isPrivate ? fullCatalog : publicCatalog
+      const priced = catalog.packages.find((p) => p.id === pkg.id)
+      return priced
+        ? describeEstimate(estimatePackage(catalog, priced), money)
+        : null
+    }
     return {
-      packages,
+      packages: packages.map((pkg) => ({ ...pkg, estimate: estimateOf(pkg) })),
       categories,
       services: services.map((s) => ({
         id: s.id,

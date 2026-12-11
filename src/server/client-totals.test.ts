@@ -6,7 +6,7 @@ import {
   type ClientTotalsInvoice,
 } from '#/lib/clients'
 import type { InvoiceStatus } from '#/db/schema'
-import { getClientTotals } from './clients'
+import { getClientTotals, listClientRows } from './clients'
 
 let db: Db
 let dispose: () => Promise<void>
@@ -180,5 +180,57 @@ describe('getClientTotals', () => {
         timedPayments: 0,
       },
     ])
+  })
+})
+
+describe('listClientRows', () => {
+  it('gives what each client owes in the base currency and their last invoice', async () => {
+    await db.delete(schema.settings)
+    await db
+      .insert(schema.settings)
+      .values({ id: 'main', businessName: 'Studio', currency: 'LKR' })
+    const [acme] = await db
+      .insert(schema.clients)
+      .values([{ name: 'Acme' }, { name: 'Quiet' }])
+      .returning()
+    let serial = 0
+    const add = async (
+      status: InvoiceStatus,
+      issueDate: string,
+      unitPrice: number,
+      currency = 'LKR',
+    ) => {
+      const [row] = await db
+        .insert(schema.invoices)
+        .values({
+          number: `INV-${++serial}`,
+          clientId: acme.id,
+          status,
+          issueDate,
+          dueDate: '2026-12-31',
+          currency,
+        })
+        .returning()
+      await db.insert(schema.invoiceItems).values({
+        invoiceId: row.id,
+        description: 'Line',
+        quantity: 1,
+        unitPrice,
+        sortOrder: 0,
+      })
+    }
+    await add('sent', '2026-11-01', 5000)
+    await add('paid', '2026-11-10', 7000)
+    await add('draft', '2026-11-20', 900)
+    await add('void', '2026-11-25', 800)
+    await add('sent', '2026-11-05', 300, 'USD')
+
+    const rows = await listClientRows(db, { q: '', status: 'all' })
+    expect(rows.map((r) => [r.name, r.outstanding, r.lastInvoiceDate])).toEqual(
+      [
+        ['Acme', 5000, '2026-11-10'],
+        ['Quiet', 0, null],
+      ],
+    )
   })
 })

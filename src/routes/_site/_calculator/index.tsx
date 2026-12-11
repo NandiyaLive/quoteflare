@@ -13,8 +13,8 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import {
-  evaluate,
-  stateForPackage,
+  describeEstimate,
+  estimatePackage,
   type CalculatorCatalog,
   type CalculatorPackage,
 } from '#/lib/calculator'
@@ -24,20 +24,6 @@ import { ALL_CATEGORIES, CategoryFilter } from './-components/category-filter'
 export const Route = createFileRoute('/_site/_calculator/')({
   component: PackageStep,
 })
-
-const describePrice = (
-  price: { total: number; recurring: number; partial: boolean },
-  money: (minor: number) => string,
-) => {
-  const parts = []
-  if (price.total > 0 || price.recurring === 0) {
-    parts.push(money(price.total))
-  }
-  if (price.recurring > 0) {
-    parts.push(`${money(price.recurring)} recurring`)
-  }
-  return `${price.partial ? 'From ' : ''}${parts.join(' + ')}`
-}
 
 type Section = {
   id: string
@@ -86,17 +72,7 @@ function PackageStep() {
   const totals = useMemo(
     () =>
       new Map(
-        catalog.packages.map((pkg) => {
-          const result = evaluate(catalog, stateForPackage(catalog, pkg))
-          return [
-            pkg.id,
-            {
-              total: result.breakdown.total,
-              recurring: result.breakdown.recurring.total,
-              partial: Object.keys(result.problems).length > 0,
-            },
-          ]
-        }),
+        catalog.packages.map((pkg) => [pkg.id, estimatePackage(catalog, pkg)]),
       ),
     [catalog],
   )
@@ -149,7 +125,7 @@ function PackageStep() {
                       const name = names.get(i.serviceId) ?? ''
                       return i.quantity > 1 ? `${name} x${i.quantity}` : name
                     })}
-                    price={price && describePrice(price, money)}
+                    price={price && describeEstimate(price, money)}
                     onSelect={() => pick(pkg.id)}
                   />
                 )

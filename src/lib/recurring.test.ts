@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { hasEnded, recurringSchema } from './recurring'
+import {
+  describeEnd,
+  hasEnded,
+  recurringSchema,
+  scheduleStatus,
+  upcomingRuns,
+} from './recurring'
 
 const valid = {
   clientId: 'c1',
@@ -78,5 +84,58 @@ describe('hasEnded', () => {
   it('is true once the run count reaches the limit', () => {
     expect(hasEnded({ ...schedule, maxRuns: 5 })).toBe(false)
     expect(hasEnded({ ...schedule, maxRuns: 4 })).toBe(true)
+  })
+})
+
+const running = {
+  interval: 'monthly' as const,
+  nextRunDate: '2026-12-15',
+  endDate: null,
+  maxRuns: null,
+  runCount: 0,
+}
+
+describe('upcomingRuns', () => {
+  it('lists three dates for a schedule that never ends', () => {
+    expect(upcomingRuns(running, '2026-12-11')).toEqual([
+      '2026-12-15',
+      '2027-01-15',
+      '2027-02-15',
+    ])
+  })
+
+  it('stops at the runs left and at the end date', () => {
+    expect(
+      upcomingRuns({ ...running, maxRuns: 3, runCount: 1 }, '2026-12-11'),
+    ).toHaveLength(2)
+    expect(
+      upcomingRuns({ ...running, endDate: '2027-01-15' }, '2026-12-11'),
+    ).toEqual(['2026-12-15', '2027-01-15'])
+    expect(
+      upcomingRuns({ ...running, maxRuns: 2, runCount: 2 }, '2026-12-11'),
+    ).toEqual([])
+  })
+
+  it('runs a missed date today and then steps from the old date', () => {
+    expect(
+      upcomingRuns({ ...running, nextRunDate: '2026-10-15' }, '2026-12-11'),
+    ).toEqual(['2026-12-11', '2026-12-15', '2027-01-15'])
+  })
+})
+
+describe('schedule status and end text', () => {
+  it('says Ended over Active or Paused', () => {
+    const ended = { ...running, maxRuns: 1, runCount: 1 }
+    expect(scheduleStatus({ ...ended, active: false })).toBe('Ended')
+    expect(scheduleStatus({ ...running, active: false })).toBe('Paused')
+    expect(scheduleStatus({ ...running, active: true })).toBe('Active')
+  })
+
+  it('writes each way a schedule can end', () => {
+    expect(describeEnd({ endDate: null, maxRuns: null })).toBe('Never')
+    expect(describeEnd({ endDate: null, maxRuns: 1 })).toBe('After 1 run')
+    expect(describeEnd({ endDate: '2027-01-15', maxRuns: 3 })).toBe(
+      'On 15 Jan 2027 or after 3 runs',
+    )
   })
 })

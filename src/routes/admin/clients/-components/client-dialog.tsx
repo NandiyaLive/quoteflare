@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -111,6 +112,7 @@ function ClientForm({
     label: string,
     props: React.ComponentProps<typeof Input> = {},
     multiline = false,
+    description?: string,
   ) => (
     <form.Field name={name}>
       {(field) => {
@@ -141,6 +143,7 @@ function ClientForm({
                 {...props}
               />
             )}
+            {description && <FieldDescription>{description}</FieldDescription>}
             {invalid && <FieldError errors={errors} />}
           </Field>
         )
@@ -166,7 +169,14 @@ function ClientForm({
       <FieldGroup>
         {text('name', 'Name', { autoComplete: 'off' })}
         {text('company', 'Company', { autoComplete: 'off' })}
-        {text('email', 'Email', { type: 'email', autoComplete: 'off' })}
+        {text(
+          'email',
+          'Email',
+          { type: 'email', autoComplete: 'off' },
+          false,
+          'Needed to email invoices and quotes.',
+        )}
+        {text('phone', 'Phone', { type: 'tel', autoComplete: 'off' })}
         {text('address', 'Address', {}, true)}
         {text('notes', 'Notes', {}, true)}
       </FieldGroup>

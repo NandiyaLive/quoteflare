@@ -20,6 +20,12 @@ export const Route = createFileRoute('/admin/recurring/$scheduleId/')({
   ),
   component: function SchedulePage() {
     const { schedule, context } = Route.useLoaderData()
-    return <RecurringEditor context={context} schedule={schedule} />
+    return (
+      <RecurringEditor
+        context={context}
+        schedule={schedule.values}
+        progress={{ active: schedule.active, runCount: schedule.runCount }}
+      />
+    )
   },
 })
