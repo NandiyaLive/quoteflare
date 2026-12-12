@@ -268,7 +268,7 @@ function ServicesPage() {
         size: 170,
         enableSorting: false,
         enableHiding: false,
-        header: () => <div className="text-right">Actions</div>,
+        header: () => <span className="sr-only">Actions</span>,
         cell: ({ row }) => {
           const service = row.original
           const index = services.findIndex((s) => s.id === service.id)
