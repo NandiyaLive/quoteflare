@@ -157,55 +157,59 @@ export function InvoiceEmailEditor({
         }}
       >
         <CardContent>
-          <FieldGroup>
-            <form.Field name="replyToEmail">
-              {(f) => {
-                const errors = serverErrors.replyToEmail
-                  ? [
-                      ...f.state.meta.errors,
-                      { message: serverErrors.replyToEmail },
-                    ]
-                  : f.state.meta.errors
-                const invalid = errors.length > 0
-                return (
-                  <Field data-invalid={invalid}>
-                    <FieldLabel htmlFor="replyToEmail">
-                      Reply-to email
-                    </FieldLabel>
-                    <Input
-                      id="replyToEmail"
-                      name="replyToEmail"
-                      type="email"
-                      placeholder="billing@acme.example"
-                      value={f.state.value}
-                      aria-invalid={invalid}
-                      onBlur={f.handleBlur}
-                      onChange={(e) => f.handleChange(e.target.value)}
-                    />
-                    <FieldDescription>
-                      Replies to invoice, reminder and quote emails go here.
-                    </FieldDescription>
-                    {invalid && <FieldError errors={errors} />}
-                  </Field>
-                )
-              }}
-            </form.Field>
-            {field('subject', 'Subject', DEFAULT_INVOICE_EMAIL.subject)}
-            {field('body', 'Message', DEFAULT_INVOICE_EMAIL.body, true)}
-            <FieldDescription>
-              A blank line starts a new paragraph.
-            </FieldDescription>
-            {field('button', 'Button label', DEFAULT_INVOICE_EMAIL.button)}
-            {preview && (
-              <Field>
-                <FieldLabel>Preview</FieldLabel>
-                <p className="text-sm text-muted-foreground">
-                  Subject: {preview.subject}
-                </p>
-                <EmailPreviewFrame html={preview.html} />
-              </Field>
-            )}
-          </FieldGroup>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <FieldGroup>
+              <form.Field name="replyToEmail">
+                {(f) => {
+                  const errors = serverErrors.replyToEmail
+                    ? [
+                        ...f.state.meta.errors,
+                        { message: serverErrors.replyToEmail },
+                      ]
+                    : f.state.meta.errors
+                  const invalid = errors.length > 0
+                  return (
+                    <Field data-invalid={invalid}>
+                      <FieldLabel htmlFor="replyToEmail">
+                        Reply-to email
+                      </FieldLabel>
+                      <Input
+                        id="replyToEmail"
+                        name="replyToEmail"
+                        type="email"
+                        placeholder="billing@acme.example"
+                        value={f.state.value}
+                        aria-invalid={invalid}
+                        onBlur={f.handleBlur}
+                        onChange={(e) => f.handleChange(e.target.value)}
+                      />
+                      <FieldDescription>
+                        Replies to invoice, reminder and quote emails go here.
+                      </FieldDescription>
+                      {invalid && <FieldError errors={errors} />}
+                    </Field>
+                  )
+                }}
+              </form.Field>
+              {field('subject', 'Subject', DEFAULT_INVOICE_EMAIL.subject)}
+              {field('body', 'Message', DEFAULT_INVOICE_EMAIL.body, true)}
+              <FieldDescription>
+                A blank line starts a new paragraph.
+              </FieldDescription>
+              {field('button', 'Button label', DEFAULT_INVOICE_EMAIL.button)}
+            </FieldGroup>
+            <div className="lg:sticky lg:top-6 lg:self-start">
+              {preview ? (
+                <Field>
+                  <FieldLabel>Preview</FieldLabel>
+                  <p className="text-sm text-muted-foreground">
+                    Subject: {preview.subject}
+                  </p>
+                  <EmailPreviewFrame html={preview.html} />
+                </Field>
+              ) : null}
+            </div>
+          </div>
         </CardContent>
         <CardFooter className="gap-3">
           <form.Subscribe selector={(s) => s.isSubmitting}>

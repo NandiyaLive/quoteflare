@@ -14,7 +14,7 @@ import { SettingsForm } from './-components/settings-form'
 import { UnsavedChanges } from './-components/unsaved-changes'
 import { adminHead } from '#/lib/page-title'
 
-const TABS = ['general', 'invoicing', 'leads', 'integrations'] as const
+const TABS = ['general', 'invoicing', 'email', 'leads', 'integrations'] as const
 type Tab = (typeof TABS)[number]
 
 export const Route = createFileRoute('/admin/settings/')({
@@ -44,7 +44,7 @@ function SettingsPage() {
     <UnsavedChanges>
       <PageHeader
         title="Settings"
-        description="Your business details, invoicing defaults, lead alerts and integrations."
+        description="Your business details, invoicing defaults, client emails, lead alerts and integrations."
       />
       <Tabs
         value={tab}
@@ -78,6 +78,8 @@ function SettingsPage() {
           className="flex max-w-3xl flex-col gap-6"
         >
           <SettingsForm initial={settings.values} section="invoicing" />
+        </TabsContent>
+        <TabsContent value="email" className="flex flex-col gap-6">
           <InvoiceEmailEditor initial={emailTemplate} />
         </TabsContent>
         <TabsContent value="leads" className="flex max-w-3xl flex-col gap-6">
