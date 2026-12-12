@@ -24,8 +24,10 @@ import { formatMinor } from '#/lib/decimal'
 import { isNewRequest, QUOTE_STATUS_LABELS, quotesToCsv } from '#/lib/quotes'
 import type { QuoteRow } from '#/server/quotes'
 import { QuoteStatusBadge } from './-components/quote-status-badge'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/quotes/')({
+  head: () => adminHead('Quotes'),
   loader: () => getQuotes({ data: { status: 'all' } }),
   component: QuotesPage,
 })
@@ -241,7 +243,21 @@ function QuotesPage() {
           Export CSV
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No quotes yet. Requests from the calculator appear here.</p>
+            <Button
+              nativeButton={false}
+              render={<Link to="/admin/quotes/new" />}
+            >
+              <PlusIcon data-icon="inline-start" />
+              New quote
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table}>
           <Subscribe
             source={table.store}

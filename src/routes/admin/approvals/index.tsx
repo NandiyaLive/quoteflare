@@ -18,8 +18,10 @@ import {
 import { ApprovalStatusBadge } from './-components/approval-status-badge'
 import { Moment } from '@/components/common/date-text'
 import { formatDatesInText } from '#/lib/format'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/approvals/')({
+  head: () => adminHead('Approvals'),
   loader: () => getApprovals(),
   component: ApprovalsPage,
 })
@@ -159,7 +161,10 @@ function ApprovalsPage() {
         title="Approvals"
         description="Changes that agents asked for. Each one runs only when you approve it, and expires after 24 hours."
       />
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={<p>No pending approvals. Requests from agents appear here.</p>}
+      >
         <DataTableToolbar table={table} />
       </DataTable>
     </>

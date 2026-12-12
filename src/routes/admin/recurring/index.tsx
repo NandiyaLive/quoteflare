@@ -31,8 +31,10 @@ import type { RecurringRow } from '#/server/recurring'
 import { setScheduleActiveAction } from '#/server/recurring-actions'
 import { callAction } from '#/lib/action-errors'
 import { toast } from 'sonner'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/recurring/')({
+  head: () => adminHead('Recurring'),
   loader: () => getSchedules(),
   component: RecurringPage,
 })
@@ -238,7 +240,24 @@ function RecurringPage() {
           New schedule
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>
+              No recurring schedules yet. A schedule bills a client at each
+              interval.
+            </p>
+            <Button
+              nativeButton={false}
+              render={<Link to="/admin/recurring/new" />}
+            >
+              <PlusIcon data-icon="inline-start" />
+              New schedule
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
       {dialog}

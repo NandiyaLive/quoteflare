@@ -6,8 +6,12 @@ import type { CalculatorCatalog, CalculatorService } from '#/lib/calculator'
 import { useCalculator } from '../-components/calculator-context'
 import { ALL_CATEGORIES, CategoryFilter } from '../-components/category-filter'
 import { ServiceCard } from '../-components/service-card'
+import { stepTitle } from '../-components/step-title'
 
 export const Route = createFileRoute('/_site/_calculator/scope/')({
+  head: ({ matches }) => ({
+    meta: [{ title: stepTitle(matches, 'Choose services') }],
+  }),
   component: ScopeStep,
 })
 

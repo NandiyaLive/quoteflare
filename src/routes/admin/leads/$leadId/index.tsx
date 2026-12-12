@@ -30,6 +30,7 @@ import { LeadActionButtons } from '../-components/lead-action-buttons'
 import { LeadDetailsForm } from '../-components/lead-details-form'
 import { PlatformBadge, StatusBadge } from '../-components/lead-badges'
 import { useLeadActions } from '../-components/use-lead-actions'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/leads/$leadId/')({
   staticData: { breadcrumb: 'Lead' },
@@ -38,6 +39,7 @@ export const Route = createFileRoute('/admin/leads/$leadId/')({
     if (!detail) throw notFound()
     return { ...detail, crumb: detail.lead.handle }
   },
+  head: ({ loaderData }) => adminHead(loaderData?.crumb ?? 'Lead'),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This lead does not exist.</p>
   ),

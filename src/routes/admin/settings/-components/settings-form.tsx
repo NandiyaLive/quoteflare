@@ -555,9 +555,9 @@ export function SettingsForm({
                   })}
                   {text(
                     'bankSwiftCode',
-                    'SWIFT code',
+                    'SWIFT code (optional)',
                     {},
-                    'Optional. Needed for payments from abroad, for example CCEYLKLX.',
+                    'Needed for payments from abroad, for example CCEYLKLX.',
                   )}
                   <form.Field name="paymentInstructions">
                     {(field) => {

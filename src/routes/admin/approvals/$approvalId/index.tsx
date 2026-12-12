@@ -30,6 +30,7 @@ import {
 import { ApprovalStatusBadge } from '../-components/approval-status-badge'
 import { Moment } from '@/components/common/date-text'
 import { formatDatesInText } from '#/lib/format'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/approvals/$approvalId/')({
   staticData: { breadcrumb: 'Request' },
@@ -38,6 +39,8 @@ export const Route = createFileRoute('/admin/approvals/$approvalId/')({
     if (!approval) throw notFound()
     return { approval, crumb: approval.summary.title }
   },
+  head: ({ loaderData }) =>
+    adminHead(formatDatesInText(loaderData?.crumb ?? 'Request')),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This request does not exist.</p>
   ),

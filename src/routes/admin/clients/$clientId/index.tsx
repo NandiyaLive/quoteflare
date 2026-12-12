@@ -37,6 +37,7 @@ import { setClientArchivedAction } from '#/server/clients-actions'
 import { ClientDialog } from '../-components/client-dialog'
 import { callAction } from '#/lib/action-errors'
 import { toast } from 'sonner'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/clients/$clientId/')({
   staticData: { breadcrumb: 'Client' },
@@ -45,6 +46,7 @@ export const Route = createFileRoute('/admin/clients/$clientId/')({
     if (!detail) throw notFound()
     return { ...detail, crumb: detail.client.name }
   },
+  head: ({ loaderData }) => adminHead(loaderData?.crumb ?? 'Client'),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This client does not exist.</p>
   ),

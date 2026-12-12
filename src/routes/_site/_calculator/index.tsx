@@ -20,8 +20,10 @@ import {
 } from '#/lib/calculator'
 import { SCRATCH, useCalculator } from './-components/calculator-context'
 import { ALL_CATEGORIES, CategoryFilter } from './-components/category-filter'
+import { stepTitle } from './-components/step-title'
 
 export const Route = createFileRoute('/_site/_calculator/')({
+  head: ({ matches }) => ({ meta: [{ title: stepTitle(matches) }] }),
   component: PackageStep,
 })
 

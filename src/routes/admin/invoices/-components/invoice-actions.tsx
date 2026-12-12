@@ -203,7 +203,7 @@ export function InvoiceActions({
           disabled={blocked}
           onClick={() => void send()}
         >
-          {status === 'draft' ? 'Send to client' : 'Resend to client'}
+          {status === 'draft' ? 'Send to client' : 'Resend'}
         </Button>
       )}
       {owed && (
@@ -331,7 +331,7 @@ export function InvoiceActions({
               </Field>
               <Field data-invalid={invalid('reference')}>
                 <FieldLabel htmlFor="payment-reference">
-                  Reference, optional
+                  Reference (optional)
                 </FieldLabel>
                 <Input
                   id="payment-reference"

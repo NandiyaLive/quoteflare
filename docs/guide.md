@@ -166,7 +166,7 @@ An invoice has no show and hide switches. A part with no value is left out: tax 
 
 A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved. The client picker has a "New client" item, and buttons under the due date set it to the issue date or 7, 14 or 30 days after.
 
-A saved draft has "Send to client" as its primary button, and a sent or overdue invoice has "Mark as paid" with "Resend to client" beside it. "Print", "Duplicate" and "Void" are in the "More" menu. The daily job marks invoices overdue, so the page has no button for it.
+A saved draft has "Send to client" as its primary button, and a sent or overdue invoice has "Mark as paid" with "Resend" beside it. "Print", "Duplicate" and "Void" are in the "More" menu. The daily job marks invoices overdue, so the page has no button for it.
 
 "Mark as paid" asks for the date the money arrived (today by default), the method and an optional reference. The date cannot be before the issue date or after today. The admin invoice page shows all three in a Payment card. "Undo paid" moves the invoice back to sent and clears them.
 

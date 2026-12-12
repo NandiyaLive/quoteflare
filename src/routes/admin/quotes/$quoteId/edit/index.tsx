@@ -14,6 +14,7 @@ import {
   saveQuoteEditAction,
 } from '#/server/quote-actions'
 import { QuoteEditor } from '../../-components/quote-editor'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/quotes/$quoteId/edit/')({
   staticData: { breadcrumb: 'Edit' },
@@ -37,6 +38,8 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/edit/')({
     }
     return { ...detail, context }
   },
+  head: ({ loaderData }) =>
+    adminHead(`Edit ${loaderData?.quote.number ?? 'quote'}`),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This quote does not exist.</p>
   ),

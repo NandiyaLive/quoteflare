@@ -29,6 +29,8 @@ import {
 } from '#/server/quote-actions'
 import { useViewBeacon } from '@/hooks/use-view-beacon'
 import { cn } from '@/lib/utils'
+import { printNamed } from '@/components/common/print-portal'
+import { pageTitle } from '#/lib/page-title'
 
 export const Route = createFileRoute('/q/$token/')({
   loader: async ({ params }) => {
@@ -39,7 +41,10 @@ export const Route = createFileRoute('/q/$token/')({
   head: ({ loaderData }) => ({
     meta: [
       {
-        title: loaderData?.quote.number || 'Quote',
+        title: pageTitle(
+          loaderData?.quote.number || 'Quote',
+          loaderData?.business.name ?? '',
+        ),
       },
       { name: 'robots', content: 'noindex, nofollow' },
     ],
@@ -143,7 +148,11 @@ function PublicQuotePage() {
               View invoice
             </Button>
           )}
-          <Button variant="outline" size="lg" onClick={() => window.print()}>
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={() => printNamed(quote.number || 'Quote')}
+          >
             <PrinterIcon data-icon="inline-start" />
             Download PDF
           </Button>

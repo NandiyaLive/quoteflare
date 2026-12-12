@@ -37,11 +37,14 @@ interface DataTableProps<
 > extends React.ComponentProps<'div'> {
   table: ReactTable<DataTableFeatures, TData, unknown>
   actionBar?: React.ReactNode
+  /** What an empty table says, with its create button where there is one. */
+  empty?: React.ReactNode
 }
 
 export function DataTable<TData extends RowData>({
   table,
   actionBar,
+  empty,
   children,
   className,
   'aria-label': ariaLabel,
@@ -67,6 +70,7 @@ export function DataTable<TData extends RowData>({
           <DataTableHeader table={table} />
           <DataTableBody table={table} />
         </DataTableLayout>
+        <DataTableEmpty table={table} empty={empty} />
       </div>
       <div className="flex flex-col gap-2.5">
         <DataTablePagination table={table} />
@@ -184,31 +188,39 @@ function DataTableBody<TData extends RowData>({
 }: DataTableBodyProps<TData>) {
   const rows = table.getRowModel().rows
 
-  if (!rows.length) {
-    return (
-      <Subscribe source={table.atoms.columnVisibility}>
-        {() => (
-          <TableBody>
-            <TableRow>
-              <TableCell
-                colSpan={table.getVisibleLeafColumns().length || 1}
-                className="h-24 text-center"
-              >
-                No results.
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        )}
-      </Subscribe>
-    )
-  }
-
   return (
     <TableBody>
       {rows.map((row) => (
         <DataTableRow key={row.id} row={row} />
       ))}
     </TableBody>
+  )
+}
+
+/**
+ * Below the table rather than in a cell, so a table wider than a phone does not
+ * push the message off the screen.
+ */
+function DataTableEmpty<TData extends RowData>({
+  table,
+  empty,
+}: DataTableBodyProps<TData> & { empty?: React.ReactNode }) {
+  if (table.getRowModel().rows.length) return null
+
+  // "Nothing here" rather than "no match": there are no rows at all, or the
+  // filters are the ones the page opens with.
+  const untouched =
+    table.options.data.length === 0 ||
+    JSON.stringify(table.store.state.columnFilters) ===
+      JSON.stringify(table.initialState.columnFilters)
+
+  return (
+    <div
+      data-slot="data-table-empty"
+      className="flex min-h-24 flex-col items-center justify-center gap-3 border-t p-4 text-center text-sm whitespace-normal"
+    >
+      {untouched && empty ? empty : 'No results.'}
+    </div>
   )
 }
 

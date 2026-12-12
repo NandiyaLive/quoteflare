@@ -28,8 +28,10 @@ import { setClientArchivedAction } from '#/server/clients-actions'
 import { ClientDialog } from './-components/client-dialog'
 import { callAction } from '#/lib/action-errors'
 import { toast } from 'sonner'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/clients/')({
+  head: () => adminHead('Clients'),
   loader: () => getClients({ data: { q: '', status: 'all' } }),
   component: ClientsPage,
 })
@@ -221,7 +223,18 @@ function ClientsPage() {
           New client
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No active clients.</p>
+            <Button onClick={() => setDialog({ open: true, client: null })}>
+              <PlusIcon data-icon="inline-start" />
+              New client
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
       <ClientDialog

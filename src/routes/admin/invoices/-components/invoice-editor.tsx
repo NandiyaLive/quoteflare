@@ -692,7 +692,7 @@ export function InvoiceEditor({
         <CardContent>
           {text(
             'advance',
-            'Advance (%), optional',
+            'Advance (%) (optional)',
             { inputMode: 'decimal', placeholder: 'No advance' },
             'The share of the total the client pays before work starts.',
           )}
@@ -704,7 +704,7 @@ export function InvoiceEditor({
           <CardTitle>Payment link</CardTitle>
         </CardHeader>
         <CardContent>
-          {text('paymentLink', 'Payment link, optional', {
+          {text('paymentLink', 'Payment link (optional)', {
             type: 'url',
             inputMode: 'url',
             maxLength: 2000,
@@ -719,7 +719,7 @@ export function InvoiceEditor({
         </CardHeader>
         <CardContent>
           <Field data-invalid={Boolean(fieldError('notes'))}>
-            <FieldLabel htmlFor="invoice-notes">Notes, optional</FieldLabel>
+            <FieldLabel htmlFor="invoice-notes">Notes (optional)</FieldLabel>
             <Textarea
               id="invoice-notes"
               rows={3}
@@ -796,7 +796,11 @@ export function InvoiceEditor({
       </Tabs>
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className={cn(tab !== 'edit' && 'hidden lg:block')}>{form}</div>
+        {/* Focusable, so a keyboard can scroll it. */}
         <div
+          role="region"
+          aria-label="Preview"
+          tabIndex={0}
           className={cn(
             'lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto',
             tab !== 'preview' && 'hidden lg:block',

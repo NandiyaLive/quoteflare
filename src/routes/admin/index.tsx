@@ -37,8 +37,10 @@ import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
 import { INVOICE_STATUS_LABELS } from '#/lib/invoices'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
 import type { Overview, Tally } from '#/server/overview'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/')({
+  head: () => adminHead('Dashboard'),
   loader: () => getOverview(),
   component: AdminHome,
 })
@@ -50,6 +52,7 @@ function Stat({
   others,
   to,
   tone,
+  className,
 }: {
   label: string
   value: string
@@ -58,15 +61,21 @@ function Stat({
   others?: string[]
   to: '/admin/invoices' | '/admin/quotes' | '/admin/leads'
   tone?: 'danger'
+  /** Its width in the row of cards. */
+  className: string
 }) {
   return (
-    <Link to={to} className="block rounded-xl focus-visible:outline-2">
+    <Link
+      to={to}
+      className={cn('block rounded-xl focus-visible:outline-2', className)}
+    >
       <Card className="h-full transition-colors hover:bg-muted/50">
         <CardHeader>
           <CardDescription>{label}</CardDescription>
           <CardTitle
             className={cn(
-              'text-2xl font-semibold tabular-nums',
+              // Five cards share a row when wide, so the amounts are smaller.
+              'text-2xl font-semibold wrap-anywhere tabular-nums @5xl/stats:text-xl',
               tone === 'danger' && 'text-destructive',
             )}
           >
@@ -85,6 +94,9 @@ function Stat({
     </Link>
   )
 }
+
+const THIRD = '@2xl/stats:col-span-2 @5xl/stats:col-span-1'
+const HALF = '@2xl/stats:col-span-3 @5xl/stats:col-span-1'
 
 function Panel({
   title,
@@ -145,7 +157,7 @@ const compact = (minor: number) =>
 function MonthlyChart({ overview }: { overview: Overview }) {
   const config = {
     paid: { label: 'Paid', color: 'var(--chart-3)' },
-    unpaid: { label: 'Unpaid', color: 'var(--chart-1)' },
+    unpaid: { label: 'Unpaid', color: 'var(--chart-2)' },
   } satisfies ChartConfig
   const data = overview.months.map((m) => ({
     month: m.month,
@@ -215,7 +227,7 @@ const STATUS_COLORS: Record<InvoiceStatus, string> = {
   sent: 'var(--chart-2)',
   overdue: 'var(--destructive)',
   draft: 'var(--chart-1)',
-  void: 'var(--chart-4)',
+  void: 'var(--muted-foreground)',
 }
 
 function StatusChart({ overview }: { overview: Overview }) {
@@ -341,49 +353,55 @@ function AdminHome() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Outstanding"
-          value={formatMinor(overview.outstanding.amount, currency)}
-          detail={`${count(overview.outstanding.count, 'unpaid invoice')}`}
-          others={otherCurrencies(overview.outstanding, 'invoice')}
-          to="/admin/invoices"
-        />
-        <Stat
-          label="Overdue"
-          value={formatMinor(overview.overdue.amount, currency)}
-          detail={`${count(overview.overdue.count, 'invoice')} past due`}
-          others={otherCurrencies(overview.overdue, 'invoice')}
-          to="/admin/invoices"
-          tone={
-            overview.overdue.count + overview.overdue.others.length > 0
-              ? 'danger'
-              : undefined
-          }
-        />
-        <Stat
-          label="Drafts"
-          value={formatMinor(overview.drafts.amount, currency)}
-          detail={`${count(overview.drafts.count, 'draft invoice')} not sent`}
-          others={otherCurrencies(overview.drafts, 'invoice')}
-          to="/admin/invoices"
-        />
-        <Stat
-          label="New quotes"
-          value={formatMinor(overview.newQuotes.amount, currency)}
-          detail={`${count(overview.newQuotes.count, 'request')} to review`}
-          others={otherCurrencies(overview.newQuotes, 'request')}
-          to="/admin/quotes"
-        />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Leads due today"
-          value={String(overview.leadsDue)}
-          detail={`${count(overview.leadsDue, 'lead')} to act on`}
-          to="/admin/leads"
-        />
+      {/* One row of five, three and two when narrower, then one a row. The
+          sidebar takes part of the window, so this follows the content width. */}
+      <div className="@container/stats">
+        <div className="grid gap-4 @2xl/stats:grid-cols-6 @5xl/stats:grid-cols-5">
+          <Stat
+            className={THIRD}
+            label="Outstanding"
+            value={formatMinor(overview.outstanding.amount, currency)}
+            detail={`${count(overview.outstanding.count, 'unpaid invoice')}`}
+            others={otherCurrencies(overview.outstanding, 'invoice')}
+            to="/admin/invoices"
+          />
+          <Stat
+            className={THIRD}
+            label="Overdue"
+            value={formatMinor(overview.overdue.amount, currency)}
+            detail={`${count(overview.overdue.count, 'invoice')} past due`}
+            others={otherCurrencies(overview.overdue, 'invoice')}
+            to="/admin/invoices"
+            tone={
+              overview.overdue.count + overview.overdue.others.length > 0
+                ? 'danger'
+                : undefined
+            }
+          />
+          <Stat
+            className={THIRD}
+            label="Drafts"
+            value={formatMinor(overview.drafts.amount, currency)}
+            detail={`${count(overview.drafts.count, 'draft invoice')} not sent`}
+            others={otherCurrencies(overview.drafts, 'invoice')}
+            to="/admin/invoices"
+          />
+          <Stat
+            className={HALF}
+            label="New quotes"
+            value={formatMinor(overview.newQuotes.amount, currency)}
+            detail={`${count(overview.newQuotes.count, 'request')} to review`}
+            others={otherCurrencies(overview.newQuotes, 'request')}
+            to="/admin/quotes"
+          />
+          <Stat
+            className={HALF}
+            label="Leads due today"
+            value={String(overview.leadsDue)}
+            detail={`${count(overview.leadsDue, 'lead')} to act on`}
+            to="/admin/leads"
+          />
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

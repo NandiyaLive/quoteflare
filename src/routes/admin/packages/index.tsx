@@ -37,8 +37,10 @@ import {
 import { PackageDialog } from './-components/package-dialog'
 import { toast } from 'sonner'
 import { callAction } from '#/lib/action-errors'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/packages/')({
+  head: () => adminHead('Packages'),
   loader: () => getPackages(),
   component: PackagesPage,
 })

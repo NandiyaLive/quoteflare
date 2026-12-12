@@ -12,11 +12,13 @@ import { McpWrites } from './-components/mcp-writes'
 import { PushNotifications } from './-components/push-notifications'
 import { SettingsForm } from './-components/settings-form'
 import { UnsavedChanges } from './-components/unsaved-changes'
+import { adminHead } from '#/lib/page-title'
 
 const TABS = ['general', 'invoicing', 'leads', 'integrations'] as const
 type Tab = (typeof TABS)[number]
 
 export const Route = createFileRoute('/admin/settings/')({
+  head: () => adminHead('Settings'),
   staticData: { breadcrumb: 'Settings' },
   // The first tab has no `?tab=`.
   validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {

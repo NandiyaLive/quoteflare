@@ -21,8 +21,10 @@ import { formatMinor } from '#/lib/decimal'
 import { dueRelative, INVOICE_STATUS_OPTIONS } from '#/lib/invoices'
 import type { InvoiceListRow } from '#/server/invoices'
 import { InvoiceStatusBadge } from './-components/invoice-status-badge'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/invoices/')({
+  head: () => adminHead('Invoices'),
   loader: () => getInvoices(),
   component: InvoicesPage,
 })
@@ -157,7 +159,21 @@ function InvoicesPage() {
           New invoice
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No invoices yet.</p>
+            <Button
+              nativeButton={false}
+              render={<Link to="/admin/invoices/new" />}
+            >
+              <PlusIcon data-icon="inline-start" />
+              New invoice
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
     </>

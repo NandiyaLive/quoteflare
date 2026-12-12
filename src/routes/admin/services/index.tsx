@@ -41,8 +41,10 @@ import {
 import { ServiceDialog } from './-components/service-dialog'
 import { toast } from 'sonner'
 import { callAction } from '#/lib/action-errors'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/services/')({
+  head: () => adminHead('Services'),
   staticData: { breadcrumb: 'Services' },
   loader: () => getServices({ data: { status: 'all' } }),
   component: ServicesPage,
@@ -344,7 +346,18 @@ function ServicesPage() {
         </Button>
       </PageHeader>
 
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No active services. The calculator has nothing to offer.</p>
+            <Button onClick={() => setEditing('new')}>
+              <PlusIcon data-icon="inline-start" />
+              New service
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
 

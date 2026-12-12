@@ -5,10 +5,7 @@ import { CalculatorLayout } from './-components/calculator-layout'
 export const Route = createFileRoute('/_site/_calculator')({
   loader: () => getCalculatorCatalog(),
   head: ({ loaderData }) => ({
-    meta: [
-      { title: loaderData?.pageTitle },
-      { name: 'description', content: loaderData?.pageDescription },
-    ],
+    meta: [{ name: 'description', content: loaderData?.pageDescription }],
   }),
   component: CalculatorRoute,
 })

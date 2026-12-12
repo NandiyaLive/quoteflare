@@ -3,6 +3,7 @@ import { recurringIntervals } from '#/db/schema'
 import { getQuoteSchedulePrefillAction } from '#/server/quote-actions'
 import { getRecurringFormContext } from '#/server/recurring-actions'
 import { RecurringEditor } from '../-components/recurring-editor'
+import { adminHead } from '#/lib/page-title'
 
 type NewScheduleSearch = {
   quoteId?: string
@@ -10,6 +11,7 @@ type NewScheduleSearch = {
 }
 
 export const Route = createFileRoute('/admin/recurring/new/')({
+  head: () => adminHead('New schedule'),
   staticData: { breadcrumb: 'New schedule' },
   validateSearch: (search: Record<string, unknown>): NewScheduleSearch => {
     const interval = recurringIntervals.find((v) => v === search.interval)

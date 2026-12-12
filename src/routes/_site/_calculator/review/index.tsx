@@ -33,9 +33,13 @@ import {
 } from '../-components/calculator-context'
 import { callAction } from '#/lib/action-errors'
 import { localToday } from '#/lib/leads'
+import { stepTitle } from '../-components/step-title'
 
 export const Route = createFileRoute('/_site/_calculator/review/')({
   loader: () => getQuoteConfig(),
+  head: ({ matches }) => ({
+    meta: [{ title: stepTitle(matches, 'Request a quote') }],
+  }),
   component: ReviewPage,
 })
 

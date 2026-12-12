@@ -17,6 +17,7 @@ import { AdvancePaymentCard } from '../-components/advance-payment-card'
 import { PublicLinkCard } from '../-components/public-link-card'
 import { InvoiceActions } from '../-components/invoice-actions'
 import { InvoiceStatusBadge } from '../-components/invoice-status-badge'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/invoices/$invoiceId/')({
   staticData: { breadcrumb: 'Invoice' },
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/admin/invoices/$invoiceId/')({
     if (!invoice) throw notFound()
     return { invoice, context, crumb: invoice.invoice.number }
   },
+  head: ({ loaderData }) => adminHead(loaderData?.crumb ?? 'Invoice'),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This invoice does not exist.</p>
   ),

@@ -28,6 +28,7 @@ import { AddLeadDialog } from './-components/add-lead-dialog'
 import { StatsPanel } from './-components/stats-panel'
 import { TodaySection } from './-components/today-section'
 import { useLeadActions } from './-components/use-lead-actions'
+import { adminHead } from '#/lib/page-title'
 
 const TABS = [
   { value: 'today', label: 'Today' },
@@ -41,6 +42,7 @@ const tabParser = parseAsStringLiteral(
 ).withDefault('today')
 
 export const Route = createFileRoute('/admin/leads/')({
+  head: () => adminHead('Leads'),
   loader: () => getLeads(),
   component: LeadsPage,
 })
@@ -211,7 +213,18 @@ function LeadsPage() {
           />
         </TabsContent>
         <TabsContent value="all">
-          <DataTable table={table}>
+          <DataTable
+            table={table}
+            empty={
+              <>
+                <p>No open leads.</p>
+                <Button onClick={() => setAdding(true)}>
+                  <PlusIcon data-icon="inline-start" />
+                  Add lead
+                </Button>
+              </>
+            }
+          >
             <DataTableToolbar table={table} />
           </DataTable>
         </TabsContent>

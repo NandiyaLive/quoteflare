@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
 import { LeadSendActions } from './lead-send-actions'
 
 export const lastContactLabel = (
@@ -49,11 +50,22 @@ export function TodaySection({
 }) {
   const groups = groupTodayLeads(leads, today)
   const timeZone = useTimeZone()
+  // A phone shows these as one line instead of a stack of empty cards.
+  const empty = groups.filter((group) => group.leads.length === 0)
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {empty.length > 0 && (
+        <p className="text-sm text-muted-foreground sm:hidden">
+          Nothing in {empty.map((group) => group.title).join(', ')}.
+        </p>
+      )}
       {groups.map((group) => (
-        <Card key={group.id} size="sm">
+        <Card
+          key={group.id}
+          size="sm"
+          className={cn(group.leads.length === 0 && 'max-sm:hidden')}
+        >
           <CardHeader className="items-center">
             <CardTitle>{group.title}</CardTitle>
             <CardAction className="text-2xl font-semibold tabular-nums">

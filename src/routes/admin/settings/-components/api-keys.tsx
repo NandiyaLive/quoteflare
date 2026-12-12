@@ -203,7 +203,18 @@ export function ApiKeys({ apiKeys }: { apiKeys: ApiKeyRow[] }) {
           New key
         </Button>
       </div>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No active keys. Create one to let an agent use Quoteflare.</p>
+            <Button onClick={() => setDialog({ open: true, apiKey: null })}>
+              <PlusIcon data-icon="inline-start" />
+              New key
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
       <ApiKeyDialog

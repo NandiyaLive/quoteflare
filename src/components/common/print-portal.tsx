@@ -5,23 +5,32 @@ import { createPortal } from 'react-dom'
 const subscribeNothing = () => () => {}
 
 /**
- * Print CSS hides every other child of body while the attribute is set. The
- * browser names a saved PDF after the page title, so `title` replaces it.
+ * Prints the page. The browser names a saved PDF after the page title, so
+ * `title` replaces it while the print dialog is open.
  */
-export function printPortal(title?: string) {
-  const root = document.documentElement
+export function printNamed(title: string) {
   const pageTitle = document.title
-  root.setAttribute('data-printing-quote', '')
-  if (title) document.title = title
+  document.title = title
   window.addEventListener(
     'afterprint',
     () => {
-      root.removeAttribute('data-printing-quote')
       document.title = pageTitle
     },
     { once: true },
   )
   window.print()
+}
+
+/** Print CSS hides every other child of body while the attribute is set. */
+export function printPortal(title: string) {
+  const root = document.documentElement
+  root.setAttribute('data-printing-quote', '')
+  window.addEventListener(
+    'afterprint',
+    () => root.removeAttribute('data-printing-quote'),
+    { once: true },
+  )
+  printNamed(title)
 }
 
 export function PrintPortal({

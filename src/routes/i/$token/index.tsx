@@ -9,6 +9,7 @@ import { PrintPortal, printPortal } from '@/components/common/print-portal'
 import { InvoiceDocument } from '@/components/invoice/invoice-document'
 import { useViewBeacon } from '@/hooks/use-view-beacon'
 import { cn } from '@/lib/utils'
+import { pageTitle } from '#/lib/page-title'
 
 export const Route = createFileRoute('/i/$token/')({
   loader: async ({ params }) => {
@@ -18,7 +19,12 @@ export const Route = createFileRoute('/i/$token/')({
   },
   head: ({ loaderData }) => ({
     meta: [
-      { title: loaderData?.invoice.number ?? 'Invoice' },
+      {
+        title: pageTitle(
+          loaderData?.invoice.number ?? 'Invoice',
+          loaderData?.business.name ?? '',
+        ),
+      },
       { name: 'robots', content: 'noindex, nofollow' },
     ],
   }),

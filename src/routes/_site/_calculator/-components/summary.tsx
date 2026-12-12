@@ -185,7 +185,10 @@ function SummaryBody({
   return (
     <>
       <CurrencyPicker />
-      <dl className="flex flex-col gap-2">
+      {breakdown.lines.length === 0 && !hasRecurring && (
+        <p className="text-sm text-muted-foreground">Nothing selected yet.</p>
+      )}
+      <dl className="flex flex-col gap-2 empty:hidden">
         {breakdown.lines.map((line) => (
           <div
             key={line.serviceId}
@@ -198,9 +201,6 @@ function SummaryBody({
             <dd>{money(line.amount)}</dd>
           </div>
         ))}
-        {breakdown.lines.length === 0 && !hasRecurring && (
-          <p className="text-sm text-muted-foreground">Nothing selected yet.</p>
-        )}
       </dl>
       <Separator />
       <dl className="flex flex-col gap-2">
@@ -214,8 +214,8 @@ function SummaryBody({
       {hasRecurring && (
         <>
           <Separator />
+          <p className="-mb-2 text-sm font-medium">Recurring charges</p>
           <dl className="flex flex-col gap-2">
-            <p className="text-sm font-medium">Recurring charges</p>
             {recurring.lines.map((line) => (
               <div
                 key={line.serviceId}

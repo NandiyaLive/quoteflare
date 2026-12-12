@@ -48,6 +48,7 @@ import {
 import { QuoteStatusBadge } from '../-components/quote-status-badge'
 import { toast } from 'sonner'
 import { callAction } from '#/lib/action-errors'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/quotes/$quoteId/')({
   staticData: { breadcrumb: 'Quote' },
@@ -58,6 +59,7 @@ export const Route = createFileRoute('/admin/quotes/$quoteId/')({
     if (!detail) throw notFound()
     return { ...detail, crumb: detail.quote.number ?? 'Quote' }
   },
+  head: ({ loaderData }) => adminHead(loaderData?.crumb ?? 'Quote'),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This quote does not exist.</p>
   ),

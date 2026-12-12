@@ -343,7 +343,7 @@ export function QuoteEditor({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <Field className="sm:col-span-2">
             <FieldLabel htmlFor="quote-client">
-              Existing client, optional
+              Existing client (optional)
             </FieldLabel>
             <SearchSelect
               id="quote-client"
@@ -757,7 +757,11 @@ export function QuoteEditor({
       </Tabs>
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className={cn(tab !== 'edit' && 'hidden lg:block')}>{form}</div>
+        {/* Focusable, so a keyboard can scroll it. */}
         <div
+          role="region"
+          aria-label="Preview"
+          tabIndex={0}
           className={cn(
             'lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto',
             tab !== 'preview' && 'hidden lg:block',
