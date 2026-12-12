@@ -169,18 +169,27 @@ export function AdminSidebar() {
               <span>View public site</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          {!import.meta.env.DEV && (
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                variant="destructive"
-                tooltip="Log out"
-                render={<a href={LOGOUT_URL} />}
-              >
-                <LogOutIcon />
-                <span>Log out</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
+          <li
+            role="separator"
+            aria-orientation="horizontal"
+            className="mt-2 mb-4 h-px bg-sidebar-foreground/20"
+          />
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              variant="destructive"
+              tooltip="Log out"
+              aria-disabled={import.meta.env.DEV || undefined}
+              render={
+                <a
+                  href={import.meta.env.DEV ? undefined : LOGOUT_URL}
+                  tabIndex={import.meta.env.DEV ? -1 : undefined}
+                />
+              }
+            >
+              <LogOutIcon />
+              <span>Log out</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
