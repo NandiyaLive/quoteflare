@@ -2,6 +2,38 @@
 
 All notable changes are listed here, newest first. Versions follow semver.
 
+## 1.11.0 - 2026-12-12
+
+Commits after `1.10.0` to the release commit.
+
+### Added
+
+- A time zone setting under Settings, General. The admin, emails, the lead summary, the daily job and MCP tools count "today" in that zone. Timestamps in MCP results stay in UTC.
+- Phone numbers on clients and on quote contacts. `get_client` and `get_quote` return them, and the client tools accept `phone`.
+- Recurring schedules can end on a date, after a number of runs, or never. The first limit reached ends the schedule, and an ended schedule shows "Ended". The MCP recurring tools take `endDate` and `maxRuns` and return `runCount`.
+- A fixed "Valid until" date on quotes. Sending and resending keep it, and a date that has passed stops the send.
+- A review step in the public quote calculator, with an estimate view.
+- Public quote and invoice header bars that show where the document stands: due date and days left, overdue days, paid date, or the total with "Accept" and "Decline". On a phone they stick to the bottom of the screen.
+- Quote number and source columns on the quotes list, and search and filters on the packages page.
+- Tabs on the leads page, tooltips for service details in the admin table, and an unsaved changes guard on the settings form.
+
+### Changed
+
+- The invoice table and the invoice email editor have a new layout.
+- Page titles and empty states are clearer across the admin and the calculator.
+- Dates and the multi-currency overview use the new formatting, and the packages page groups its content in an accordion.
+- The quote scope step uses a button group in place of a toggle group.
+
+### Fixed
+
+- The actions column header on tables is hidden from screen readers.
+- The "Log out" button is disabled in dev mode.
+
+### Upgrading
+
+- Apply migrations `0032` and `0033` with `bun run db:migrate:remote` before you deploy. They add columns to `clients`, `quotes`, `recurring_schedules` and `settings`, and every column has a default. Export the database first with `bun run db:export`.
+- The time zone defaults to `Asia/Colombo`. Change it under Settings, General if you work elsewhere.
+
 ## 1.10.0 - 2026-12-10
 
 Commits `0c4f7b1` to the release commit.
