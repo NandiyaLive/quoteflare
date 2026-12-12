@@ -98,11 +98,11 @@ function InvoicesPage() {
           <DataTableColumnHeader
             column={column}
             label="Total"
-            className="ms-auto -me-2"
+            className="justify-end"
           />
         ),
         cell: ({ row }) => (
-          <div className="text-right tabular-nums">
+          <div className="tabular-nums">
             {formatMinor(row.original.total, row.original.currency)}
             <ConvertedAmount
               minor={row.original.total}
@@ -125,7 +125,9 @@ function InvoicesPage() {
             <div>
               {formatDay(row.original.dueDate)}
               {relative && (
-                <div className="text-xs text-muted-foreground">{relative}</div>
+                <span className="ms-1.5 text-xs text-muted-foreground">
+                  ({relative})
+                </span>
               )}
             </div>
           )
