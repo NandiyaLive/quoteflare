@@ -98,11 +98,11 @@ function InvoicesPage() {
           <DataTableColumnHeader
             column={column}
             label="Total"
-            className="justify-end"
+            className="ms-auto -me-2"
           />
         ),
         cell: ({ row }) => (
-          <div className="tabular-nums">
+          <div className="text-right tabular-nums">
             {formatMinor(row.original.total, row.original.currency)}
             <ConvertedAmount
               minor={row.original.total}

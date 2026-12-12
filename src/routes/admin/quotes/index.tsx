@@ -100,6 +100,26 @@ function QuotesPage() {
         ),
       },
       {
+        id: 'number',
+        accessorFn: (quote) => quote.number ?? '',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Quote" />
+        ),
+        cell: ({ row }) =>
+          row.original.number ? (
+            <Link
+              to="/admin/quotes/$quoteId"
+              params={{ quoteId: row.original.id }}
+              className="font-medium tabular-nums underline-offset-4 hover:underline"
+            >
+              {row.original.number}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">Not numbered</span>
+          ),
+        meta: { label: 'Quote' },
+      },
+      {
         id: 'contact',
         accessorFn: (quote) =>
           `${quote.contactName} ${quote.contactEmail} ${quote.number ?? ''}`,
@@ -116,8 +136,6 @@ function QuotesPage() {
               {row.original.contactName}
             </Link>
             <div className="text-muted-foreground">
-              {row.original.number ? `${row.original.number} · ` : ''}
-              {row.original.source === 'admin' ? 'Created by you · ' : ''}
               {row.original.contactEmail}
             </div>
           </>
@@ -129,6 +147,17 @@ function QuotesPage() {
           icon: SearchIcon,
         },
         enableColumnFilter: true,
+      },
+      {
+        id: 'source',
+        accessorFn: (quote) => quote.source,
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Source" />
+        ),
+        cell: ({ row }) =>
+          row.original.source === 'admin' ? 'Created by you' : 'Calculator',
+        meta: { label: 'Source' },
       },
       {
         id: 'received',
@@ -167,7 +196,7 @@ function QuotesPage() {
           <DataTableColumnHeader
             column={column}
             label="Total"
-            className="justify-end"
+            className="ms-auto -me-2"
           />
         ),
         cell: ({ row }) => (
