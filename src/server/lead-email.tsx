@@ -31,7 +31,7 @@ export type LeadDigestResult =
  * Emails one summary of the leads due today: counts per Today group, up to ten
  * handles each, and a link to the leads page. It sends nothing when the switch
  * is off, when no lead is due, or when a digest that did not fail was already
- * logged for today's date in the lead time zone.
+ * logged for today's date in the business time zone.
  */
 export async function sendLeadDigest(
   db: Db,
@@ -43,7 +43,7 @@ export async function sendLeadDigest(
   const to = settings.email.trim()
   if (!to) return { sent: false, reason: 'no_email' }
 
-  const today = localToday(now)
+  const today = localToday(now, settings.timeZone)
   const groups = groupTodayLeads(await db.select().from(leads), today).filter(
     (group) => group.leads.length > 0,
   )
@@ -60,7 +60,10 @@ export async function sendLeadDigest(
       .orderBy(desc(emailLog.createdAt))
       .limit(1)
   )[0]
-  if (last && localToday(new Date(last.createdAt)) === today) {
+  if (
+    last &&
+    localToday(new Date(last.createdAt), settings.timeZone) === today
+  ) {
     return { sent: false, reason: 'already_sent' }
   }
 

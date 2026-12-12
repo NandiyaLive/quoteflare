@@ -5,6 +5,7 @@ import {
   getQuoteEditorContext,
 } from '#/server/quote-actions'
 import { newQuoteValues, QuoteEditor } from '../-components/quote-editor'
+import { adminHead } from '#/lib/page-title'
 
 type NewQuoteSearch = { clientId?: string; leadId?: string }
 
@@ -14,6 +15,7 @@ const idParam = (value: unknown) =>
     : undefined
 
 export const Route = createFileRoute('/admin/quotes/new/')({
+  head: () => adminHead('New quote'),
   staticData: { breadcrumb: 'New quote' },
   validateSearch: (search: Record<string, unknown>): NewQuoteSearch => {
     const clientId = idParam(search.clientId)

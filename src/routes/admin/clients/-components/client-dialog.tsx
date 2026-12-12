@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -28,12 +29,15 @@ export function ClientDialog({
   open,
   client,
   leadId,
+  onSaved,
   onClose,
 }: {
   open: boolean
   client: ClientFormValues | null
   /** When set, saving creates the client from this lead and links the two. */
   leadId?: string
+  /** Called with the saved client's ID, after the page data has reloaded. */
+  onSaved?: (id: string) => void
   onClose: () => void
 }) {
   return (
@@ -43,6 +47,7 @@ export function ClientDialog({
           <ClientForm
             initial={client ?? emptyClient}
             leadId={leadId}
+            onSaved={onSaved}
             onDone={onClose}
           />
         )}
@@ -54,10 +59,12 @@ export function ClientDialog({
 function ClientForm({
   initial,
   leadId,
+  onSaved,
   onDone,
 }: {
   initial: ClientFormValues
   leadId?: string
+  onSaved?: (id: string) => void
   onDone: () => void
 }) {
   const router = useRouter()
@@ -78,6 +85,7 @@ function ClientForm({
                     name: value.name,
                     company: value.company,
                     email: value.email,
+                    phone: value.phone,
                     address: value.address,
                     notes: value.notes,
                   },
@@ -90,6 +98,7 @@ function ClientForm({
       if (result.ok) {
         toast.success('Client saved.')
         await router.invalidate()
+        onSaved?.(result.id)
         onDone()
         return
       }
@@ -103,6 +112,7 @@ function ClientForm({
     label: string,
     props: React.ComponentProps<typeof Input> = {},
     multiline = false,
+    description?: string,
   ) => (
     <form.Field name={name}>
       {(field) => {
@@ -133,6 +143,7 @@ function ClientForm({
                 {...props}
               />
             )}
+            {description && <FieldDescription>{description}</FieldDescription>}
             {invalid && <FieldError errors={errors} />}
           </Field>
         )
@@ -158,7 +169,14 @@ function ClientForm({
       <FieldGroup>
         {text('name', 'Name', { autoComplete: 'off' })}
         {text('company', 'Company', { autoComplete: 'off' })}
-        {text('email', 'Email', { type: 'email', autoComplete: 'off' })}
+        {text(
+          'email',
+          'Email',
+          { type: 'email', autoComplete: 'off' },
+          false,
+          'Needed to email invoices and quotes.',
+        )}
+        {text('phone', 'Phone', { type: 'tel', autoComplete: 'off' })}
         {text('address', 'Address', {}, true)}
         {text('notes', 'Notes', {}, true)}
       </FieldGroup>

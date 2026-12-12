@@ -23,7 +23,15 @@ import {
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { includedServiceIds } from '#/lib/calculator'
 import { bpsToPercent } from '#/lib/decimal'
 import type { PricingBreakdown } from '#/lib/pricing'
 import { BILLING_LABELS } from '#/lib/services'
@@ -156,13 +164,17 @@ function Row({
   )
 }
 
-export function Summary({
-  breakdown,
-  taxRateBps,
-}: {
+type SummaryProps = {
   breakdown: PricingBreakdown
   taxRateBps: number
-}) {
+}
+
+/** The estimate and its actions, shown in the side card and the phone sheet. */
+function SummaryBody({
+  breakdown,
+  taxRateBps,
+  onNavigate,
+}: SummaryProps & { onNavigate?: () => void }) {
   const { money, catalog, displayCurrency, reset } = useCalculator()
   const { confirm, dialog } = useConfirm()
   const { recurring } = breakdown
@@ -172,116 +184,160 @@ export function Summary({
 
   return (
     <>
-      <aside
-        id="summary"
-        className="flex flex-col gap-4 lg:sticky lg:top-30 lg:self-start"
-      >
+      <CurrencyPicker />
+      {breakdown.lines.length === 0 && !hasRecurring && (
+        <p className="text-sm text-muted-foreground">Nothing selected yet.</p>
+      )}
+      <dl className="flex flex-col gap-2 empty:hidden">
+        {breakdown.lines.map((line) => (
+          <div
+            key={line.serviceId}
+            className="flex justify-between gap-4 text-sm text-muted-foreground"
+          >
+            <dt>
+              {line.name}
+              {line.quantity > 1 && ` x ${line.quantity}`}
+            </dt>
+            <dd>{money(line.amount)}</dd>
+          </div>
+        ))}
+      </dl>
+      <Separator />
+      <dl className="flex flex-col gap-2">
+        <Row label="Subtotal" value={money(breakdown.subtotal)} />
+        <Row
+          label={`Tax (${bpsToPercent(taxRateBps)}%)`}
+          value={money(breakdown.taxAmount)}
+        />
+        <Row label="Total" value={money(breakdown.total)} strong />
+      </dl>
+      {hasRecurring && (
+        <>
+          <Separator />
+          <p className="-mb-2 text-sm font-medium">Recurring charges</p>
+          <dl className="flex flex-col gap-2">
+            {recurring.lines.map((line) => (
+              <div
+                key={line.serviceId}
+                className="flex justify-between gap-4 text-sm text-muted-foreground"
+              >
+                <dt>
+                  {line.name} ({BILLING_LABELS[line.billing].toLowerCase()})
+                  {line.quantity > 1 && ` x ${line.quantity}`}
+                </dt>
+                <dd>{money(line.amount)}</dd>
+              </div>
+            ))}
+            <Row label="Recurring tax" value={money(recurring.taxAmount)} />
+            <Row label="Recurring total" value={money(recurring.total)} />
+          </dl>
+        </>
+      )}
+      {displayCurrency !== catalog.currency && (
+        <p className="text-xs text-muted-foreground">
+          Converted from {catalog.currency} at today&apos;s rate. Your quote is
+          issued in {catalog.currency}.
+        </p>
+      )}
+      <div className="flex flex-col gap-2">
+        {onScope && (
+          <Button
+            nativeButton={false}
+            render={<Link to="/review" onClick={onNavigate} />}
+          >
+            Review quote
+            <ArrowRightIcon data-icon="inline-end" />
+          </Button>
+        )}
+        {breakdown.lines.length > 0 && (
+          <>
+            <SaveQuoteDialog />
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                const ok = await confirm({
+                  title: 'Clear the calculator?',
+                  description:
+                    'This removes every selected service. Quotes saved in this browser are kept.',
+                  confirmLabel: 'Clear',
+                })
+                if (ok) reset()
+              }}
+            >
+              <RotateCcwIcon data-icon="inline-start" />
+              Clear calculator
+            </Button>
+          </>
+        )}
+      </div>
+      {dialog}
+    </>
+  )
+}
+
+/** The total and the next step, pinned to the bottom of a phone screen. */
+function MobileBar(props: SummaryProps) {
+  const { catalog, state, chosen, money } = useCalculator()
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  const step = pathname.replace(/(.)\/$/, '$1')
+  const included = includedServiceIds(catalog)
+  const started =
+    chosen !== null || Object.keys(state).some((id) => !included.has(id))
+  const next =
+    step === '/' && started
+      ? ({ to: '/scope', label: 'Scope' } as const)
+      : step === '/scope'
+        ? ({ to: '/review', label: 'Review' } as const)
+        : null
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t bg-background px-4 py-3 lg:hidden">
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger
+          render={
+            <Button variant="ghost" className="h-9 flex-1 justify-between" />
+          }
+        >
+          <span className="text-muted-foreground">Total</span>
+          <span className="text-lg font-semibold">
+            {money(props.breakdown.total)}
+          </span>
+        </SheetTrigger>
+        <SheetContent side="bottom" className="max-h-[85dvh] gap-0">
+          <SheetHeader>
+            <SheetTitle>Your estimate</SheetTitle>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-4">
+            <SummaryBody {...props} onNavigate={() => setOpen(false)} />
+          </div>
+        </SheetContent>
+      </Sheet>
+      {next && (
+        <Button size="lg" nativeButton={false} render={<Link to={next.to} />}>
+          {next.label}
+          <ArrowRightIcon data-icon="inline-end" />
+        </Button>
+      )}
+    </div>
+  )
+}
+
+export function Summary(props: SummaryProps) {
+  return (
+    <>
+      <aside className="flex flex-col gap-4 lg:sticky lg:top-30 lg:self-start">
         <LocalQuotes />
         <Card className="[--card-spacing:--spacing(5)]">
           <CardHeader>
             <CardTitle>Your estimate</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            <CurrencyPicker />
-            <dl className="flex flex-col gap-2">
-              {breakdown.lines.map((line) => (
-                <div
-                  key={line.serviceId}
-                  className="flex justify-between gap-4 text-sm text-muted-foreground"
-                >
-                  <dt>
-                    {line.name}
-                    {line.quantity > 1 && ` x ${line.quantity}`}
-                  </dt>
-                  <dd>{money(line.amount)}</dd>
-                </div>
-              ))}
-              {breakdown.lines.length === 0 && !hasRecurring && (
-                <p className="text-sm text-muted-foreground">
-                  Nothing selected yet.
-                </p>
-              )}
-            </dl>
-            <Separator />
-            <dl className="flex flex-col gap-2">
-              <Row label="Subtotal" value={money(breakdown.subtotal)} />
-              <Row
-                label={`Tax (${bpsToPercent(taxRateBps)}%)`}
-                value={money(breakdown.taxAmount)}
-              />
-              <Row label="Total" value={money(breakdown.total)} strong />
-            </dl>
-            {hasRecurring && (
-              <>
-                <Separator />
-                <dl className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">Recurring charges</p>
-                  {recurring.lines.map((line) => (
-                    <div
-                      key={line.serviceId}
-                      className="flex justify-between gap-4 text-sm text-muted-foreground"
-                    >
-                      <dt>
-                        {line.name} (
-                        {BILLING_LABELS[line.billing].toLowerCase()})
-                        {line.quantity > 1 && ` x ${line.quantity}`}
-                      </dt>
-                      <dd>{money(line.amount)}</dd>
-                    </div>
-                  ))}
-                  <Row
-                    label="Recurring tax"
-                    value={money(recurring.taxAmount)}
-                  />
-                  <Row label="Recurring total" value={money(recurring.total)} />
-                </dl>
-              </>
-            )}
-            {displayCurrency !== catalog.currency && (
-              <p className="text-xs text-muted-foreground">
-                Converted from {catalog.currency} at today&apos;s rate. Your
-                quote is issued in {catalog.currency}.
-              </p>
-            )}
-            <div className="flex flex-col gap-2">
-              {breakdown.lines.length > 0 && (
-                <>
-                  <SaveQuoteDialog />
-                  <Button
-                    variant="destructive"
-                    onClick={async () => {
-                      const ok = await confirm({
-                        title: 'Clear the calculator?',
-                        description:
-                          'This removes every selected service. Quotes saved in this browser are kept.',
-                        confirmLabel: 'Clear',
-                      })
-                      if (ok) reset()
-                    }}
-                  >
-                    <RotateCcwIcon />
-                    Clear calculator
-                  </Button>
-                </>
-              )}
-              {onScope && (
-                <Button nativeButton={false} render={<Link to="/review" />}>
-                  Review quote
-                  <ArrowRightIcon />
-                </Button>
-              )}
-            </div>
+            <SummaryBody {...props} />
           </CardContent>
         </Card>
       </aside>
-      {dialog}
-      <a
-        href="#summary"
-        className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between border-t bg-background px-4 py-3 lg:hidden"
-      >
-        <span className="text-sm text-muted-foreground">Total</span>
-        <span className="text-lg font-semibold">{money(breakdown.total)}</span>
-      </a>
+      <MobileBar {...props} />
     </>
   )
 }

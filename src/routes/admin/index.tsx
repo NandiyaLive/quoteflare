@@ -29,54 +29,74 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import PageHeader from '@/components/common/page-header'
-import { formatDate } from '@/lib/format'
+import { Day } from '@/components/common/date-text'
+import { formatDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { formatMinor } from '#/lib/decimal'
+import { formatMinor, formatMinorAmount } from '#/lib/decimal'
 import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
 import { INVOICE_STATUS_LABELS } from '#/lib/invoices'
 import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
-import type { Overview } from '#/server/overview'
+import type { Overview, Tally } from '#/server/overview'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/')({
+  head: () => adminHead('Dashboard'),
   loader: () => getOverview(),
   component: AdminHome,
 })
-
-const day = (date: string) =>
-  formatDate(`${date}T00:00:00`, { month: 'short', year: undefined })
 
 function Stat({
   label,
   value,
   detail,
+  others,
   to,
   tone,
+  className,
 }: {
   label: string
   value: string
   detail: string
+  /** Lines for records in other currencies, which the value leaves out. */
+  others?: string[]
   to: '/admin/invoices' | '/admin/quotes' | '/admin/leads'
   tone?: 'danger'
+  /** Its width in the row of cards. */
+  className: string
 }) {
   return (
-    <Link to={to} className="block rounded-xl focus-visible:outline-2">
+    <Link
+      to={to}
+      className={cn('block rounded-xl focus-visible:outline-2', className)}
+    >
       <Card className="h-full transition-colors hover:bg-muted/50">
         <CardHeader>
           <CardDescription>{label}</CardDescription>
           <CardTitle
             className={cn(
-              'text-2xl font-semibold tabular-nums',
+              // Five cards share a row when wide, so the amounts are smaller.
+              'text-2xl font-semibold wrap-anywhere tabular-nums @5xl/stats:text-xl',
               tone === 'danger' && 'text-destructive',
             )}
           >
             {value}
           </CardTitle>
         </CardHeader>
-        <CardContent className="text-muted-foreground">{detail}</CardContent>
+        <CardContent className="flex flex-col gap-1 text-muted-foreground">
+          <p>{detail}</p>
+          {others?.map((line) => (
+            <p key={line} className="tabular-nums">
+              {line}
+            </p>
+          ))}
+        </CardContent>
       </Card>
     </Link>
   )
 }
+
+const THIRD = '@2xl/stats:col-span-2 @5xl/stats:col-span-1'
+const HALF = '@2xl/stats:col-span-3 @5xl/stats:col-span-1'
 
 function Panel({
   title,
@@ -118,12 +138,15 @@ const Row = ({ children, amount }: { children: ReactNode; amount: string }) => (
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
-const monthLabel = (month: string) =>
-  formatDate(`${month}-01T00:00:00`, {
-    day: undefined,
-    year: undefined,
-    month: 'short',
-  })
+/** "+ USD 141,000.00 in 1 invoice" for each currency other than the base. */
+const otherCurrencies = (tally: Tally, noun: string) =>
+  tally.others.map(
+    (other) =>
+      `+ ${other.currency} ${formatMinorAmount(other.amount, other.currency)} in ${count(other.count, noun)}`,
+  )
+
+// "Dec", from "2026-12".
+const monthLabel = (month: string) => formatDay(`${month}-01`).split(' ')[1]
 
 const compact = (minor: number) =>
   new Intl.NumberFormat('en', {
@@ -134,7 +157,7 @@ const compact = (minor: number) =>
 function MonthlyChart({ overview }: { overview: Overview }) {
   const config = {
     paid: { label: 'Paid', color: 'var(--chart-3)' },
-    unpaid: { label: 'Unpaid', color: 'var(--chart-1)' },
+    unpaid: { label: 'Unpaid', color: 'var(--chart-2)' },
   } satisfies ChartConfig
   const data = overview.months.map((m) => ({
     month: m.month,
@@ -204,7 +227,7 @@ const STATUS_COLORS: Record<InvoiceStatus, string> = {
   sent: 'var(--chart-2)',
   overdue: 'var(--destructive)',
   draft: 'var(--chart-1)',
-  void: 'var(--chart-4)',
+  void: 'var(--muted-foreground)',
 }
 
 function StatusChart({ overview }: { overview: Overview }) {
@@ -330,41 +353,55 @@ function AdminHome() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Outstanding"
-          value={formatMinor(overview.outstanding.amount, currency)}
-          detail={`${count(overview.outstanding.count, 'unpaid invoice')}`}
-          to="/admin/invoices"
-        />
-        <Stat
-          label="Overdue"
-          value={formatMinor(overview.overdue.amount, currency)}
-          detail={`${count(overview.overdue.count, 'invoice')} past due`}
-          to="/admin/invoices"
-          tone={overview.overdue.count > 0 ? 'danger' : undefined}
-        />
-        <Stat
-          label="Drafts"
-          value={formatMinor(overview.drafts.amount, currency)}
-          detail={`${count(overview.drafts.count, 'draft invoice')} not sent`}
-          to="/admin/invoices"
-        />
-        <Stat
-          label="New quotes"
-          value={formatMinor(overview.newQuotes.amount, currency)}
-          detail={`${count(overview.newQuotes.count, 'request')} to review`}
-          to="/admin/quotes"
-        />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Leads due today"
-          value={String(overview.leadsDue)}
-          detail={`${count(overview.leadsDue, 'lead')} to act on`}
-          to="/admin/leads"
-        />
+      {/* One row of five, three and two when narrower, then one a row. The
+          sidebar takes part of the window, so this follows the content width. */}
+      <div className="@container/stats">
+        <div className="grid gap-4 @2xl/stats:grid-cols-6 @5xl/stats:grid-cols-5">
+          <Stat
+            className={THIRD}
+            label="Outstanding"
+            value={formatMinor(overview.outstanding.amount, currency)}
+            detail={`${count(overview.outstanding.count, 'unpaid invoice')}`}
+            others={otherCurrencies(overview.outstanding, 'invoice')}
+            to="/admin/invoices"
+          />
+          <Stat
+            className={THIRD}
+            label="Overdue"
+            value={formatMinor(overview.overdue.amount, currency)}
+            detail={`${count(overview.overdue.count, 'invoice')} past due`}
+            others={otherCurrencies(overview.overdue, 'invoice')}
+            to="/admin/invoices"
+            tone={
+              overview.overdue.count + overview.overdue.others.length > 0
+                ? 'danger'
+                : undefined
+            }
+          />
+          <Stat
+            className={THIRD}
+            label="Drafts"
+            value={formatMinor(overview.drafts.amount, currency)}
+            detail={`${count(overview.drafts.count, 'draft invoice')} not sent`}
+            others={otherCurrencies(overview.drafts, 'invoice')}
+            to="/admin/invoices"
+          />
+          <Stat
+            className={HALF}
+            label="New quotes"
+            value={formatMinor(overview.newQuotes.amount, currency)}
+            detail={`${count(overview.newQuotes.count, 'request')} to review`}
+            others={otherCurrencies(overview.newQuotes, 'request')}
+            to="/admin/quotes"
+          />
+          <Stat
+            className={HALF}
+            label="Leads due today"
+            value={String(overview.leadsDue)}
+            detail={`${count(overview.leadsDue, 'lead')} to act on`}
+            to="/admin/leads"
+          />
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -396,7 +433,7 @@ function AdminHome() {
                 {invoice.number} · {invoice.clientName}
               </Link>
               <span className="flex items-center gap-2 text-muted-foreground">
-                Due {day(invoice.dueDate)}
+                Due {formatDay(invoice.dueDate)}
                 {invoice.overdue && (
                   <Badge variant="destructive">Overdue</Badge>
                 )}
@@ -428,7 +465,7 @@ function AdminHome() {
                 {quote.contactName}
               </Link>
               <span className="text-muted-foreground">
-                Received {day(quote.createdAt.slice(0, 10))}
+                Received <Day at={quote.createdAt} />
               </span>
             </Row>
           ))}
@@ -461,7 +498,7 @@ function AdminHome() {
               </Link>
               <span className="text-muted-foreground">
                 {RECURRING_INTERVAL_LABELS[schedule.interval]}, next{' '}
-                {day(schedule.nextRunDate)}
+                {formatDay(schedule.nextRunDate)}
                 {schedule.autoSend ? ', sent automatically' : ''}
               </span>
             </Row>

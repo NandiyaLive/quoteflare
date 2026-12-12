@@ -11,9 +11,20 @@ import { LogoUpload } from './-components/logo-upload'
 import { McpWrites } from './-components/mcp-writes'
 import { PushNotifications } from './-components/push-notifications'
 import { SettingsForm } from './-components/settings-form'
+import { UnsavedChanges } from './-components/unsaved-changes'
+import { adminHead } from '#/lib/page-title'
+
+const TABS = ['general', 'invoicing', 'email', 'leads', 'integrations'] as const
+type Tab = (typeof TABS)[number]
 
 export const Route = createFileRoute('/admin/settings/')({
+  head: () => adminHead('Settings'),
   staticData: { breadcrumb: 'Settings' },
+  // The first tab has no `?tab=`.
+  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
+    const tab = TABS.find((value) => value === search.tab)
+    return tab && tab !== 'general' ? { tab } : {}
+  },
   loader: async () => ({
     settings: await getSettings(),
     emailTemplate: await getInvoiceEmailTemplate(),
@@ -27,22 +38,28 @@ export const Route = createFileRoute('/admin/settings/')({
 function SettingsPage() {
   const { settings, emailTemplate, pushPublicKey, apiKeys, mcpWrites } =
     Route.useLoaderData()
+  const { tab = 'general' } = Route.useSearch()
+  const navigate = Route.useNavigate()
   return (
-    <>
+    <UnsavedChanges>
       <PageHeader
         title="Settings"
-        description={
-          settings.logoStorage
-            ? 'Your business details, invoice numbering and logo.'
-            : 'Your business details and invoice numbering.'
-        }
+        description="Your business details, invoicing defaults, client emails, lead alerts and integrations."
       />
-      <Tabs defaultValue="general" className="gap-6">
+      <Tabs
+        value={tab}
+        onValueChange={(value) =>
+          void navigate({
+            search: value === 'general' ? {} : { tab: value as Tab },
+          })
+        }
+        className="gap-6"
+      >
         <TabsList
           variant="line"
           className="w-full justify-start gap-4 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto"
         >
-          {['general', 'invoicing', 'leads', 'integrations'].map((value) => (
+          {TABS.map((value) => (
             <TabsTrigger
               key={value}
               value={value}
@@ -61,6 +78,8 @@ function SettingsPage() {
           className="flex max-w-3xl flex-col gap-6"
         >
           <SettingsForm initial={settings.values} section="invoicing" />
+        </TabsContent>
+        <TabsContent value="email" className="flex flex-col gap-6">
           <InvoiceEmailEditor initial={emailTemplate} />
         </TabsContent>
         <TabsContent value="leads" className="flex max-w-3xl flex-col gap-6">
@@ -72,6 +91,6 @@ function SettingsPage() {
           <McpWrites writes={mcpWrites} />
         </TabsContent>
       </Tabs>
-    </>
+    </UnsavedChanges>
   )
 }

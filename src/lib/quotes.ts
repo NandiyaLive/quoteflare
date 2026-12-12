@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { phoneSchema } from './clients'
 import { decimalToMinor, minorToDecimal } from './decimal'
 import { createId } from './id'
 import { totalsFor } from './pricing'
@@ -14,6 +15,13 @@ import {
   MIN_ADVANCE_PERCENT,
 } from './invoices'
 import type { PricedLine, PricingBreakdown } from './pricing'
+
+/**
+ * A request from the calculator still waiting for an answer. A quote the
+ * owner created and has not sent is not a request.
+ */
+export const isNewRequest = (quote: { status: QuoteStatus; source: string }) =>
+  quote.status === 'new' && quote.source === 'calculator'
 
 export const QUOTE_EVENT_LABELS = {
   received: 'Request received',
@@ -73,6 +81,7 @@ export const quoteDetailsSchema = z.object({
 })
 
 export const quoteFormSchema = quoteDetailsSchema.extend({
+  phone: phoneSchema,
   website: z.string().max(200),
 })
 
@@ -81,6 +90,7 @@ export const quoteRequestSchema = z.strictObject({
   // Hidden form field. People leave it empty and form-filling bots do not.
   website: z.string().max(200).optional(),
   message: messageSchema.default(''),
+  phone: phoneSchema.default(''),
   turnstileToken: z
     .string()
     .min(1, 'Complete the spam check')
@@ -379,6 +389,8 @@ export const quoteDocumentSchema = z.strictObject({
     .max(MAX_QUOTE_ITEMS, `Use ${MAX_QUOTE_ITEMS} items or fewer`),
   discount: editMoney(9, 'Discount'),
   adminNote: adminNoteSchema,
+  // The owner's own date. Empty counts from the day the quote is sent.
+  validUntil: z.union([z.literal(''), dateSchema]).default(''),
 })
 
 export type QuoteDocumentInput = z.output<typeof quoteDocumentSchema>
@@ -412,6 +424,8 @@ type StoredQuoteDocument = {
   sections: Partial<Record<string, unknown>> | null
   breakdown: PricingBreakdown
   adminNote: string
+  validUntil: string | null
+  validUntilFixed: boolean
 }
 
 export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
@@ -426,6 +440,7 @@ export const toQuoteDocumentValues = (quote: StoredQuoteDocument) => ({
   items: quoteItemValues(quote.breakdown),
   discount: minorToDecimal(quote.breakdown.discountAmount),
   adminNote: quote.adminNote,
+  validUntil: quote.validUntilFixed ? (quote.validUntil ?? '') : '',
 })
 
 export const toQuoteEditValues = (

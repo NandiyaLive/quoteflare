@@ -86,5 +86,6 @@ export function Turnstile({
     }
   }, [siteKey, resetKey])
 
-  return <div ref={container} data-testid="turnstile" />
+  // The height of the widget, held before it loads so the form does not jump.
+  return <div ref={container} className="min-h-16.25" data-testid="turnstile" />
 }

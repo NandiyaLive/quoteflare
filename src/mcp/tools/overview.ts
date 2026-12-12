@@ -1,6 +1,6 @@
+import { loadToday } from '#/server/settings'
 import { hasPermission, type ApiArea } from '#/lib/api-keys'
 import { bpsToPercent } from '#/lib/decimal'
-import { toIsoDate } from '#/lib/invoices'
 import { loadOverview } from '#/server/overview'
 import { loadInvoiceDefaults } from '#/server/settings'
 import { money, READ_ONLY } from '../results'
@@ -41,7 +41,7 @@ export const overviewTools = [
     annotations: READ_ONLY,
     inputSchema: noInput,
     run: async ({ db, caller, urls, now }) => {
-      const today = toIsoDate(now())
+      const today = await loadToday(db, now())
       const overview = await loadOverview(db, today, now())
       const { currency } = overview
       const can = (area: ApiArea) =>
@@ -106,7 +106,7 @@ export const overviewTools = [
     name: 'get_defaults',
     title: 'Invoice defaults',
     description:
-      'The business currency, the other approved currencies with their exchange rates (units per 1 of the business currency), the default tax rate and the payment term in days.',
+      'The business currency, the other approved currencies with their exchange rates (units per 1 of the business currency), the default tax rate, the payment term in days, and the IANA time zone the owner works in. Calendar dates, such as due dates, are days in that zone. Timestamps in results stay in UTC.',
     needs: { all: [] },
     // Fetches fresh exchange rates when the stored ones are over a day old.
     annotations: { ...READ_ONLY, openWorldHint: true },
@@ -119,6 +119,7 @@ export const overviewTools = [
         rates: defaults.rates,
         taxRatePercent: bpsToPercent(defaults.taxRateBps),
         paymentTermDays: defaults.paymentTermDays,
+        timeZone: defaults.timeZone,
         adminUrl: urls.settings,
       }
     },

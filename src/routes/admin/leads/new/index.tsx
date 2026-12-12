@@ -13,6 +13,7 @@ import { callAction } from '#/lib/action-errors'
 import { pickSharedInput } from '#/lib/lead-share'
 import { LEAD_PLATFORM_LABELS, parseProfileUrl } from '#/lib/leads'
 import { findLeadAction, saveLeadAction } from '#/server/leads-actions'
+import { adminHead } from '#/lib/page-title'
 
 const searchSchema = z.object({
   url: z.string().max(2000).optional().catch(undefined),
@@ -20,6 +21,7 @@ const searchSchema = z.object({
 })
 
 export const Route = createFileRoute('/admin/leads/new/')({
+  head: () => adminHead('Save lead'),
   staticData: { breadcrumb: 'Save lead' },
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => ({ url: search.url, text: search.text }),

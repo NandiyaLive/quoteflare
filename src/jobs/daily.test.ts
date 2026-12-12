@@ -111,6 +111,22 @@ describe('runDailyJobs', () => {
     expect(await statusOf(dueToday)).toBe('sent')
   })
 
+  // 19:00 UTC on the 14th is 00:30 on the 15th in Colombo, 20:00 in London.
+  it.each([
+    ['Asia/Colombo', 'overdue'],
+    ['Europe/London', 'sent'],
+  ])('takes today from the %s calendar', async (timeZone, status) => {
+    await db
+      .insert(schema.settings)
+      .values({ id: 'main', businessName: 'Acme Studio', timeZone })
+    const due = await addInvoice('A-1', 'sent', '2026-06-14')
+
+    await runDailyJobs(env(), new Date('2026-06-14T19:00:00Z'))
+
+    expect(await statusOf(due)).toBe(status)
+    await db.delete(schema.settings)
+  })
+
   it('ignores draft, paid and void invoices', async () => {
     const ids = [
       await addInvoice('A-1', 'draft', '2026-06-01'),

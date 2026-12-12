@@ -7,13 +7,13 @@ import { StepNav } from './step-nav'
 import { Summary } from './summary'
 
 function Shell({ title, description }: PageText) {
-  const { catalog, evaluation } = useCalculator()
+  const { catalog, evaluation, sentTo } = useCalculator()
   return (
     <div className="flex flex-col gap-8">
       <div className="container">
         <PageHeader title={title} description={description} />
       </div>
-      <StepNav />
+      {!sentTo && <StepNav />}
       <div className="container pb-20 lg:pb-0">
         <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10">
           <div className="flex min-w-0 flex-col gap-8 empty:hidden">

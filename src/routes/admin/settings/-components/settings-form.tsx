@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { useForm } from '@tanstack/react-form'
+import { useForm, useStore } from '@tanstack/react-form'
 import { useRouter } from '@tanstack/react-router'
+import { TriangleAlertIcon } from 'lucide-react'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -30,11 +32,15 @@ import {
   MultiSelectValue,
 } from '@/components/ui/multi-select'
 import { SearchSelect } from '@/components/common/search-select'
+import { useReportUnsaved } from './unsaved-changes'
 import { Textarea } from '@/components/ui/textarea'
 import { CURRENCY_OPTIONS } from '#/lib/currencies'
+import { formatTime } from '#/lib/format'
 import {
   DEFAULT_CALCULATOR_DESCRIPTION,
   DEFAULT_CALCULATOR_TITLE,
+  dailyRunTime,
+  hasPaymentDetails,
   settingsSchema,
   type SettingsFormValues,
 } from '#/lib/settings'
@@ -54,6 +60,12 @@ function RequiredMark() {
     </span>
   )
 }
+
+/** Every zone, with `current` added when this runtime's list leaves it out. */
+const timeZoneOptions = (current: string) =>
+  [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', current])].map(
+    (zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }),
+  )
 
 export type SettingsSection = 'general' | 'invoicing' | 'leads'
 
@@ -98,6 +110,8 @@ export function SettingsForm({
       if (!result) return
       if (result.ok) {
         toast.success('Settings saved.')
+        // Untouched again, so the form takes the values as the server saved them.
+        form.reset(value)
         await router.invalidate()
         return
       }
@@ -105,6 +119,12 @@ export function SettingsForm({
       toastFormErrors(result.errors)
     },
   })
+
+  const values = useStore(form.store, (s) => s.values)
+  useReportUnsaved(
+    'settings',
+    JSON.stringify(values) !== JSON.stringify(initial),
+  )
 
   const fieldErrors = (
     name: string,
@@ -166,6 +186,15 @@ export function SettingsForm({
       >
         <CardContent>
           <FieldGroup>
+            {section === 'invoicing' && !hasPaymentDetails(initial) && (
+              <Alert data-testid="no-payment-details">
+                <TriangleAlertIcon />
+                <AlertDescription>
+                  Your invoices show no way to pay. Add bank details or payment
+                  instructions, or put a payment link on each invoice.
+                </AlertDescription>
+              </Alert>
+            )}
             {section === 'general' && (
               <FieldSet className="rounded-lg border p-4">
                 <FieldLegend>Business</FieldLegend>
@@ -183,11 +212,12 @@ export function SettingsForm({
                     autoComplete: 'email',
                     placeholder: 'hello@acme.example',
                   })}
-                  {text('phone', 'Phone', {
-                    type: 'tel',
-                    autoComplete: 'tel',
-                    placeholder: '+94 77 123 4567',
-                  })}
+                  {text(
+                    'phone',
+                    'Phone',
+                    { type: 'tel', autoComplete: 'tel' },
+                    'For example +94 77 123 4567.',
+                  )}
                   <form.Field name="address">
                     {(field) => {
                       const errors = fieldErrors(
@@ -202,12 +232,43 @@ export function SettingsForm({
                             id="address"
                             name="address"
                             rows={3}
-                            placeholder={'12 Example Street\nSpringfield\nUSA'}
                             value={field.state.value}
                             aria-invalid={invalid}
                             onBlur={field.handleBlur}
                             onChange={(e) => field.handleChange(e.target.value)}
                           />
+                          <FieldDescription>
+                            Printed on invoices and quotes as written, one line
+                            each for the street, the city and the country.
+                          </FieldDescription>
+                          {invalid && <FieldError errors={errors} />}
+                        </Field>
+                      )
+                    }}
+                  </form.Field>
+                  <form.Field name="timeZone">
+                    {(field) => {
+                      const errors = fieldErrors(
+                        field.name,
+                        field.state.meta.errors,
+                      )
+                      const invalid = errors.length > 0
+                      return (
+                        <Field data-invalid={invalid} className="md:col-span-2">
+                          <FieldLabel htmlFor="timeZone">Time zone</FieldLabel>
+                          <SearchSelect
+                            id="timeZone"
+                            value={field.state.value}
+                            options={timeZoneOptions(field.state.value)}
+                            placeholder="Search time zones"
+                            emptyText="No time zone found."
+                            invalid={invalid}
+                            onValueChange={field.handleChange}
+                          />
+                          <FieldDescription>
+                            Times in the admin and the lead summary use this
+                            zone.
+                          </FieldDescription>
                           {invalid && <FieldError errors={errors} />}
                         </Field>
                       )
@@ -410,8 +471,8 @@ export function SettingsForm({
                   {text(
                     'signerName',
                     'Signer name',
-                    { placeholder: 'Sam Perera' },
-                    'Printed above the business name in the signature block.',
+                    {},
+                    'Your name as it is printed above the business name in the signature block.',
                   )}
                   <form.Field name="quoteTerms">
                     {(field) => {
@@ -429,17 +490,15 @@ export function SettingsForm({
                             id="quoteTerms"
                             name="quoteTerms"
                             rows={5}
-                            placeholder={
-                              'Prices are in LKR.\nPayment is due in 14 days.'
-                            }
                             value={field.state.value}
                             aria-invalid={invalid}
                             onBlur={field.handleBlur}
                             onChange={(e) => field.handleChange(e.target.value)}
                           />
                           <FieldDescription>
-                            One term per line. A new quote copies these, and you
-                            can change them on each quote.
+                            One term per line, such as &quot;Payment is due in
+                            14 days.&quot; A new quote copies these, and you can
+                            change them on each quote.
                           </FieldDescription>
                           {invalid && <FieldError errors={errors} />}
                         </Field>
@@ -450,34 +509,31 @@ export function SettingsForm({
               </FieldSet>
             )}
             {section === 'leads' && (
-              <FieldSet className="rounded-lg border p-4">
-                <FieldLegend>Leads</FieldLegend>
-                <FieldGroup>
-                  <form.Field name="sendLeadDigest">
-                    {(field) => (
-                      <Field orientation="horizontal">
-                        <Checkbox
-                          id="sendLeadDigest"
-                          name="sendLeadDigest"
-                          checked={field.state.value}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(checked === true)
-                          }
-                        />
-                        <FieldContent>
-                          <FieldLabel htmlFor="sendLeadDigest">
-                            Send a morning lead summary
-                          </FieldLabel>
-                          <FieldDescription>
-                            Emails you at 09:00 with the leads due today.
-                            Nothing is sent on days with no leads due.
-                          </FieldDescription>
-                        </FieldContent>
-                      </Field>
-                    )}
-                  </form.Field>
-                </FieldGroup>
-              </FieldSet>
+              <form.Field name="sendLeadDigest">
+                {(field) => (
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id="sendLeadDigest"
+                      name="sendLeadDigest"
+                      checked={field.state.value}
+                      onCheckedChange={(checked) =>
+                        field.handleChange(checked === true)
+                      }
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor="sendLeadDigest">
+                        Send a morning lead summary
+                      </FieldLabel>
+                      <FieldDescription>
+                        Emails you at{' '}
+                        {formatTime(dailyRunTime(initial.timeZone, new Date()))}{' '}
+                        ({initial.timeZone}) with the leads due today. Nothing
+                        is sent on days with no leads due.
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
+                )}
+              </form.Field>
             )}
             {section === 'invoicing' && (
               <FieldSet className="rounded-lg border p-4">
@@ -486,22 +542,22 @@ export function SettingsForm({
                   Shown to clients on the invoice so they know where to pay.
                 </FieldDescription>
                 <FieldGroup className="md:grid md:grid-cols-2">
-                  {text('bankName', 'Bank name', {
-                    placeholder: 'Commercial Bank',
-                  })}
-                  {text('bankBranch', 'Branch', { placeholder: 'Main Street' })}
-                  {text('bankAccountName', 'Account name', {
-                    placeholder: 'Acme Studio (Pvt) Ltd',
-                  })}
+                  {text('bankName', 'Bank name')}
+                  {text('bankBranch', 'Branch')}
+                  {text(
+                    'bankAccountName',
+                    'Account name',
+                    {},
+                    'The name the account is held in.',
+                  )}
                   {text('bankAccountNumber', 'Account number', {
                     inputMode: 'numeric',
-                    placeholder: '1234567890',
                   })}
                   {text(
                     'bankSwiftCode',
-                    'SWIFT code',
-                    { placeholder: 'CCEYLKLX' },
-                    'Optional. Needed for payments from abroad.',
+                    'SWIFT code (optional)',
+                    {},
+                    'Needed for payments from abroad, for example CCEYLKLX.',
                   )}
                   <form.Field name="paymentInstructions">
                     {(field) => {
@@ -519,7 +575,6 @@ export function SettingsForm({
                             id="paymentInstructions"
                             name="paymentInstructions"
                             rows={4}
-                            placeholder="Please use the invoice number as the payment reference."
                             value={field.state.value}
                             aria-invalid={invalid}
                             onBlur={field.handleBlur}
@@ -527,7 +582,8 @@ export function SettingsForm({
                           />
                           <FieldDescription>
                             Shown on each invoice below the bank details, for
-                            example a payment reference.
+                            example &quot;Use the invoice number as the payment
+                            reference.&quot;
                           </FieldDescription>
                           {invalid && <FieldError errors={errors} />}
                         </Field>

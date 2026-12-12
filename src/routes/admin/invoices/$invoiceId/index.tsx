@@ -1,5 +1,4 @@
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
-import { PrinterIcon } from 'lucide-react'
 import {
   getInvoiceDetail,
   getInvoiceFormContext,
@@ -9,17 +8,16 @@ import BackButton from '@/components/common/back-button'
 import PageHeader from '@/components/common/page-header'
 import { PrintPortal, printPortal } from '@/components/common/print-portal'
 import { InvoiceDocument } from '@/components/invoice/invoice-document'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { displayOf } from '#/lib/currencies'
 import { advanceFor, INVOICE_EVENT_LABELS } from '#/lib/invoices'
 import { TimelineCard } from '@/components/common/timeline-card'
-import { DuplicateInvoiceButton } from '../-components/duplicate-invoice-button'
 import { PaymentCard } from '../-components/payment-card'
 import { AdvancePaymentCard } from '../-components/advance-payment-card'
 import { PublicLinkCard } from '../-components/public-link-card'
-import { InvoiceStatusActions } from '../-components/invoice-status-actions'
+import { InvoiceActions } from '../-components/invoice-actions'
 import { InvoiceStatusBadge } from '../-components/invoice-status-badge'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/invoices/$invoiceId/')({
   staticData: { breadcrumb: 'Invoice' },
@@ -31,6 +29,7 @@ export const Route = createFileRoute('/admin/invoices/$invoiceId/')({
     if (!invoice) throw notFound()
     return { invoice, context, crumb: invoice.invoice.number }
   },
+  head: ({ loaderData }) => adminHead(loaderData?.crumb ?? 'Invoice'),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This invoice does not exist.</p>
   ),
@@ -92,18 +91,12 @@ function InvoicePage() {
           </span>
         }
       >
-        <Button variant="outline" onClick={() => printPortal(invoice.number)}>
-          <PrinterIcon data-icon="inline-start" />
-          Print
-        </Button>
-        <DuplicateInvoiceButton
+        <InvoiceActions
           invoiceId={invoice.id}
           number={invoice.number}
-        />
-        <InvoiceStatusActions
-          invoiceId={invoice.id}
           status={invoice.status}
           issueDate={invoice.issueDate}
+          onPrint={() => printPortal(invoice.number)}
         />
       </PageHeader>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">

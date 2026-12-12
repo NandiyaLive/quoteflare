@@ -346,3 +346,55 @@ export function priceSelections(
     },
   }
 }
+
+const days = (n: number) => (n === 1 ? '1 day' : `${n} days`)
+
+/**
+ * A service's time estimate as the calculator writes it: "half a day",
+ * "1 day", "3 days" or "1 to 2 days". Null when the service has none.
+ */
+export function formatEstimate(
+  min: number | null,
+  max: number | null,
+): string | null {
+  if (min === null && max === null) return null
+  if (min !== null && max !== null && min !== max) {
+    return `${min} to ${days(max)}`
+  }
+  const only = (min ?? max) as number
+  return only === 0.5 ? 'half a day' : days(only)
+}
+
+export type PackageEstimate = {
+  total: number
+  recurring: number
+  /** Some line still needs a choice, so the total is a starting price. */
+  partial: boolean
+}
+
+export function estimatePackage(
+  catalog: CalculatorCatalog,
+  pkg: CalculatorPackage,
+): PackageEstimate {
+  const result = evaluate(catalog, stateForPackage(catalog, pkg))
+  return {
+    total: result.breakdown.total,
+    recurring: result.breakdown.recurring.total,
+    partial: Object.keys(result.problems).length > 0,
+  }
+}
+
+/** The estimate as a package card writes it, such as "From LKR 5,000.00". */
+export function describeEstimate(
+  price: PackageEstimate,
+  money: (minor: number) => string,
+) {
+  const parts = []
+  if (price.total > 0 || price.recurring === 0) {
+    parts.push(money(price.total))
+  }
+  if (price.recurring > 0) {
+    parts.push(`${money(price.recurring)} recurring`)
+  }
+  return `${price.partial ? 'From ' : ''}${parts.join(' + ')}`
+}

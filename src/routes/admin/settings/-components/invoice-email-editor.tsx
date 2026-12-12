@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -33,6 +33,7 @@ import {
 } from '#/server/settings-actions'
 import { toast } from 'sonner'
 import { callAction, toastFormErrors } from '#/lib/action-errors'
+import { useReportUnsaved } from './unsaved-changes'
 
 export function InvoiceEmailEditor({
   initial,
@@ -58,6 +59,7 @@ export function InvoiceEmailEditor({
       if (!result) return
       if (result.ok) {
         toast.success('Invoice email saved.')
+        form.reset(value)
         await router.invalidate()
         return
       }
@@ -67,6 +69,10 @@ export function InvoiceEmailEditor({
   })
 
   const values = useStore(form.store, (s) => s.values)
+  useReportUnsaved(
+    'invoice-email',
+    JSON.stringify(values) !== JSON.stringify(initial),
+  )
   useEffect(() => {
     // The preview has no use for the reply-to address, so a half-typed one
     // does not stall it.
@@ -151,60 +157,59 @@ export function InvoiceEmailEditor({
         }}
       >
         <CardContent>
-          <FieldGroup>
-            <form.Field name="replyToEmail">
-              {(f) => {
-                const errors = serverErrors.replyToEmail
-                  ? [
-                      ...f.state.meta.errors,
-                      { message: serverErrors.replyToEmail },
-                    ]
-                  : f.state.meta.errors
-                const invalid = errors.length > 0
-                return (
-                  <Field data-invalid={invalid}>
-                    <FieldLabel htmlFor="replyToEmail">
-                      Reply-to email
-                    </FieldLabel>
-                    <Input
-                      id="replyToEmail"
-                      name="replyToEmail"
-                      type="email"
-                      placeholder="billing@acme.example"
-                      value={f.state.value}
-                      aria-invalid={invalid}
-                      onBlur={f.handleBlur}
-                      onChange={(e) => f.handleChange(e.target.value)}
-                    />
-                    <FieldDescription>
-                      Replies to invoice, reminder and quote emails go here.
-                    </FieldDescription>
-                    {invalid && <FieldError errors={errors} />}
-                  </Field>
-                )
-              }}
-            </form.Field>
-            {field('subject', 'Subject', DEFAULT_INVOICE_EMAIL.subject)}
-            {field('body', 'Message', DEFAULT_INVOICE_EMAIL.body, true)}
-            <FieldDescription>
-              A blank line starts a new paragraph.
-            </FieldDescription>
-            {field('button', 'Button label', DEFAULT_INVOICE_EMAIL.button)}
-            {preview && (
-              <Field>
-                <FieldLabel>Preview</FieldLabel>
-                <p className="text-sm text-muted-foreground">
-                  Subject: {preview.subject}
-                </p>
-                <iframe
-                  title="Invoice email preview"
-                  sandbox=""
-                  srcDoc={preview.html}
-                  className="h-80 w-full rounded-md border bg-white"
-                />
-              </Field>
-            )}
-          </FieldGroup>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <FieldGroup>
+              <form.Field name="replyToEmail">
+                {(f) => {
+                  const errors = serverErrors.replyToEmail
+                    ? [
+                        ...f.state.meta.errors,
+                        { message: serverErrors.replyToEmail },
+                      ]
+                    : f.state.meta.errors
+                  const invalid = errors.length > 0
+                  return (
+                    <Field data-invalid={invalid}>
+                      <FieldLabel htmlFor="replyToEmail">
+                        Reply-to email
+                      </FieldLabel>
+                      <Input
+                        id="replyToEmail"
+                        name="replyToEmail"
+                        type="email"
+                        placeholder="billing@acme.example"
+                        value={f.state.value}
+                        aria-invalid={invalid}
+                        onBlur={f.handleBlur}
+                        onChange={(e) => f.handleChange(e.target.value)}
+                      />
+                      <FieldDescription>
+                        Replies to invoice, reminder and quote emails go here.
+                      </FieldDescription>
+                      {invalid && <FieldError errors={errors} />}
+                    </Field>
+                  )
+                }}
+              </form.Field>
+              {field('subject', 'Subject', DEFAULT_INVOICE_EMAIL.subject)}
+              {field('body', 'Message', DEFAULT_INVOICE_EMAIL.body, true)}
+              <FieldDescription>
+                A blank line starts a new paragraph.
+              </FieldDescription>
+              {field('button', 'Button label', DEFAULT_INVOICE_EMAIL.button)}
+            </FieldGroup>
+            <div className="lg:sticky lg:top-6 lg:self-start">
+              {preview ? (
+                <Field>
+                  <FieldLabel>Preview</FieldLabel>
+                  <p className="text-sm text-muted-foreground">
+                    Subject: {preview.subject}
+                  </p>
+                  <EmailPreviewFrame html={preview.html} />
+                </Field>
+              ) : null}
+            </div>
+          </div>
         </CardContent>
         <CardFooter className="gap-3">
           <form.Subscribe selector={(s) => s.isSubmitting}>
@@ -229,5 +234,71 @@ export function InvoiceEmailEditor({
         </CardFooter>
       </form>
     </Card>
+  )
+}
+
+/** The width the email layout is designed for, with room around its card. */
+const EMAIL_WIDTH = 600
+const INITIAL_HEIGHT = 480
+
+/**
+ * Shows the email as a client sees it, scaled down to fit a card narrower
+ * than the email. The frame takes the height of the email, so none of it is
+ * cut off. Scripts stay blocked; `allow-same-origin` only lets this page
+ * measure the email's height.
+ */
+function EmailPreviewFrame({ html }: { html: string }) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const [boxWidth, setBoxWidth] = useState(EMAIL_WIDTH)
+  const [height, setHeight] = useState(INITIAL_HEIGHT)
+
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const observer = new ResizeObserver(([entry]) =>
+      setBoxWidth(entry.contentRect.width),
+    )
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+
+  const frameWidth = Math.max(boxWidth, EMAIL_WIDTH)
+  const scale = boxWidth / frameWidth
+
+  const measure = () => {
+    const frame = frameRef.current
+    const root = frame?.contentDocument?.documentElement
+    if (!frame || !root) return
+    // The document is never shorter than the frame, so collapse the frame
+    // first to read the email's own height.
+    frame.style.height = '0px'
+    const next = root.scrollHeight
+    frame.style.height = `${next}px`
+    setHeight(next)
+  }
+  // The email reflows when the frame width changes.
+  useEffect(measure, [frameWidth])
+
+  return (
+    <div
+      ref={boxRef}
+      className="w-full overflow-hidden rounded-md border bg-white"
+      style={{ height: Math.ceil(height * scale) }}
+    >
+      <iframe
+        ref={frameRef}
+        title="Invoice email preview"
+        sandbox="allow-same-origin"
+        srcDoc={html}
+        onLoad={measure}
+        className="block origin-top-left border-0"
+        style={{
+          width: frameWidth,
+          height,
+          transform: `scale(${scale})`,
+        }}
+      />
+    </div>
   )
 }

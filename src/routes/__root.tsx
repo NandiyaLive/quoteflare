@@ -32,7 +32,6 @@ export const Route = createRootRoute({
         href: '/favicon-32x32.png',
       },
       { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
-      { rel: 'manifest', href: '/site.webmanifest' },
       {
         rel: 'stylesheet',
         href: appCss,

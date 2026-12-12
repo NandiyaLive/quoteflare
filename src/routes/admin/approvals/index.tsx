@@ -16,9 +16,12 @@ import {
   type AdminApproval,
 } from '#/server/mcp-approvals-actions'
 import { ApprovalStatusBadge } from './-components/approval-status-badge'
-import { formatMoment } from '#/lib/format'
+import { Moment } from '@/components/common/date-text'
+import { formatDatesInText } from '#/lib/format'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/approvals/')({
+  head: () => adminHead('Approvals'),
   loader: () => getApprovals(),
   component: ApprovalsPage,
 })
@@ -42,7 +45,7 @@ function ApprovalsPage() {
               params={{ approvalId: row.original.id }}
               className="font-medium underline-offset-4 hover:underline"
             >
-              {row.original.summary.title}
+              {formatDatesInText(row.original.summary.title)}
             </Link>
             <span className="text-xs text-muted-foreground">
               Needs approval because {row.original.reason}
@@ -82,11 +85,11 @@ function ApprovalsPage() {
         id: 'createdAt',
         accessorKey: 'createdAt',
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Asked (UTC)" />
+          <DataTableColumnHeader column={column} label="Asked" />
         ),
         cell: ({ row }) => (
           <span className="whitespace-nowrap">
-            {formatMoment(row.original.createdAt)}
+            <Moment at={row.original.createdAt} />
           </span>
         ),
         meta: { label: 'Asked' },
@@ -122,7 +125,7 @@ function ApprovalsPage() {
               variant="outline"
               size="icon-sm"
               nativeButton={false}
-              aria-label={`Review ${row.original.summary.title}`}
+              aria-label={`Review ${formatDatesInText(row.original.summary.title)}`}
               render={
                 <Link
                   to="/admin/approvals/$approvalId"
@@ -158,7 +161,10 @@ function ApprovalsPage() {
         title="Approvals"
         description="Changes that agents asked for. Each one runs only when you approve it, and expires after 24 hours."
       />
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={<p>No pending approvals. Requests from agents appear here.</p>}
+      >
         <DataTableToolbar table={table} />
       </DataTable>
     </>

@@ -1,3 +1,4 @@
+import { localToday } from '#/lib/leads'
 import {
   afterAll,
   beforeAll,
@@ -15,7 +16,6 @@ import {
   type ApiPermissions,
 } from '#/lib/api-keys'
 import { createId, createPublicToken } from '#/lib/id'
-import { toIsoDate } from '#/lib/invoices'
 import { totalsFor } from '#/lib/pricing'
 import {
   createApiKey,
@@ -550,7 +550,10 @@ describe('tools', () => {
   })
 
   it('get_overview matches the dashboard', async () => {
-    const dashboard = await loadOverview(db, toIsoDate(new Date()))
+    const dashboard = await loadOverview(
+      db,
+      localToday(new Date(), 'Asia/Colombo'),
+    )
     const { data } = await call(await client(), 'get_overview')
     expect(data.overdue).toEqual({
       count: dashboard.overdue.count,
@@ -570,7 +573,7 @@ describe('tools', () => {
     )
   })
 
-  it('get_defaults returns currencies, rates, tax and term', async () => {
+  it('get_defaults returns currencies, rates, tax, term and time zone', async () => {
     const { data } = await call(await client(), 'get_defaults')
     expect(data).toEqual({
       currency: 'LKR',
@@ -578,6 +581,7 @@ describe('tools', () => {
       rates: { USD: 0.0033 },
       taxRatePercent: '10',
       paymentTermDays: 21,
+      timeZone: 'Asia/Colombo',
       adminUrl: `${ORIGIN}/admin/settings`,
     })
   })

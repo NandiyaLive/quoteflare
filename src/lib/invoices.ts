@@ -12,6 +12,7 @@ import {
   minorToDecimal,
   percentToBps,
 } from './decimal'
+import { formatLongDate } from './format'
 import { calculatePrice, type PricingService } from './pricing'
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
@@ -171,6 +172,41 @@ export const daysOverdue = (invoice: DueInvoice, today: string) =>
       )
     : 0
 
+const days = (count: number) => (count === 1 ? '1 day' : `${count} days`)
+
+const daysUntil = (date: string, today: string) =>
+  Math.round(
+    (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
+      86_400_000,
+  )
+
+/**
+ * "in 8 days" or "3 days late" beside the due date of an invoice still waiting
+ * for payment. Empty for every other status.
+ */
+export function dueRelative(invoice: DueInvoice, today: string) {
+  if (invoice.status !== 'sent' && invoice.status !== 'overdue') return ''
+  const left = daysUntil(invoice.dueDate, today)
+  if (left < 0) return `${days(-left)} late`
+  return left === 0 ? 'today' : `in ${days(left)}`
+}
+
+/** Where an invoice stands, as the public page tells the client. */
+export function invoiceNotice(
+  invoice: DueInvoice & { paidOn: string | null },
+  today: string,
+) {
+  const { status, dueDate, paidOn } = invoice
+  if (status === 'void') return 'Void'
+  if (status === 'paid') {
+    return paidOn ? `Paid on ${formatLongDate(paidOn)}` : 'Paid'
+  }
+  const left = daysUntil(dueDate, today)
+  if (left < 0) return `Overdue by ${days(-left)}`
+  if (left === 0) return 'Due today'
+  return `Due ${formatLongDate(dueDate)}, in ${days(left)}`
+}
+
 const isRealDate = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`)
   return !Number.isNaN(date.getTime()) && toIsoDate(date) === value
@@ -249,7 +285,7 @@ export const invoiceItemSchema = z.strictObject({
   description: z
     .string()
     .trim()
-    .min(1, 'Description is required')
+    .min(1, 'Name is required')
     .max(500, 'Description must be 500 characters or fewer'),
   quantity: z
     .string()
@@ -456,7 +492,9 @@ export function computeInvoiceTotals(
 }
 
 /** Rows that do not parse are skipped. */
-export function previewTotals(values: InvoiceFormValues): InvoiceTotals {
+export function previewTotals(
+  values: Pick<InvoiceFormValues, 'items' | 'taxRate' | 'discount'>,
+): InvoiceTotals {
   const items = values.items.flatMap((item) => {
     const quantity = invoiceItemSchema.shape.quantity.safeParse(item.quantity)
     const unitPrice = invoiceItemSchema.shape.unitPrice.safeParse(
@@ -518,11 +556,4 @@ export const addDays = (date: string, days: number) => {
   const next = new Date(`${date}T00:00:00Z`)
   next.setUTCDate(next.getUTCDate() + days)
   return toIsoDate(next)
-}
-
-export const todayIso = () => {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${now.getFullYear()}-${month}-${day}`
 }

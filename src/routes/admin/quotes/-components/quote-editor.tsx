@@ -24,7 +24,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -39,7 +44,9 @@ import { cn } from '@/lib/utils'
 import { callAction } from '#/lib/action-errors'
 import type { DisplayCurrency } from '#/lib/currencies'
 import { minorToDecimal } from '#/lib/decimal'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
+import { localToday } from '#/lib/leads'
+import { useTimeZone } from '@/components/common/date-text'
 import {
   buildQuoteBreakdown,
   MAX_QUOTE_ITEMS,
@@ -64,6 +71,7 @@ export type QuoteEditorValues = {
   items: QuoteItemValues[]
   discount: string
   adminNote: string
+  validUntil: string
 }
 
 export type QuoteSaveResult =
@@ -74,6 +82,7 @@ export type QuoteEditorQuote = {
   number: string | null
   sentAt: string | null
   validUntil: string | null
+  validUntilFixed: boolean
   taxRateBps: number
   currency: string
   display: DisplayCurrency | null
@@ -124,6 +133,7 @@ export const newQuoteValues = (
   items: [emptyQuoteItem()],
   discount: '0',
   adminNote: '',
+  validUntil: '',
 })
 
 const isStarterRow = (items: QuoteItemValues[]) =>
@@ -266,15 +276,23 @@ export function QuoteEditor({
     }
   }
 
-  const today = toIsoDate(new Date())
-  const sentOn = quote?.sentAt ?? today
+  const timeZone = useTimeZone()
+  const datedOn = localToday(
+    quote?.sentAt ? new Date(quote.sentAt) : new Date(),
+    timeZone,
+  )
+  // A cleared date is counted again, so only a counted one is carried over.
   const validUntil =
-    quote?.validUntil ?? addDays(sentOn.slice(0, 10), context.quoteValidityDays)
+    values.validUntil ||
+    (quote && !quote.validUntilFixed && quote.validUntil) ||
+    addDays(datedOn, context.quoteValidityDays)
+  const today = localToday(new Date(), timeZone)
 
   const text = (
     key: 'name' | 'email' | 'company' | 'projectTitle' | 'projectSubtitle',
     label: string,
     props: React.ComponentProps<typeof Input> = {},
+    description?: string,
   ) => (
     <Field data-invalid={Boolean(fieldError(key))}>
       <FieldLabel htmlFor={`quote-${key}`}>{label}</FieldLabel>
@@ -285,6 +303,7 @@ export function QuoteEditor({
         onChange={(e) => set(key, e.target.value)}
         {...props}
       />
+      {description && <FieldDescription>{description}</FieldDescription>}
       {fieldError(key) && (
         <FieldError errors={[{ message: fieldError(key) }]} />
       )}
@@ -296,6 +315,7 @@ export function QuoteEditor({
     label: string,
     rows: number,
     placeholder?: string,
+    description?: string,
   ) => (
     <Field data-invalid={Boolean(fieldError(key))}>
       <FieldLabel htmlFor={`quote-${key}`}>{label}</FieldLabel>
@@ -307,6 +327,7 @@ export function QuoteEditor({
         aria-invalid={Boolean(fieldError(key))}
         onChange={(e) => set(key, e.target.value)}
       />
+      {description && <FieldDescription>{description}</FieldDescription>}
       {fieldError(key) && (
         <FieldError errors={[{ message: fieldError(key) }]} />
       )}
@@ -322,7 +343,7 @@ export function QuoteEditor({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <Field className="sm:col-span-2">
             <FieldLabel htmlFor="quote-client">
-              Existing client, optional
+              Existing client (optional)
             </FieldLabel>
             <SearchSelect
               id="quote-client"
@@ -349,12 +370,39 @@ export function QuoteEditor({
           <CardTitle>Project</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          {text('projectTitle', 'Title', {
-            placeholder: 'Restaurant website',
-          })}
-          {text('projectSubtitle', 'Subtitle', {
-            placeholder: 'aplusplus.com',
-          })}
+          {text(
+            'projectTitle',
+            'Title',
+            {},
+            'The heading of the quote, such as "Restaurant website".',
+          )}
+          {text(
+            'projectSubtitle',
+            'Subtitle',
+            {},
+            'A line under the title, such as the site address.',
+          )}
+          <Field
+            className="sm:col-span-2"
+            data-invalid={Boolean(fieldError('validUntil'))}
+          >
+            <FieldLabel htmlFor="quote-valid-until">Valid until</FieldLabel>
+            <Input
+              id="quote-valid-until"
+              type="date"
+              min={today}
+              value={values.validUntil}
+              aria-invalid={Boolean(fieldError('validUntil'))}
+              onChange={(e) => set('validUntil', e.target.value)}
+            />
+            <FieldDescription>
+              Leave empty to count {context.quoteValidityDays} days from the day
+              you send it.
+            </FieldDescription>
+            {fieldError('validUntil') && (
+              <FieldError errors={[{ message: fieldError('validUntil') }]} />
+            )}
+          </Field>
         </CardContent>
       </Card>
 
@@ -582,7 +630,7 @@ export function QuoteEditor({
         <CardContent>
           <Field data-invalid={Boolean(fieldError('discount'))}>
             <FieldLabel htmlFor="quote-discount">
-              Amount off the subtotal
+              Discount ({quote?.currency ?? baseCurrency})
             </FieldLabel>
             <Input
               id="quote-discount"
@@ -635,7 +683,13 @@ export function QuoteEditor({
           <CardTitle>Internal note</CardTitle>
         </CardHeader>
         <CardContent>
-          {area('adminNote', 'Only you can see this', 4)}
+          {area(
+            'adminNote',
+            'Internal note',
+            4,
+            undefined,
+            'Only you see this',
+          )}
         </CardContent>
       </Card>
     </div>
@@ -669,7 +723,7 @@ export function QuoteEditor({
               projectSubtitle: values.projectSubtitle.trim(),
               intro: values.intro.trim(),
               terms: values.terms.trim(),
-              date: sentOn,
+              date: datedOn,
               validUntil,
               taxRateBps,
               currency: quote?.currency ?? baseCurrency,
@@ -703,7 +757,11 @@ export function QuoteEditor({
       </Tabs>
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className={cn(tab !== 'edit' && 'hidden lg:block')}>{form}</div>
+        {/* Focusable, so a keyboard can scroll it. */}
         <div
+          role="region"
+          aria-label="Preview"
+          tabIndex={0}
           className={cn(
             'lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto',
             tab !== 'preview' && 'hidden lg:block',

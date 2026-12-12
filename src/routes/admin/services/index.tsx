@@ -13,18 +13,24 @@ import {
   TextIcon,
   FolderIcon,
   CircleDotIcon,
+  InfoIcon,
 } from 'lucide-react'
 import PageHeader from '@/components/common/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { CategoriesDialog } from '@/components/common/categories-dialog'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { bpsToPercent, formatMinor } from '#/lib/decimal'
+import { bpsToPercent, formatMinor, formatMinorAmount } from '#/lib/decimal'
 import { BILLING_LABELS } from '#/lib/services'
 import type { ServiceRow } from '#/server/services'
 import {
@@ -35,8 +41,10 @@ import {
 import { ServiceDialog } from './-components/service-dialog'
 import { toast } from 'sonner'
 import { callAction } from '#/lib/action-errors'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/services/')({
+  head: () => adminHead('Services'),
   staticData: { breadcrumb: 'Services' },
   loader: () => getServices({ data: { status: 'all' } }),
   component: ServicesPage,
@@ -106,17 +114,30 @@ function ServicesPage() {
         cell: ({ row }) => {
           const service = row.original
           return (
-            <div className="py-1 whitespace-normal" data-testid="service-row">
-              <div className="font-medium">{service.name}</div>
-              {service.description && (
-                <div className="line-clamp-2 text-xs text-muted-foreground">
-                  {service.description}
-                </div>
-              )}
-              {service.note && (
-                <div className="line-clamp-2 text-xs text-muted-foreground italic">
-                  {service.note}
-                </div>
+            <div
+              className="flex items-center gap-1 py-1 whitespace-normal"
+              data-testid="service-row"
+            >
+              <Button
+                variant="link"
+                className="h-auto p-0 text-left font-medium whitespace-normal text-foreground"
+                onClick={() => setEditing(service)}
+              >
+                {service.name}
+              </Button>
+              {(service.description || service.note) && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<Button variant="ghost" size="icon-xs" />}
+                    aria-label={`Details for ${service.name}`}
+                  >
+                    <InfoIcon />
+                  </TooltipTrigger>
+                  <TooltipContent className="flex-col items-start gap-1">
+                    {service.description && <p>{service.description}</p>}
+                    {service.note && <p className="italic">{service.note}</p>}
+                  </TooltipContent>
+                </Tooltip>
               )}
             </div>
           )
@@ -152,31 +173,39 @@ function ServicesPage() {
         id: 'price',
         size: 280,
         enableSorting: false,
-        header: 'Price',
+        header: `Price (${currency})`,
         cell: ({ row }) => {
           const service = row.original
+          const details = [
+            service.billing !== 'one_time' &&
+              `Billing: ${BILLING_LABELS[service.billing]}`,
+            service.pricingMode === 'custom' && 'Price set per quote',
+            !service.taxable && 'No tax',
+            service.requires.length > 0 &&
+              `Requires ${service.requires.map((r) => r.name).join(', ')}`,
+          ].filter((detail) => detail !== false)
           return (
-            <div className="whitespace-normal">
-              <div>
+            <div className="flex items-center gap-1 whitespace-normal">
+              <span>
                 {service.pricingMode === 'custom' ? 'From ' : ''}
-                {formatMinor(service.unitPrice, currency)} / {service.unitLabel}
-              </div>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {service.billing !== 'one_time' && (
-                  <Badge variant="secondary">
-                    {BILLING_LABELS[service.billing]}
-                  </Badge>
-                )}
-                {service.pricingMode === 'custom' && (
-                  <Badge variant="outline">Set per quote</Badge>
-                )}
-                {!service.taxable && <Badge variant="outline">No tax</Badge>}
-                {service.requires.length > 0 && (
-                  <Badge variant="outline">
-                    Requires {service.requires.map((r) => r.name).join(', ')}
-                  </Badge>
-                )}
-              </div>
+                {formatMinorAmount(service.unitPrice, currency)} /{' '}
+                {service.unitLabel}
+              </span>
+              {details.length > 0 && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<Button variant="ghost" size="icon-xs" />}
+                    aria-label={`Price details for ${service.name}`}
+                  >
+                    <InfoIcon />
+                  </TooltipTrigger>
+                  <TooltipContent className="flex-col items-start gap-1">
+                    {details.map((detail) => (
+                      <p key={detail}>{detail}</p>
+                    ))}
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
           )
         },
@@ -239,7 +268,7 @@ function ServicesPage() {
         size: 170,
         enableSorting: false,
         enableHiding: false,
-        header: () => <div className="text-right">Actions</div>,
+        header: () => <span className="sr-only">Actions</span>,
         cell: ({ row }) => {
           const service = row.original
           const index = services.findIndex((s) => s.id === service.id)
@@ -317,7 +346,18 @@ function ServicesPage() {
         </Button>
       </PageHeader>
 
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No active services. The calculator has nothing to offer.</p>
+            <Button onClick={() => setEditing('new')}>
+              <PlusIcon data-icon="inline-start" />
+              New service
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
 

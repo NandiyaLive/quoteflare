@@ -1,3 +1,4 @@
+import { localToday } from '#/lib/leads'
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -8,7 +9,7 @@ import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { readEverything } from '#/lib/api-keys'
 import { createId } from '#/lib/id'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
 import { ACCESS_JWT_COOKIE, ACCESS_JWT_HEADER } from '#/server/access'
 import { createApiKey } from '#/server/api-keys'
 import { approveApproval, listApprovals } from '#/server/mcp-approvals'
@@ -156,7 +157,7 @@ describe('/mcp through Access', () => {
   it('stores approvals as the Access login and runs them when approved', async () => {
     const clientId = createId()
     await db.insert(schema.clients).values({ id: clientId, name: 'Jo' })
-    const today = toIsoDate(new Date())
+    const today = localToday(new Date(), 'Asia/Colombo')
     const client = await connect(await sign())
     const asked = await call(client, 'create_invoice_draft', {
       clientId,

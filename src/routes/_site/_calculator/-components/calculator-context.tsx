@@ -86,6 +86,9 @@ type CalculatorValue = {
   toggle: (id: string, checked: boolean) => void
   change: (id: string, patch: Partial<ChosenService>) => void
   reset: () => void
+  /** The address the quote request just went to. Null until one is sent. */
+  sentTo: string | null
+  setSentTo: (email: string | null) => void
   /** Quotes saved in this browser, newest first. */
   localQuotes: LocalQuote[]
   saveLocalQuote: (name: string) => void
@@ -112,6 +115,7 @@ export function CalculatorProvider({
   const evaluation = useMemo(() => evaluate(catalog, state), [catalog, state])
   const [restored, setRestored] = useState(false)
   const [stored, setStored] = useState<StoredQuote[]>([])
+  const [sentTo, setSentTo] = useState<string | null>(null)
 
   // Storage is only readable after hydration, so restore in an effect.
   useEffect(() => {
@@ -201,6 +205,8 @@ export function CalculatorProvider({
         setChosen(null)
         clearSavedCalculator()
       },
+      sentTo,
+      setSentTo,
       localQuotes,
       saveLocalQuote: (name) =>
         updateStored([
@@ -216,7 +222,7 @@ export function CalculatorProvider({
       removeLocalQuote: (id) => updateStored(stored.filter((q) => q.id !== id)),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [catalog, state, evaluation, chosen, displayCurrency, localQuotes],
+    [catalog, state, evaluation, chosen, displayCurrency, localQuotes, sentTo],
   )
 
   return (

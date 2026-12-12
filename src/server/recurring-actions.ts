@@ -6,6 +6,7 @@ import { createDb } from '#/db'
 import { recurringActiveSchema, recurringSchema } from '#/lib/recurring'
 import { requireAdmin } from './admin-middleware'
 import { listActiveClients } from './clients'
+import { listServices } from './services'
 import {
   getSchedule,
   listSchedules,
@@ -23,14 +24,24 @@ export const getSchedules = createServerFn()
 export const getScheduleDetail = createServerFn()
   .validator((input: unknown) => String(input))
   .middleware([requireAdmin])
-  .handler(({ data }) => getSchedule(createDb(env.DB), data))
+  .handler(async ({ data }) => {
+    const db = createDb(env.DB)
+    const [values, [row]] = await Promise.all([
+      getSchedule(db, data),
+      listSchedules(db, data),
+    ])
+    return values && row
+      ? { values, active: row.active, runCount: row.runCount }
+      : null
+  })
 
 export const getRecurringFormContext = createServerFn()
   .middleware([requireAdmin])
   .handler(async () => {
     const db = createDb(env.DB)
-    const [clients, settings] = await Promise.all([
+    const [clients, services, settings] = await Promise.all([
       listActiveClients(db),
+      listServices(db, 'active'),
       db.query.settings.findFirst(),
     ])
     return {
@@ -39,7 +50,20 @@ export const getRecurringFormContext = createServerFn()
         name: c.name,
         company: c.company,
       })),
+      // A one-time service would be billed again on every run.
+      services: services
+        .filter((s) => s.billing !== 'one_time')
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          billing: s.billing,
+          unitPrice: s.unitPrice,
+          minQuantity: s.minQuantity,
+          taxable: s.taxable,
+        })),
       currency: settings?.currency ?? DEFAULT_CURRENCY,
+      taxRateBps: settings?.taxRateBps ?? 0,
+      paymentTermDays: settings?.paymentTermDays ?? 14,
     }
   })
 

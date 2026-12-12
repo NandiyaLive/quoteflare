@@ -1,24 +1,20 @@
 import { useState } from 'react'
-import { CopyIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/common/confirm-dialog'
-import { Button } from '@/components/ui/button'
 import { callAction } from '#/lib/action-errors'
 
 /**
  * Asks first, then runs `duplicate` and hands the copy's id to `onCopied`.
- * The invoice and quote pages share it.
+ * The invoice and quote pages share it. Render `dialog` once.
  */
-export function DuplicateButton({
+export function useDuplicate({
   title,
   description,
-  disabled = false,
   duplicate,
   onCopied,
 }: {
   title: string
   description: string
-  disabled?: boolean
   duplicate: () => Promise<
     { ok: true; id: string } | { ok: false; error: string }
   >
@@ -55,18 +51,5 @@ export function DuplicateButton({
     }
   }
 
-  return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={busy || disabled}
-        onClick={() => void run()}
-      >
-        <CopyIcon data-icon="inline-start" />
-        Duplicate
-      </Button>
-      {dialog}
-    </>
-  )
+  return { run, busy, dialog }
 }

@@ -24,6 +24,14 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
+  MultiSelect,
+  MultiSelectContent,
+  MultiSelectItem,
+  MultiSelectTrigger,
+  MultiSelectValue,
+} from '@/components/ui/multi-select'
+import { Textarea } from '@/components/ui/textarea'
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -251,12 +259,33 @@ function ServiceForm({
             )}
           </form.Field>
         </div>
-        {text('description', 'Description')}
+        <form.Field name="description">
+          {(field) => {
+            const errors = withServerErrors(field.name, field.state.meta.errors)
+            const invalid = errors.length > 0
+            return (
+              <Field data-invalid={invalid}>
+                <FieldLabel htmlFor="service-description">
+                  Description
+                </FieldLabel>
+                <Textarea
+                  id="service-description"
+                  rows={3}
+                  value={field.state.value}
+                  aria-invalid={invalid}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+                {invalid && <FieldError errors={errors} />}
+              </Field>
+            )
+          }}
+        </form.Field>
         {text(
           'note',
           'Note',
           { placeholder: 'Requires a Resend account' },
-          'A short caveat shown next to the service.',
+          'Shown to visitors next to the service in the calculator.',
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -678,36 +707,58 @@ function ServiceForm({
                 field.state.meta.errors,
               )
               return (
-                <FieldSet>
-                  <FieldLegend variant="label">Requires</FieldLegend>
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor="service-requires">Requires</FieldLabel>
+                  <MultiSelect
+                    values={field.state.value}
+                    onValuesChange={field.handleChange}
+                  >
+                    <MultiSelectTrigger
+                      id="service-requires"
+                      className="w-full"
+                    >
+                      <MultiSelectValue
+                        placeholder="Nothing"
+                        overflowBehavior="wrap"
+                      />
+                    </MultiSelectTrigger>
+                    <MultiSelectContent
+                      search={{
+                        placeholder: 'Search services',
+                        emptyMessage: 'No service found.',
+                      }}
+                      // By name only. The default also matches the ID.
+                      filter={(_, query, keywords = []) =>
+                        keywords
+                          .join(' ')
+                          .toLowerCase()
+                          .includes(query.trim().toLowerCase())
+                          ? 1
+                          : 0
+                      }
+                    >
+                      {otherServices.map((other) => {
+                        const label = other.active
+                          ? other.name
+                          : `${other.name} (archived)`
+                        return (
+                          <MultiSelectItem
+                            key={other.id}
+                            value={other.id}
+                            badgeLabel={label}
+                            keywords={[label]}
+                          >
+                            {label}
+                          </MultiSelectItem>
+                        )
+                      })}
+                    </MultiSelectContent>
+                  </MultiSelect>
                   <FieldDescription>
                     Services the client must also choose with this one.
                   </FieldDescription>
-                  <div className="grid max-h-40 gap-2 overflow-y-auto">
-                    {otherServices.map((other) => (
-                      <Field key={other.id} orientation="horizontal">
-                        <Checkbox
-                          id={`requires-${other.id}`}
-                          checked={field.state.value.includes(other.id)}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(
-                              checked
-                                ? [...field.state.value, other.id]
-                                : field.state.value.filter(
-                                    (id) => id !== other.id,
-                                  ),
-                            )
-                          }
-                        />
-                        <FieldLabel htmlFor={`requires-${other.id}`}>
-                          {other.name}
-                          {!other.active && ' (archived)'}
-                        </FieldLabel>
-                      </Field>
-                    ))}
-                  </div>
                   {errors.length > 0 && <FieldError errors={errors} />}
-                </FieldSet>
+                </Field>
               )
             }}
           </form.Field>

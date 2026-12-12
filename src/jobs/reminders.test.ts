@@ -155,9 +155,15 @@ describe('automatic reminders', () => {
     }
     expect(sent.map((s) => s.subject).sort()).toEqual([
       'Invoice R-2 is overdue',
-      'Reminder: invoice R-1 is due on 2026-06-18',
+      'Reminder: invoice R-1 is due on 18 June 2026',
       'Second reminder: invoice R-3 is overdue',
     ])
+    for (const date of ['18 June 2026', '12 June 2026', '5 June 2026']) {
+      expect(
+        sent.filter((s) => s.text.includes(`Due date: ${date}`)),
+      ).toHaveLength(1)
+    }
+    expect(sent.filter((s) => /\d{4}-\d{2}-\d{2}/.test(s.text))).toEqual([])
   })
 
   it('links to the public invoice and shows the amount', async () => {

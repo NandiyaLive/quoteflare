@@ -1,9 +1,25 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
+/**
+ * A table too wide for its container takes focus, so the arrow keys can scroll
+ * it. One that fits adds no tab stop.
+ */
+function focusWhenScrollable(container: HTMLDivElement) {
+  const observer = new ResizeObserver(() => {
+    if (container.scrollWidth > container.clientWidth) container.tabIndex = 0
+    else container.removeAttribute('tabindex')
+  })
+  observer.observe(container)
+  if (container.firstElementChild)
+    observer.observe(container.firstElementChild)
+  return () => observer.disconnect()
+}
+
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
     <div
+      ref={focusWhenScrollable}
       data-slot="table-container"
       className="relative w-full overflow-x-auto"
     >

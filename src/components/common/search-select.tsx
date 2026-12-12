@@ -1,3 +1,4 @@
+import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox'
 import {
   Combobox,
   ComboboxContent,
@@ -6,6 +7,8 @@ import {
   ComboboxItem,
   ComboboxList,
 } from '@/components/ui/combobox'
+
+const ACTION_VALUE = 'search-select-action'
 
 export type SearchSelectOption = {
   value: string
@@ -25,6 +28,7 @@ export function SearchSelect({
   className,
   contentClassName,
   onValueChange,
+  action,
   ...aria
 }: {
   id?: string
@@ -37,14 +41,27 @@ export function SearchSelect({
   className?: string
   contentClassName?: string
   onValueChange: (value: string) => void
+  /** A first item that runs `onSelect` and stays listed while searching. */
+  action?: { label: string; onSelect: () => void }
   'aria-label'?: string
 }) {
   const selected = options.find((o) => o.value === value) ?? null
+  const { contains } = ComboboxPrimitive.useFilter()
+  const items = action
+    ? [{ value: ACTION_VALUE, label: action.label }, ...options]
+    : options
   return (
     <Combobox
-      items={options}
+      items={items}
       value={selected}
-      onValueChange={(option) => option && onValueChange(option.value)}
+      onValueChange={(option) => {
+        if (!option) return
+        if (option.value === ACTION_VALUE) action?.onSelect()
+        else onValueChange(option.value)
+      }}
+      filter={(option: SearchSelectOption, query: string) =>
+        option.value === ACTION_VALUE || contains(option, query, (o) => o.label)
+      }
       disabled={disabled}
     >
       <ComboboxInput

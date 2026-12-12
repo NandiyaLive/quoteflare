@@ -16,17 +16,17 @@ export const REMINDER_LABELS: Record<ReminderType, string> = {
 export const REMINDER_TEMPLATES: Record<ReminderType, InvoiceEmailTemplate> = {
   due_soon: {
     subject: 'Reminder: invoice {{number}} is due on {{dueDate}}',
-    body: 'This is a reminder that invoice {{number}} from {{businessName}} is due on {{dueDate}}.\n\nAmount due: {{total}}',
+    body: 'This is a reminder that invoice {{number}} from {{businessName}} is due soon.\n\nAmount due: {{total}}\nDue date: {{dueDate}}',
     button: 'View the invoice',
   },
   overdue_3: {
     subject: 'Invoice {{number}} is overdue',
-    body: 'Invoice {{number}} from {{businessName}} was due on {{dueDate}} and is now overdue.\n\nAmount due: {{total}}',
+    body: 'Invoice {{number}} from {{businessName}} is now overdue.\n\nAmount due: {{total}}\nDue date: {{dueDate}}',
     button: 'View the invoice',
   },
   overdue_10: {
     subject: 'Second reminder: invoice {{number}} is overdue',
-    body: 'Invoice {{number}} from {{businessName}} was due on {{dueDate}} and is still unpaid.\n\nAmount due: {{total}}',
+    body: 'Invoice {{number}} from {{businessName}} is still unpaid.\n\nAmount due: {{total}}\nDue date: {{dueDate}}',
     button: 'View the invoice',
   },
 }

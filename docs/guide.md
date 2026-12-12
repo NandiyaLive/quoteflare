@@ -99,7 +99,7 @@ Production starts with no sample data. Never run `db:seed` against the remote da
 
 ## Files and business settings
 
-Business details are edited at `/admin/settings`. The logo is the only thing stored in R2, and R2 is optional. Cloudflare asks for a payment method before you can create a bucket, so the `[[r2_buckets]]` block in `wrangler.toml` is commented out. Without it the app runs normally, the logo card is hidden on the settings page, and invoices show no logo.
+Business details are edited at `/admin/settings`. The logo is the only thing stored in R2, and R2 is optional. Cloudflare asks for a payment method before you can create a bucket, so the `[[r2_buckets]]` block in `wrangler.toml` is commented out. Without it the app runs normally, the logo card is hidden on the settings page, and invoices show no logo. The open settings tab is kept in the URL, such as `?tab=invoicing`, and switching tabs or leaving the page with unsaved changes asks first.
 
 To turn logos on, create the bucket, then uncomment the block in your wrangler config and redeploy:
 
@@ -107,7 +107,7 @@ To turn logos on, create the bucket, then uncomment the block in your wrangler c
 bunx wrangler r2 bucket create quoteflare
 ```
 
-The logo is stored under `logo/<random>.<ext>` in the bucket bound as `FILES`, limited to PNG, JPG or SVG and 1 MB. `/files/logo` streams the current logo and is public so invoices can show it.
+The logo is stored under `logo/<random>.<ext>` in the bucket bound as `FILES`, limited to PNG, JPG or SVG and 1 MB. `/files/logo` streams the current logo and is public so invoices can show it. Choosing a file on the General tab shows it and uploads it at once.
 
 ## Services
 
@@ -146,17 +146,27 @@ Each quote can hold a company, a project title and subtitle, an intro paragraph 
 
 The phone number, signer name and default terms are set in `/admin/settings`. A new quote copies the default terms.
 
+"Valid until" in the editor sets the quote's last day. Sending and resending keep that date, and a date that has passed stops the send. Left empty, the date is counted from the day the quote is sent, using the validity days in settings.
+
+The quote page has one primary button for the status: "Send quote" for a new quote, "Create invoice" for a sent or accepted one, "Resend quote" for an expired one. "Edit" stays beside it, and the "More" menu holds the rest.
+
 A client's answer applies to the version of the quote they saw. If you change the quote while their page is open, accepting or declining is refused and the page reloads the new version. A declined or dismissed quote cannot be turned into an invoice.
 
 ## Invoice layout
 
-Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components/invoice`). The admin invoice page, the public page at `/i/<token>` and the PDF draw the same document, and "Print" on either page opens the browser's print dialog with the invoice number as the PDF name.
+Invoices use the quote's layout and styles (`InvoiceDocument` in `src/components/invoice`). The admin invoice page, the public page at `/i/<token>` and the PDF draw the same document. "Print" on the admin page and "Download PDF" on the public page open the browser's print dialog with the invoice number as the PDF name.
+
+## Public pages
+
+The bar above a public invoice says where the invoice stands: the due date and the days left, "Due today", the days overdue, "Paid on" with the date, or "Void". It counts days in the business time zone. An unpaid invoice also shows the amount due and, when it has a payment link, "Pay online". While a quote is sent, its bar shows the total with "Accept" and "Decline". On a phone both of those bars stick to the bottom of the screen. A converted quote shows "View invoice" once its invoice is sent, and drops it if the invoice is void. Neither bar prints.
 
 An invoice has no show and hide switches. A part with no value is left out: tax when the rate is 0, the discount when there is none, and how to pay when there is no payment link, instructions or bank details. A paid invoice shows "Paid on" and the paid date, or "Paid" when the date was not recorded, and drops the payment link. A void invoice shows "Void" and drops how to pay. An invoice with an advance shows the advance and the amount still due.
 
 ## Writing and paying invoices
 
-A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved.
+A draft opens in an editor with the form on the left and the invoice on the right. Below the `lg` breakpoint the two become Edit and Preview tabs. The preview redraws on every change. Lines whose quantity or price does not parse yet are left out of it, and a message above it gives the first problem that would stop a save. "Add from a service" adds a line from an active one-time service: its name, its description as the details, its price, its minimum quantity and its taxable flag. The invoice keeps its own copy, so a later change to the service does not reach it. Leaving the page with unsaved changes asks first, and the status buttons stay disabled until the draft is saved. The client picker has a "New client" item, and buttons under the due date set it to the issue date or 7, 14 or 30 days after.
+
+A saved draft has "Send to client" as its primary button, and a sent or overdue invoice has "Mark as paid" with "Resend" beside it. "Print", "Duplicate" and "Void" are in the "More" menu. The daily job marks invoices overdue, so the page has no button for it.
 
 "Mark as paid" asks for the date the money arrived (today by default), the method and an optional reference. The date cannot be before the issue date or after today. The admin invoice page shows all three in a Payment card. "Undo paid" moves the invoice back to sent and clears them.
 
@@ -170,9 +180,9 @@ A request that runs no script, such as `curl` or an email scanner, records nothi
 
 The first view also sends a push, such as "INV-2026-0007 was opened by Acme", to at most 5 subscribed devices, newest first. It runs after the response, so a push failure does not affect the count. Devices the push service reports as gone are deleted. Nothing is sent without both VAPID keys.
 
-The admin invoice page has a Timeline card and the quote page an Activity card. Each lists the record's events and its emails with their Resend status (sent, delivered, bounced, marked as spam or failed), newest first, with times in UTC. Delivery statuses arrive through the Resend webhook. The invoice and quote lists have a "Last viewed" column, hidden until you turn it on under View. `get_invoice` and `get_quote` return the same timeline.
+The admin invoice page has a Timeline card and the quote page an Activity card. Each lists the record's events and its emails with their Resend status (sent, delivered, bounced, marked as spam or failed), newest first. Times in the admin and the lead summary use the time zone set under Settings, General. Delivery statuses arrive through the Resend webhook. The invoice and quote lists have a "Last viewed" column, hidden until you turn it on under View. `get_invoice` and `get_quote` return the same timeline, with times in UTC.
 
-A client page shows one row of totals for each currency the client has invoices in. Billed counts invoices that are not draft or void. Paid counts paid invoices in full plus paid advances on sent and overdue ones. Outstanding is billed minus paid. Average days to pay runs from the issue date to the paid date, over paid invoices with a recorded date, and shows how many it counted. `get_client` returns the same totals when the key can read invoices.
+A client page shows one row of totals for each currency the client has invoices in. Billed counts invoices that are not draft or void. Paid counts paid invoices in full plus paid advances on sent and overdue ones. Outstanding is billed minus paid. Average days to pay runs from the issue date to the paid date, over paid invoices with a recorded date, and shows how many it counted. `get_client` returns the same totals when the key can read invoices. The page also lists the client's recurring schedules, and starts a new invoice or quote with the client chosen. The client list shows what each client owes in the base currency and the issue date of their latest invoice that is not draft or void.
 
 ## Saving leads
 
@@ -235,7 +245,7 @@ Each send writes an `email_log` row with status `pending` before the request, th
 
 ### Automatic reminders
 
-The daily job (03:30 UTC) first marks every `sent` invoice whose due date is before today as `overdue`. This always runs. It then emails clients about unpaid invoices when "Send automatic reminders" is on in settings, which is off by default. The rules:
+The daily job (03:30 UTC) first marks every `sent` invoice whose due date is before today as `overdue`. Today, here and everywhere else, is the date in the time zone set under Settings, General. This always runs. It then emails clients about unpaid invoices when "Send automatic reminders" is on in settings, which is off by default. The rules:
 
 - `due_soon`: a `sent` invoice due today or within the next 3 days.
 - `overdue_3`: an `overdue` invoice 3 to 9 days past due.
@@ -249,7 +259,7 @@ Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `
 
 ### Recurring invoices
 
-`/admin/recurring` holds schedules: a client, line items, an interval (weekly, monthly, quarterly or yearly), the next run date and an "auto send" switch. After the reminders, the daily job creates one invoice for each active schedule whose next run date is today or earlier. The issue date is today and the due date is today plus the "Payment term (days)" setting. The tax rate and currency come from settings at run time.
+`/admin/recurring` holds schedules: a client, line items, an interval (weekly, monthly, quarterly or yearly), the next run date and an "auto send" switch. After the reminders, the daily job creates one invoice for each active schedule whose next run date is today or earlier. The issue date is today and the due date is today plus the "Payment term (days)" setting. The tax rate and currency come from settings at run time. A schedule ends never, on a date, or after a number of runs, and an ended one shows "Ended". The editor previews the next three run dates with the amount, and "Add from a service" copies the name, price, minimum quantity and taxable flag of a service billed at the schedule's interval into a line.
 
 The invoice, its lines, the invoice number and the new run date are written in one D1 batch that applies only while the schedule still has the run date the job read, so a repeated run cannot create a second invoice for a period. If several periods were missed, the job creates one invoice and moves the run date to the first date after today. Month steps clamp to the last day of a shorter month and do not return to the original day afterwards.
 

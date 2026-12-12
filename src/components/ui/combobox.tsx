@@ -45,6 +45,7 @@ function ComboboxInput({
           size="icon-xs"
           variant="ghost"
           render={<ComboboxTrigger />}
+          aria-label="Show options"
           data-slot="input-group-button"
           className="data-pressed:bg-transparent"
           disabled={disabled}

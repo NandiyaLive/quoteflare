@@ -19,6 +19,8 @@ import { priceSelections } from '#/lib/calculator'
 import { displayOf, type DisplayCurrency } from '#/lib/currencies'
 import { formatMinor, minorToDecimal } from '#/lib/decimal'
 import { addDays } from '#/lib/invoices'
+import { localToday } from '#/lib/leads'
+import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { createId, createPublicToken, isPublicToken } from '#/lib/id'
 import {
   totalsFor,
@@ -124,6 +126,7 @@ export async function submitQuote(
       number: quoteNumberSql,
       contactName: request.name,
       contactEmail: request.email,
+      contactPhone: request.phone,
       message: request.message,
       selection: requested,
       breakdown,
@@ -243,6 +246,8 @@ export async function createQuote(
       id,
       number: quoteNumberSql,
       ...documentFields(input),
+      validUntil: input.validUntil || null,
+      validUntilFixed: input.validUntil !== '',
       selection: [],
       breakdown,
       taxRateBps: business.taxRateBps,
@@ -288,6 +293,7 @@ export async function duplicateQuote(
       contactName: source.contactName,
       contactEmail: source.contactEmail,
       contactCompany: source.contactCompany,
+      contactPhone: source.contactPhone,
       message: source.message,
       projectTitle: source.projectTitle,
       projectSubtitle: source.projectSubtitle,
@@ -435,6 +441,10 @@ export async function convertQuoteToInvoice(
   const items = convertedInvoiceItems(quote.breakdown)
   const number = invoiceNumberSql(today)
 
+  // The quote's phone goes to a new client, or to a client that has none. A
+  // phone the client already has is kept.
+  const phone = quote.contactPhone.trim()
+
   try {
     await batch(db, [
       ...(client
@@ -444,8 +454,17 @@ export async function convertQuoteToInvoice(
               id: clientId,
               name: quote.contactName,
               email: quote.contactEmail,
+              phone,
             }),
           ]),
+      ...(client && phone && !client.phone.trim()
+        ? [
+            db
+              .update(clients)
+              .set({ phone })
+              .where(and(eq(clients.id, client.id), eq(clients.phone, ''))),
+          ]
+        : []),
       db.insert(invoices).values({
         id: invoiceId,
         number,
@@ -571,8 +590,9 @@ export type MarkSentResult =
 
 /**
  * Opens the quote to the client: it gets a public token, a validity date and
- * the `sent` status. Call it after the email left, so a failed send changes
- * nothing.
+ * the `sent` status. A date the owner chose is kept. Otherwise the quote is
+ * valid for `validityDays` from `today`. Call it after the email left, so a
+ * failed send changes nothing.
  */
 export async function markQuoteSent(
   db: Db,
@@ -581,13 +601,13 @@ export async function markQuoteSent(
   validityDays: number,
 ): Promise<MarkSentResult> {
   const token = createPublicToken()
-  const validUntil = addDays(today, validityDays)
+  const counted = addDays(today, validityDays)
   const [row] = await db
     .update(quotes)
     .set({
       status: 'sent',
       publicToken: sql`coalesce(${quotes.publicToken}, ${token})`,
-      validUntil,
+      validUntil: sql`case when ${quotes.validUntilFixed} then ${quotes.validUntil} else ${counted} end`,
       sentAt: new Date().toISOString(),
       respondedAt: null,
     })
@@ -597,12 +617,13 @@ export async function markQuoteSent(
         inArray(quotes.status, [...SENDABLE_QUOTE_STATUSES]),
       ),
     )
-    .returning({ token: quotes.publicToken })
-  if (!row?.token) {
+    .returning({ token: quotes.publicToken, validUntil: quotes.validUntil })
+  if (!row?.token || !row.validUntil) {
     return { ok: false, error: 'This quote can no longer be sent.' }
   }
+  const { token: publicToken, validUntil } = row
   await logQuoteEvent(db, quoteId, 'sent', `Valid until ${validUntil}`)
-  return { ok: true, token: row.token, validUntil }
+  return { ok: true, token: publicToken, validUntil }
 }
 
 export type PublicQuote = {
@@ -620,6 +641,8 @@ export type PublicQuote = {
      * kept. Null when the date is hidden.
      */
     sentAt: string | null
+    /** `sentAt` as a `YYYY-MM-DD` date in the business time zone. */
+    date: string | null
     validUntil: string | null
     taxRateBps: number
     currency: string
@@ -636,6 +659,11 @@ export type PublicQuote = {
   contactName: string
   breakdown: PricingBreakdown
   business: ReturnType<typeof quoteBusiness>
+  /**
+   * The public token of the invoice made from a converted quote. Null until
+   * that invoice is sent, and again once it is void.
+   */
+  invoiceToken: string | null
 }
 
 const isLapsed = (
@@ -686,9 +714,10 @@ const withoutDetails = (lines: PricedLine[]) =>
  */
 async function toPublicQuote(
   quote: typeof quotes.$inferSelect & { breakdown: PricingBreakdown },
-  businessRow: (BusinessRow & { taxRateBps: number }) | undefined,
+  businessRow:
+    (BusinessRow & { taxRateBps: number; timeZone: string }) | undefined,
   today: string,
-): Promise<PublicQuote> {
+): Promise<Omit<PublicQuote, 'invoiceToken'>> {
   const sections = quoteSections(quote.sections)
   const business = quoteBusiness(businessRow)
   const lines = (items: PricedLine[]) =>
@@ -736,6 +765,13 @@ async function toPublicQuote(
   return {
     quote: {
       ...content,
+      // The day the document is dated, in the business time zone.
+      date:
+        content.sentAt &&
+        localToday(
+          new Date(content.sentAt),
+          businessRow?.timeZone ?? DEFAULT_TIME_ZONE,
+        ),
       // The daily job flips lapsed quotes to `expired`; until it runs, the
       // page must not let the client accept one.
       status: isLapsed(quote, today)
@@ -772,12 +808,33 @@ export async function getPublicQuote(
   if (!isPublicToken(token)) return null
   const quote = await findPublicQuoteRow(db, token)
   if (!quote?.breakdown) return null
-  return toPublicQuote(
+  const view = await toPublicQuote(
     { ...quote, breakdown: quote.breakdown },
     await db.query.settings.findFirst(),
     today,
   )
+  return {
+    ...view,
+    invoiceToken:
+      quote.status === 'converted'
+        ? await publicInvoiceToken(db, quote.id)
+        : null,
+  }
 }
+
+const publicInvoiceToken = async (db: Db, quoteId: string) =>
+  (
+    await db
+      .select({ token: schema.invoices.publicToken })
+      .from(schema.invoices)
+      .where(
+        and(
+          eq(schema.invoices.sourceQuoteId, quoteId),
+          inArray(schema.invoices.status, ['sent', 'overdue', 'paid']),
+        ),
+      )
+      .limit(1)
+  )[0]?.token ?? null
 
 export type RespondResult =
   | { ok: true; id: string; status: 'accepted' | 'declined' }
@@ -956,17 +1013,66 @@ export async function saveQuoteNote(
 export async function saveQuoteEdit(
   db: Db,
   edit: QuoteEditInput,
+  now = new Date(),
 ): Promise<SaveQuoteEditResult> {
   const found = await findEditableQuote(db, edit.id)
   if (!found.ok) return found
+  const validity = await validityEdit(db, found.quote, edit.validUntil, now)
+  if (!validity.ok) return validity
   const taxRateBps = await quoteTaxRate(db, found.quote)
   return writeQuoteEdit(
     db,
     found.quote,
     buildQuoteBreakdown(edit.items, edit.discount, taxRateBps),
     taxRateBps,
-    documentFields(edit),
+    { ...documentFields(edit), ...validity.columns },
   )
+}
+
+/**
+ * What the editor's "Valid until" field changes. A date is stored as the
+ * owner's own. Clearing one on a sent quote goes back to counting from the day
+ * it was sent, and an unsent quote has no date until then.
+ */
+async function validityEdit(
+  db: Db,
+  quote: {
+    validUntil: string | null
+    validUntilFixed: boolean
+    sentAt: string | null
+  },
+  chosen: string,
+  now: Date,
+): Promise<
+  | {
+      ok: true
+      columns: { validUntil?: string | null; validUntilFixed?: boolean }
+    }
+  | { ok: false; error: string }
+> {
+  if (!chosen && !quote.validUntilFixed) return { ok: true, columns: {} }
+  // The stored date may be saved again after it has passed.
+  if (quote.validUntilFixed && chosen === quote.validUntil) {
+    return { ok: true, columns: {} }
+  }
+  const settings = await db.query.settings.findFirst()
+  const timeZone = settings?.timeZone ?? DEFAULT_TIME_ZONE
+  if (chosen) {
+    if (chosen < localToday(now, timeZone)) {
+      return { ok: false, error: 'Valid until cannot be in the past.' }
+    }
+    return {
+      ok: true,
+      columns: { validUntil: chosen, validUntilFixed: true },
+    }
+  }
+  const validUntil = quote.sentAt
+    ? addDays(
+        localToday(new Date(quote.sentAt), timeZone),
+        settings?.quoteValidityDays ?? 30,
+      )
+    : null
+  return { ok: true, columns: { validUntil, validUntilFixed: false } }
 }
 
 /**
@@ -1016,7 +1122,12 @@ async function writeQuoteEdit(
   quote: { id: string; total: number; currency: string },
   breakdown: PricingBreakdown,
   taxRateBps: number,
-  fields: Partial<ReturnType<typeof documentFields>>,
+  fields: Partial<
+    ReturnType<typeof documentFields> & {
+      validUntil: string | null
+      validUntilFixed: boolean
+    }
+  >,
 ): Promise<SaveQuoteEditResult> {
   const changed = breakdown.total !== quote.total
   await batch(db, [

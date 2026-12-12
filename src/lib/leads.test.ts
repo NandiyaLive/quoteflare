@@ -11,7 +11,7 @@ import {
 } from './leads'
 import type { LeadAction, LeadState } from './leads'
 
-const settings = { leadMaxFollowUps: 2 }
+const settings = { leadMaxFollowUps: 2, timeZone: 'Asia/Colombo' }
 const today = '2026-11-16'
 const now = new Date('2026-11-16T05:00:00Z')
 
@@ -50,26 +50,26 @@ describe('addDays and localToday', () => {
 describe('defaultNextActionOn', () => {
   // Asia/Colombo is UTC+5:30.
   it('is today before 12:00 local', () => {
-    expect(defaultNextActionOn(new Date('2026-11-16T06:29:00Z'))).toBe(
-      '2026-11-16',
-    )
+    expect(
+      defaultNextActionOn(new Date('2026-11-16T06:29:00Z'), 'Asia/Colombo'),
+    ).toBe('2026-11-16')
   })
 
   it('is tomorrow from 12:00 local', () => {
-    expect(defaultNextActionOn(new Date('2026-11-16T06:30:00Z'))).toBe(
-      '2026-11-17',
-    )
+    expect(
+      defaultNextActionOn(new Date('2026-11-16T06:30:00Z'), 'Asia/Colombo'),
+    ).toBe('2026-11-17')
   })
 
   it('uses the local date, not the UTC date', () => {
     // 23:00 UTC on the 15th is 04:30 on the 16th in Colombo.
-    expect(defaultNextActionOn(new Date('2026-11-15T23:00:00Z'))).toBe(
-      '2026-11-16',
-    )
+    expect(
+      defaultNextActionOn(new Date('2026-11-15T23:00:00Z'), 'Asia/Colombo'),
+    ).toBe('2026-11-16')
     // 20:00 UTC on the 15th is 01:30 on the 16th, still before noon.
-    expect(defaultNextActionOn(new Date('2026-11-15T20:00:00Z'))).toBe(
-      '2026-11-16',
-    )
+    expect(
+      defaultNextActionOn(new Date('2026-11-15T20:00:00Z'), 'Asia/Colombo'),
+    ).toBe('2026-11-16')
   })
 
   it('treats midnight as before noon', () => {
@@ -390,8 +390,8 @@ describe('shouldOfferClose', () => {
     ).toBe(true)
   })
 
-  it('is false for replied, won and closed leads', () => {
-    for (const status of ['replied', 'won', 'closed'] as const) {
+  it('is false for saved, replied, won and closed leads', () => {
+    for (const status of ['saved', 'replied', 'won', 'closed'] as const) {
       expect(shouldOfferClose(lead({ status, followUps: 5 }), settings)).toBe(
         false,
       )

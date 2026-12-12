@@ -285,6 +285,7 @@ export const leadTools = [
       name: z.string().describe("The client's name."),
       company: z.string().optional(),
       email: z.string().optional(),
+      phone: z.string().optional().describe('Free text, up to 40 characters.'),
       address: z.string().optional(),
       notes: z.string().optional(),
     }),

@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { formatDate } from '@/lib/format'
+import { useTimeZone } from '@/components/common/date-text'
+import { formatDay } from '@/lib/format'
+import { localToday } from '#/lib/leads'
 import { formatMinor } from '#/lib/decimal'
 import type { InvoiceAdvance } from '#/lib/invoices'
 import type { InvoiceStatus } from '#/db/schema'
@@ -22,6 +24,7 @@ export function AdvancePaymentCard({
   advance: InvoiceAdvance
 }) {
   const router = useRouter()
+  const timeZone = useTimeZone()
   const [busy, setBusy] = useState(false)
   const canChange = status === 'sent' || status === 'overdue'
   const amount = formatMinor(advance.advanceAmount, currency)
@@ -56,12 +59,12 @@ export function AdvancePaymentCard({
       <CardContent className="flex flex-col gap-3 text-sm">
         <p data-testid="advance-status">
           {advance.paidAt
-            ? `${amount} paid on ${formatDate(advance.paidAt)}.`
+            ? `${amount} paid on ${formatDay(localToday(new Date(advance.paidAt), timeZone))}.`
             : `${amount} is due before the work starts.`}
         </p>
         {canChange ? (
           <Button
-            variant={advance.paidAt ? 'outline' : 'default'}
+            variant="outline"
             disabled={busy}
             onClick={() => void toggle()}
           >

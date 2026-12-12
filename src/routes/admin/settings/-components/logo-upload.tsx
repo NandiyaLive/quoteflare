@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { Button } from '@/components/ui/button'
 import {
   Card,
   CardContent,
@@ -15,63 +14,81 @@ import { uploadLogo } from '#/server/settings-actions'
 import { toast } from 'sonner'
 import { describeFailure } from '#/lib/action-errors'
 
+/** A `data:` URL, because the site's CSP blocks `blob:` images. */
+const asDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+
 export function LogoUpload({ logoKey }: { logoKey: string | null }) {
   const router = useRouter()
-  const [uploading, setUploading] = useState(false)
+  /** The chosen file, shown while it uploads. */
+  const [preview, setPreview] = useState<string | null>(null)
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = e.currentTarget
-    const body = new FormData(form)
-    const file = body.get('logo')
-    if (!(file instanceof File) || file.size === 0) {
-      toast.error('Choose a logo file to upload.')
-      return
-    }
-    setUploading(true)
+  async function upload(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    if (!file) return
     try {
+      setPreview(await asDataUrl(file))
+      const body = new FormData()
+      body.set('logo', file)
       const result = await uploadLogo({ data: body })
       if (!result.ok) {
         toast.error(result.error)
         return
       }
       toast.success('Logo uploaded.')
-      form.reset()
       await router.invalidate()
     } catch (error) {
       console.error(error)
       toast.error(describeFailure(error, 'The upload failed. Try again.'))
     } finally {
-      setUploading(false)
+      setPreview(null)
+      // So the same file can be chosen again.
+      input.value = ''
     }
   }
+
+  const shown =
+    preview ?? (logoKey ? `/files/logo?v=${encodeURIComponent(logoKey)}` : null)
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Logo</CardTitle>
-        <CardDescription>Shown on your invoices.</CardDescription>
+        <CardDescription>
+          Shown on your invoices, quotes and estimate PDFs, and at the top of
+          the public calculator.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {logoKey ? (
+        {shown ? (
           <img
-            src={`/files/logo?v=${encodeURIComponent(logoKey)}`}
-            alt="Current logo"
+            src={shown}
+            alt={preview ? 'Chosen logo' : 'Current logo'}
             className="max-h-24 w-fit rounded-md border bg-muted p-2"
           />
         ) : (
           <p className="text-sm text-muted-foreground">No logo uploaded yet.</p>
         )}
-        <form onSubmit={onSubmit} className="flex flex-col gap-3">
-          <Field>
-            <FieldLabel htmlFor="logo">Upload a new logo</FieldLabel>
-            <Input id="logo" name="logo" type="file" accept={LOGO_ACCEPT} />
-            <FieldDescription>PNG, JPG or SVG, 1 MB maximum.</FieldDescription>
-          </Field>
-          <Button type="submit" disabled={uploading} className="w-fit">
-            {uploading ? 'Uploading...' : 'Upload logo'}
-          </Button>
-        </form>
+        <Field>
+          <FieldLabel htmlFor="logo">Upload a new logo</FieldLabel>
+          <Input
+            id="logo"
+            type="file"
+            accept={LOGO_ACCEPT}
+            disabled={preview !== null}
+            onChange={(e) => void upload(e.currentTarget)}
+          />
+          <FieldDescription>
+            {preview
+              ? 'Uploading...'
+              : 'PNG, JPG or SVG, 1 MB maximum. It uploads as soon as you choose it.'}
+          </FieldDescription>
+        </Field>
       </CardContent>
     </Card>
   )

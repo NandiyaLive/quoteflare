@@ -18,14 +18,16 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { formatDate } from '@/lib/format'
+import { Day, useToday } from '@/components/common/date-text'
 import { ConvertedAmount } from '@/components/common/converted-amount'
 import { formatMinor } from '#/lib/decimal'
-import { QUOTE_STATUS_LABELS, quotesToCsv } from '#/lib/quotes'
+import { isNewRequest, QUOTE_STATUS_LABELS, quotesToCsv } from '#/lib/quotes'
 import type { QuoteRow } from '#/server/quotes'
 import { QuoteStatusBadge } from './-components/quote-status-badge'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/quotes/')({
+  head: () => adminHead('Quotes'),
   loader: () => getQuotes({ data: { status: 'all' } }),
   component: QuotesPage,
 })
@@ -33,6 +35,7 @@ export const Route = createFileRoute('/admin/quotes/')({
 function QuotesPage() {
   const quotes = Route.useLoaderData()
   const router = useRouter()
+  const today = useToday()
   const { confirm, dialog } = useConfirm()
 
   const counts = useMemo(() => {
@@ -41,6 +44,11 @@ function QuotesPage() {
       result[quote.status] = (result[quote.status] ?? 0) + 1
     return result
   }, [quotes])
+  // The same requests as the dashboard's New quotes card.
+  const newRequests = useMemo(
+    () => quotes.filter(isNewRequest).length,
+    [quotes],
+  )
 
   const exportCsv = () => {
     const blob = new Blob([quotesToCsv(quotes)], {
@@ -49,7 +57,7 @@ function QuotesPage() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `quotes-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `quotes-${today}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -92,6 +100,26 @@ function QuotesPage() {
         ),
       },
       {
+        id: 'number',
+        accessorFn: (quote) => quote.number ?? '',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Quote" />
+        ),
+        cell: ({ row }) =>
+          row.original.number ? (
+            <Link
+              to="/admin/quotes/$quoteId"
+              params={{ quoteId: row.original.id }}
+              className="font-medium tabular-nums underline-offset-4 hover:underline"
+            >
+              {row.original.number}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">Not numbered</span>
+          ),
+        meta: { label: 'Quote' },
+      },
+      {
         id: 'contact',
         accessorFn: (quote) =>
           `${quote.contactName} ${quote.contactEmail} ${quote.number ?? ''}`,
@@ -108,8 +136,6 @@ function QuotesPage() {
               {row.original.contactName}
             </Link>
             <div className="text-muted-foreground">
-              {row.original.number ? `${row.original.number} · ` : ''}
-              {row.original.source === 'admin' ? 'Created by you · ' : ''}
               {row.original.contactEmail}
             </div>
           </>
@@ -123,13 +149,23 @@ function QuotesPage() {
         enableColumnFilter: true,
       },
       {
+        id: 'source',
+        accessorFn: (quote) => quote.source,
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Source" />
+        ),
+        cell: ({ row }) =>
+          row.original.source === 'admin' ? 'Created by you' : 'Calculator',
+        meta: { label: 'Source' },
+      },
+      {
         id: 'received',
         accessorFn: (quote) => new Date(quote.createdAt).getTime(),
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Received" />
         ),
-        cell: ({ row }) =>
-          formatDate(row.original.createdAt, { month: 'short' }),
+        cell: ({ row }) => <Day at={row.original.createdAt} />,
         meta: { label: 'Received' },
       },
       {
@@ -160,7 +196,7 @@ function QuotesPage() {
           <DataTableColumnHeader
             column={column}
             label="Total"
-            className="justify-end"
+            className="ms-auto -me-2"
           />
         ),
         cell: ({ row }) => (
@@ -218,8 +254,8 @@ function QuotesPage() {
       <PageHeader
         title="Quotes"
         description={
-          counts.new
-            ? `${counts.new} new ${counts.new === 1 ? 'request' : 'requests'} waiting.`
+          newRequests
+            ? `${newRequests} new ${newRequests === 1 ? 'request' : 'requests'} waiting.`
             : 'Requests from the calculator and quotes you create.'
         }
       >
@@ -236,7 +272,21 @@ function QuotesPage() {
           Export CSV
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No quotes yet. Requests from the calculator appear here.</p>
+            <Button
+              nativeButton={false}
+              render={<Link to="/admin/quotes/new" />}
+            >
+              <PlusIcon data-icon="inline-start" />
+              New quote
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table}>
           <Subscribe
             source={table.store}

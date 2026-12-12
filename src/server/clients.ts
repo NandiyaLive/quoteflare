@@ -8,6 +8,7 @@ import {
   type ClientFormValues,
 } from '#/lib/clients'
 import { computeInvoiceTotals } from '#/lib/invoices'
+import { DEFAULT_CURRENCY } from '#/lib/settings'
 import { groupBy } from '#/lib/utils'
 import { createId } from '#/lib/id'
 
@@ -76,15 +77,15 @@ export async function listClientInvoices(db: Db, clientId: string) {
     .orderBy(desc(invoices.issueDate), desc(invoices.number))
 }
 
-/** What the client was billed, paid and owes, per currency. */
-export async function getClientTotals(
-  db: Db,
-  clientId: string,
-): Promise<ClientCurrencyTotals[]> {
+/** Every invoice with its total, or only those of one client. */
+async function loadTotalsInvoices(db: Db, clientId?: string) {
+  const where =
+    clientId === undefined ? undefined : eq(invoices.clientId, clientId)
   const [rows, items] = await Promise.all([
     db
       .select({
         id: invoices.id,
+        clientId: invoices.clientId,
         currency: invoices.currency,
         status: invoices.status,
         issueDate: invoices.issueDate,
@@ -95,7 +96,7 @@ export async function getClientTotals(
         advancePaidAt: invoices.advancePaidAt,
       })
       .from(invoices)
-      .where(eq(invoices.clientId, clientId)),
+      .where(where),
     db
       .select({
         invoiceId: invoiceItems.invoiceId,
@@ -105,20 +106,59 @@ export async function getClientTotals(
       })
       .from(invoiceItems)
       .innerJoin(invoices, eq(invoices.id, invoiceItems.invoiceId))
-      .where(eq(invoices.clientId, clientId)),
+      .where(where),
   ])
   const byInvoice = groupBy(items, (item) => item.invoiceId)
-  return summarizeClientInvoices(
-    rows.map((row) => ({
-      ...row,
-      total: computeInvoiceTotals(
-        byInvoice.get(row.id) ?? [],
-        row.taxRateBps,
-        row.discount,
-      ).total,
-    })),
-  )
+  return rows.map((row) => ({
+    ...row,
+    total: computeInvoiceTotals(
+      byInvoice.get(row.id) ?? [],
+      row.taxRateBps,
+      row.discount,
+    ).total,
+  }))
 }
+
+/** What the client was billed, paid and owes, per currency. */
+export async function getClientTotals(
+  db: Db,
+  clientId: string,
+): Promise<ClientCurrencyTotals[]> {
+  return summarizeClientInvoices(await loadTotalsInvoices(db, clientId))
+}
+
+/**
+ * Every client for the list page, with what they owe in the base currency and
+ * the issue date of their latest invoice that is not draft or void.
+ */
+export async function listClientRows(db: Db, filter: ClientFilter) {
+  const [rows, all, settings] = await Promise.all([
+    listClients(db, filter),
+    loadTotalsInvoices(db),
+    db.query.settings.findFirst({ columns: { currency: true } }),
+  ])
+  const currency = settings?.currency ?? DEFAULT_CURRENCY
+  const byClient = groupBy(all, (invoice) => invoice.clientId)
+  return rows.map((client) => {
+    const own = byClient.get(client.id) ?? []
+    const sums = summarizeClientInvoices(own).find(
+      (totals) => totals.currency === currency,
+    )
+    return {
+      ...client,
+      currency,
+      outstanding: sums?.outstanding ?? 0,
+      lastInvoiceDate:
+        own
+          .filter((i) => i.status !== 'draft' && i.status !== 'void')
+          .map((i) => i.issueDate)
+          .sort()
+          .at(-1) ?? null,
+    }
+  })
+}
+
+export type ClientListRow = Awaited<ReturnType<typeof listClientRows>>[number]
 
 export type ClientInvoiceRow = Awaited<
   ReturnType<typeof listClientInvoices>

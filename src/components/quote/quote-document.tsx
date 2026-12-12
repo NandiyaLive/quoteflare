@@ -36,6 +36,8 @@ type QuoteDocumentProps = {
   quote: QuoteDocumentQuote
   sections: QuoteSections
   breakdown: PricingBreakdown
+  /** The calculator prints its estimate in the quote layout. */
+  title?: 'Quote' | 'Estimate'
 }
 
 const SUFFIXES: Record<PricedLine['billing'], string> = {
@@ -78,6 +80,7 @@ export function QuoteDocument({
   quote,
   sections,
   breakdown,
+  title = 'Quote',
 }: QuoteDocumentProps) {
   const { currency, display } = quote
   const money = moneyIn(currency, display)
@@ -104,7 +107,7 @@ export function QuoteDocument({
   const signer = [business.signerName, business.name].filter(Boolean).join(', ')
 
   return (
-    <div data-doc="quote">
+    <div data-doc={title.toLowerCase()}>
       <header className="doc-header">
         <div className="doc-from">
           {showLogo && (
@@ -115,30 +118,33 @@ export function QuoteDocument({
           {address && <span className="doc-address">{address}</span>}
         </div>
         <div className="doc-title">
-          <h1>Quote</h1>
+          <h1>{title}</h1>
           {quote.number && <p className="doc-mono">#{quote.number}</p>}
         </div>
       </header>
 
       <section className="doc-meta">
-        <div>
-          <h3>Prepared for</h3>
-          <p>
-            {quote.clientName}
-            {clientCompany && (
-              <>
-                <br />
-                {clientCompany}
-              </>
-            )}
-            {clientEmail && (
-              <>
-                <br />
-                {clientEmail}
-              </>
-            )}
-          </p>
-        </div>
+        {/* A visitor may print an estimate without typing a name. */}
+        {(title === 'Quote' || quote.clientName) && (
+          <div>
+            <h3>Prepared for</h3>
+            <p>
+              {quote.clientName}
+              {clientCompany && (
+                <>
+                  <br />
+                  {clientCompany}
+                </>
+              )}
+              {clientEmail && (
+                <>
+                  <br />
+                  {clientEmail}
+                </>
+              )}
+            </p>
+          </div>
+        )}
         {showProject && (
           <div>
             <h3>Project</h3>
@@ -228,7 +234,7 @@ export function QuoteDocument({
         {display && (
           <p className="doc-note">
             Shown in {display.currency} at 1 {currency} = {display.rate}{' '}
-            {display.currency}. The quote total is{' '}
+            {display.currency}. The {title.toLowerCase()} total is{' '}
             {formatMinor(breakdown.total, currency)}.
           </p>
         )}

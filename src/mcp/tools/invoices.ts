@@ -1,3 +1,4 @@
+import { loadToday } from '#/server/settings'
 import { z } from 'zod'
 import { invoiceStatuses, paymentMethods } from '#/db/schema'
 import { displayOf } from '#/lib/currencies'
@@ -15,7 +16,6 @@ import {
   isInvoiceOverdue,
   paymentOf,
   toInvoiceFormValues,
-  toIsoDate,
   type InvoiceData,
 } from '#/lib/invoices'
 import { filterInvoices, paginate } from '#/lib/list-filters'
@@ -274,7 +274,7 @@ export const invoiceTools = [
       ...pageShape,
     }),
     run: async ({ db, urls, now }, input) => {
-      const today = toIsoDate(now())
+      const today = await loadToday(db, now())
       const { rows, ...page } = paginate(
         filterInvoices(await listInvoices(db), input, today),
         input,
@@ -531,7 +531,7 @@ export const invoiceTools = [
       unwrap(
         await changeInvoiceStatus(context.db, id, status, {
           payment: paymentOf(change),
-          today: toIsoDate(context.now()),
+          today: await loadToday(context.db, context.now()),
         }),
       )
       return written(context, id)

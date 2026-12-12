@@ -1,6 +1,10 @@
+import { useToday } from '@/components/common/date-text'
 import { useState } from 'react'
-import { useRouter } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
+import { CopyIcon, PrinterIcon } from 'lucide-react'
 import { useConfirm } from '@/components/common/confirm-dialog'
+import { MoreMenu } from '@/components/common/more-menu'
+import { useDuplicate } from '@/components/common/use-duplicate'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -29,58 +33,71 @@ import {
 import { paymentMethods, type InvoiceStatus } from '#/db/schema'
 import {
   EMAILABLE_STATUSES,
-  INVOICE_TRANSITIONS,
   MAX_PAYMENT_REFERENCE,
   markPaidChange,
   markPaidFormProblem,
   PAYMENT_METHOD_LABELS,
-  todayIso,
   type MarkPaidForm,
 } from '#/lib/invoices'
 import {
   changeInvoiceStatusAction,
+  duplicateInvoiceAction,
   sendInvoiceEmailAction,
 } from '#/server/invoices-actions'
 import { toast } from 'sonner'
 import { callAction } from '#/lib/action-errors'
 
-const ACTION_LABELS: Record<InvoiceStatus, (from: InvoiceStatus) => string> = {
-  draft: () => 'Back to draft',
-  sent: (from) => (from === 'paid' ? 'Undo paid' : 'Mark as sent'),
-  paid: () => 'Mark as paid',
-  overdue: () => 'Mark as overdue',
-  void: () => 'Void',
-}
-
-const emptyPayment = (): MarkPaidForm => ({
-  paidOn: todayIso(),
+const emptyPayment = (today: string): MarkPaidForm => ({
+  paidOn: today,
   method: '',
   reference: '',
 })
 
-export function InvoiceStatusActions({
+/**
+ * The invoice's actions: one primary button chosen by status, and the rest
+ * beside it or in the "More" menu.
+ */
+export function InvoiceActions({
   invoiceId,
+  number,
   status,
   issueDate,
-  disabled = false,
+  unsaved = false,
+  onPrint,
 }: {
   invoiceId: string
+  number: string
   status: InvoiceStatus
   /** The paid date cannot be before it. */
   issueDate: string
-  disabled?: boolean
+  /** A draft with changes to save first. Saving is then the primary action. */
+  unsaved?: boolean
+  onPrint?: () => void
 }) {
   const router = useRouter()
+  const navigate = useNavigate()
+  const today = useToday()
   const [busy, setBusy] = useState(false)
   const [confirmVoid, setConfirmVoid] = useState(false)
   const [markingPaid, setMarkingPaid] = useState(false)
-  const [payment, setPayment] = useState(emptyPayment)
+  const [payment, setPayment] = useState(() => emptyPayment(today))
   const [paymentError, setPaymentError] = useState<{
     field: keyof MarkPaidForm | 'form'
     message: string
   } | null>(null)
   const invalid = (field: keyof MarkPaidForm) => paymentError?.field === field
   const { confirm, dialog } = useConfirm()
+  const copy = useDuplicate({
+    title: `Duplicate ${number}?`,
+    description:
+      'The copy is a new draft with the next number, issued today. It keeps the client, items, discount, tax, notes, payment link and advance.',
+    duplicate: () => duplicateInvoiceAction({ data: { id: invoiceId, today } }),
+    onCopied: (id) =>
+      navigate({
+        to: '/admin/invoices/$invoiceId',
+        params: { invoiceId: id },
+      }),
+  })
 
   const change = async (next: InvoiceStatus) => {
     setBusy(true)
@@ -88,7 +105,7 @@ export function InvoiceStatusActions({
       const result = await callAction(
         () =>
           changeInvoiceStatusAction({
-            data: { id: invoiceId, status: next, today: todayIso() },
+            data: { id: invoiceId, status: next, today },
           }),
         'Could not update the invoice status. Try again.',
       )
@@ -108,13 +125,12 @@ export function InvoiceStatusActions({
   }
 
   const openMarkPaid = () => {
-    setPayment(emptyPayment())
+    setPayment(emptyPayment(today))
     setPaymentError(null)
     setMarkingPaid(true)
   }
 
   const markPaid = async () => {
-    const today = todayIso()
     const problem = markPaidFormProblem(payment, issueDate, today)
     if (problem) {
       setPaymentError(problem)
@@ -167,37 +183,66 @@ export function InvoiceStatusActions({
     }
   }
 
-  const targets = INVOICE_TRANSITIONS[status]
-  if (targets.length === 0) return null
+  const blocked = busy || copy.busy || unsaved
+  const owed = status === 'sent' || status === 'overdue'
+  // A closed invoice has nothing left to collect, so billing again comes first.
+  const closed = status === 'paid' || status === 'void'
+  const duplicate = {
+    label: 'Duplicate',
+    icon: <CopyIcon />,
+    disabled: blocked,
+    onSelect: () => void copy.run(),
+  }
 
   return (
     <>
       {EMAILABLE_STATUSES.includes(status) && (
         <Button
           type="button"
-          disabled={busy || disabled}
+          variant={status === 'draft' && !unsaved ? 'default' : 'outline'}
+          disabled={blocked}
           onClick={() => void send()}
         >
-          {status === 'draft' ? 'Send to client' : 'Resend to client'}
+          {status === 'draft' ? 'Send to client' : 'Resend'}
         </Button>
       )}
-      {targets.map((target) => (
-        <Button
-          key={target}
-          type="button"
-          variant={target === 'void' ? 'outline' : 'default'}
-          disabled={busy || disabled}
-          onClick={() =>
-            target === 'void'
-              ? setConfirmVoid(true)
-              : target === 'paid'
-                ? openMarkPaid()
-                : void change(target)
-          }
-        >
-          {ACTION_LABELS[target](status)}
+      {owed && (
+        <Button type="button" disabled={blocked} onClick={openMarkPaid}>
+          Mark as paid
         </Button>
-      ))}
+      )}
+      {closed && (
+        <Button type="button" disabled={blocked} onClick={duplicate.onSelect}>
+          <CopyIcon data-icon="inline-start" />
+          Duplicate
+        </Button>
+      )}
+      <MoreMenu
+        items={[
+          status === 'draft' && {
+            label: 'Mark as sent',
+            disabled: blocked,
+            onSelect: () => void change('sent'),
+          },
+          onPrint !== undefined && {
+            label: 'Print',
+            icon: <PrinterIcon />,
+            onSelect: onPrint,
+          },
+          !closed && duplicate,
+          status === 'paid' && {
+            label: 'Undo paid',
+            disabled: blocked,
+            onSelect: () => void change('sent'),
+          },
+          (status === 'draft' || owed) && {
+            label: 'Void',
+            destructive: true,
+            disabled: blocked,
+            onSelect: () => setConfirmVoid(true),
+          },
+        ]}
+      />
       <Dialog open={confirmVoid} onOpenChange={setConfirmVoid}>
         <DialogContent>
           <DialogHeader>
@@ -244,7 +289,7 @@ export function InvoiceStatusActions({
                   id="paid-on"
                   type="date"
                   min={issueDate}
-                  max={todayIso()}
+                  max={today}
                   value={payment.paidOn}
                   aria-invalid={invalid('paidOn')}
                   onChange={(e) =>
@@ -286,7 +331,7 @@ export function InvoiceStatusActions({
               </Field>
               <Field data-invalid={invalid('reference')}>
                 <FieldLabel htmlFor="payment-reference">
-                  Reference, optional
+                  Reference (optional)
                 </FieldLabel>
                 <Input
                   id="payment-reference"
@@ -316,6 +361,7 @@ export function InvoiceStatusActions({
         </DialogContent>
       </Dialog>
       {dialog}
+      {copy.dialog}
     </>
   )
 }

@@ -33,6 +33,7 @@ const values = (name: string, extra: Record<string, string> = {}) =>
     name,
     company: '',
     email: '',
+    phone: '',
     address: '',
     notes: '',
     ...extra,
@@ -42,7 +43,7 @@ const filter = (q = '', status: 'active' | 'archived' | 'all' = 'active') =>
   clientFilterSchema.parse({ q, status })
 
 describe('client validation', () => {
-  const base = { company: '', email: '', address: '', notes: '' }
+  const base = { company: '', email: '', phone: '', address: '', notes: '' }
 
   it('requires a name', () => {
     expect(clientSchema.safeParse({ ...base, name: '  ' }).success).toBe(false)
@@ -56,6 +57,21 @@ describe('client validation', () => {
       clientSchema.safeParse({ ...base, name: 'A', email: 'a@b.co' }).success,
     ).toBe(true)
     expect(clientSchema.safeParse({ ...base, name: 'A' }).success).toBe(true)
+  })
+
+  it('trims a phone and refuses one over 40 characters', () => {
+    expect(
+      clientSchema.parse({ ...base, name: 'A', phone: '  +94 77 123 4567 ' })
+        .phone,
+    ).toBe('+94 77 123 4567')
+    expect(
+      clientSchema.safeParse({ ...base, name: 'A', phone: '1'.repeat(40) })
+        .success,
+    ).toBe(true)
+    expect(
+      clientSchema.safeParse({ ...base, name: 'A', phone: '1'.repeat(41) })
+        .success,
+    ).toBe(false)
   })
 
   it('rejects unknown fields', () => {

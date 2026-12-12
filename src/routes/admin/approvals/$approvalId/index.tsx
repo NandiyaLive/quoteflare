@@ -28,7 +28,9 @@ import {
   rejectApprovalAction,
 } from '#/server/mcp-approvals-actions'
 import { ApprovalStatusBadge } from '../-components/approval-status-badge'
-import { formatMoment } from '#/lib/format'
+import { Moment } from '@/components/common/date-text'
+import { formatDatesInText } from '#/lib/format'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/approvals/$approvalId/')({
   staticData: { breadcrumb: 'Request' },
@@ -37,6 +39,8 @@ export const Route = createFileRoute('/admin/approvals/$approvalId/')({
     if (!approval) throw notFound()
     return { approval, crumb: approval.summary.title }
   },
+  head: ({ loaderData }) =>
+    adminHead(formatDatesInText(loaderData?.crumb ?? 'Request')),
   notFoundComponent: () => (
     <p className="text-muted-foreground">This request does not exist.</p>
   ),
@@ -47,7 +51,9 @@ function Value({ text }: { text: string }) {
   return text === '' ? (
     <span className="text-muted-foreground">None</span>
   ) : (
-    <span className="wrap-break-word whitespace-pre-line">{text}</span>
+    <span className="wrap-break-word whitespace-pre-line">
+      {formatDatesInText(text)}
+    </span>
   )
 }
 
@@ -80,7 +86,7 @@ function ApprovalPage() {
       approve
         ? {
             title: 'Approve this change?',
-            description: `${summary.title}. It runs now, as ${approval.callerKind === 'access' ? 'your Access login' : `the key "${approval.callerName ?? approval.callerKind}"`}. Nothing is emailed by this step.`,
+            description: `${formatDatesInText(summary.title)}. It runs now, as ${approval.callerKind === 'access' ? 'your Access login' : `the key "${approval.callerName ?? approval.callerKind}"`}. Nothing is emailed by this step.`,
             confirmLabel: 'Approve',
             destructive: false,
           }
@@ -114,7 +120,7 @@ function ApprovalPage() {
             Back to approvals
           </BackButton>
         }
-        title={summary.title}
+        title={formatDatesInText(summary.title)}
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
             <ApprovalStatusBadge status={approval.status} />
@@ -142,7 +148,7 @@ function ApprovalPage() {
         <Alert variant="destructive">
           <CircleAlertIcon />
           <AlertTitle>The change was not made</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{formatDatesInText(error)}</AlertDescription>
         </Alert>
       )}
 
@@ -205,17 +211,17 @@ function ApprovalPage() {
               {approval.callerName ?? approval.callerKind}, with{' '}
               <code className="font-mono text-xs">{approval.tool}</code>
             </Detail>
-            <Detail label="Asked (UTC)">
-              {formatMoment(approval.createdAt)}
+            <Detail label="Asked">
+              <Moment at={approval.createdAt} />
             </Detail>
             {pending ? (
-              <Detail label="Expires (UTC)">
-                {formatMoment(approval.expiresAt)}
+              <Detail label="Expires">
+                <Moment at={approval.expiresAt} />
               </Detail>
             ) : (
               approval.decidedAt && (
-                <Detail label="Decided (UTC)">
-                  {formatMoment(approval.decidedAt)}
+                <Detail label="Decided">
+                  <Moment at={approval.decidedAt} />
                 </Detail>
               )
             )}

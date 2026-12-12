@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { settingsSchema } from './settings'
+import { hasPaymentDetails, settingsSchema } from './settings'
 
 const valid = {
   businessName: 'Acme Studio',
@@ -25,6 +25,7 @@ const valid = {
   phone: '+94 77 123 4567',
   signerName: 'Sam Perera',
   quoteTerms: 'Prices are in USD.\nPayment is due in 14 days.',
+  timeZone: 'Asia/Colombo',
 }
 
 const issuesFor = (patch: Record<string, unknown>) => {
@@ -73,6 +74,20 @@ describe('settings schema', () => {
     expect(issuesFor({ businessName: '   ' })).toEqual(['businessName'])
   })
 
+  it.each(['Asia/Colombo', 'Europe/London', 'America/New_York', 'UTC'])(
+    'accepts time zone %j',
+    (timeZone) => {
+      expect(issuesFor({ timeZone })).toEqual([])
+    },
+  )
+
+  it.each(['', 'Mars/Olympus_Mons', 'GMT+5:30', 'asia/colombo '])(
+    'refuses unknown time zone %j',
+    (timeZone) => {
+      expect(issuesFor({ timeZone })).toEqual(['timeZone'])
+    },
+  )
+
   it('accepts an empty email and rejects a malformed one', () => {
     expect(issuesFor({ email: '' })).toEqual([])
     expect(issuesFor({ email: 'not-an-email' })).toEqual(['email'])
@@ -92,4 +107,26 @@ describe('settings schema', () => {
   it('rejects unknown fields', () => {
     expect(issuesFor({ extra: 'x' })).toHaveLength(1)
   })
+})
+
+describe('hasPaymentDetails', () => {
+  const none = {
+    bankName: '',
+    bankBranch: '',
+    bankAccountName: '',
+    bankAccountNumber: '',
+    bankSwiftCode: '',
+    paymentInstructions: ' ',
+  }
+
+  it('is false with no bank details and no instructions', () => {
+    expect(hasPaymentDetails(none)).toBe(false)
+  })
+
+  it.each(Object.keys(none) as (keyof typeof none)[])(
+    'is true once %s is filled in',
+    (key) => {
+      expect(hasPaymentDetails({ ...none, [key]: 'x' })).toBe(true)
+    },
+  )
 })

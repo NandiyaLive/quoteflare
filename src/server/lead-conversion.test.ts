@@ -65,7 +65,14 @@ const getLead = async (id: string) =>
 const clientInput = (leadId: string, name = 'Studio X') =>
   leadClientSchema.parse({
     leadId,
-    client: { name, company: '', email: '', address: '', notes: '' },
+    client: {
+      name,
+      company: '',
+      email: '',
+      phone: '',
+      address: '',
+      notes: '',
+    },
   })
 
 const quoteInput = (leadId?: string) =>
@@ -95,6 +102,7 @@ describe('leadClientPrefill', () => {
       name: 'Studio X',
       company: '',
       email: '',
+      phone: '',
       address: '',
       notes:
         'Lead from Instagram: https://www.instagram.com/studio_x/\n\nWedding photographer',

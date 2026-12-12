@@ -378,6 +378,117 @@ describe('runRecurringSchedules', () => {
   })
 })
 
+describe('schedule ends', () => {
+  const day = (date: string) => new Date(`${date}T03:30:00Z`)
+
+  it('counts each invoice a schedule makes', async () => {
+    const schedule = await addSchedule('2026-06-15')
+    expect((await scheduleOf(schedule.id)).runCount).toBe(0)
+    await runRecurringSchedules(db, deps(), now)
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      runCount: 1,
+      active: true,
+    })
+  })
+
+  it('stops a schedule with max_runs 2 after its second invoice', async () => {
+    const schedule = await addSchedule('2026-06-15', { maxRuns: 2 })
+
+    await runRecurringSchedules(db, deps(), day('2026-06-15'))
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      runCount: 1,
+      active: true,
+      nextRunDate: '2026-07-15',
+    })
+
+    await runRecurringSchedules(db, deps(), day('2026-07-15'))
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      runCount: 2,
+      active: false,
+      nextRunDate: '2026-08-15',
+    })
+
+    expect(
+      (await runRecurringSchedules(db, deps(), day('2026-08-15'))).created,
+    ).toBe(0)
+    expect(await allInvoices()).toHaveLength(2)
+  })
+
+  it('counts runs from 0 on a schedule that existed before the limit', async () => {
+    const schedule = await addSchedule('2026-06-15', {
+      maxRuns: 1,
+      runCount: 0,
+    })
+    await runRecurringSchedules(db, deps(), now)
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      runCount: 1,
+      active: false,
+    })
+    expect(await allInvoices()).toHaveLength(1)
+  })
+
+  it('stops a schedule at its end_date', async () => {
+    const schedule = await addSchedule('2026-06-15', {
+      endDate: '2026-07-31',
+    })
+
+    await runRecurringSchedules(db, deps(), day('2026-06-15'))
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      active: true,
+      nextRunDate: '2026-07-15',
+    })
+
+    await runRecurringSchedules(db, deps(), day('2026-07-15'))
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      runCount: 2,
+      active: false,
+      nextRunDate: '2026-08-15',
+    })
+
+    expect(
+      (await runRecurringSchedules(db, deps(), day('2026-08-15'))).created,
+    ).toBe(0)
+    expect(await allInvoices()).toHaveLength(2)
+  })
+
+  it('runs on the end date itself and then stops', async () => {
+    const schedule = await addSchedule('2026-06-15', {
+      endDate: '2026-06-15',
+    })
+    expect((await runRecurringSchedules(db, deps(), now)).created).toBe(1)
+    expect((await scheduleOf(schedule.id)).active).toBe(false)
+  })
+
+  it('stops at whichever end it reaches first', async () => {
+    const byRuns = await addSchedule('2026-06-15', {
+      maxRuns: 1,
+      endDate: '2027-06-15',
+    })
+    const byDate = await addSchedule('2026-06-15', {
+      maxRuns: 10,
+      endDate: '2026-07-01',
+    })
+    await runRecurringSchedules(db, deps(), now)
+    expect((await scheduleOf(byRuns.id)).active).toBe(false)
+    expect((await scheduleOf(byDate.id)).active).toBe(false)
+  })
+
+  it('sets an ended schedule that was resumed inactive without billing it', async () => {
+    const schedule = await addSchedule('2026-06-15', {
+      maxRuns: 2,
+      runCount: 2,
+    })
+    const result = await runRecurringSchedules(db, deps(), now)
+    expect(result.created).toBe(0)
+    expect(await allInvoices()).toHaveLength(0)
+    expect(await scheduleOf(schedule.id)).toMatchObject({
+      active: false,
+      runCount: 2,
+      nextRunDate: '2026-06-15',
+    })
+  })
+})
+
 describe('runDailyJobs', () => {
   it('runs the recurring step', async () => {
     await addSchedule('2026-06-15')

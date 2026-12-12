@@ -6,17 +6,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDate } from '#/lib/format'
+import { Moment } from '@/components/common/date-text'
 import type { McpWriteRow } from '#/server/mcp-writes'
-
-// UTC, so the server and the browser render the same text.
-const moment = (value: string) =>
-  formatDate(value, {
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  })
 
 export function McpWrites({ writes }: { writes: McpWriteRow[] }) {
   return (
@@ -24,7 +15,7 @@ export function McpWrites({ writes }: { writes: McpWriteRow[] }) {
       <div className="flex flex-col gap-1">
         <h2 className="font-semibold">Recent changes by agents</h2>
         <p className="text-sm text-muted-foreground">
-          The last 20 changes that agents made. Times are UTC.
+          The last 20 changes that agents made.
         </p>
       </div>
       {writes.length === 0 ? (
@@ -43,7 +34,7 @@ export function McpWrites({ writes }: { writes: McpWriteRow[] }) {
             {writes.map((write) => (
               <TableRow key={write.id}>
                 <TableCell className="whitespace-nowrap">
-                  {moment(write.createdAt)}
+                  <Moment at={write.createdAt} />
                 </TableCell>
                 <TableCell>{write.callerName ?? write.callerKind}</TableCell>
                 <TableCell>

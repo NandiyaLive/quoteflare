@@ -1,14 +1,9 @@
+import { localToday } from '#/lib/leads'
 import { and, asc, eq, inArray, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import { schema, type Db } from '#/db'
-import { displayOf, moneyWithBase } from '#/lib/currencies'
 import { createId } from '#/lib/id'
-import {
-  addDays,
-  amountDue,
-  computeInvoiceTotals,
-  toIsoDate,
-} from '#/lib/invoices'
+import { addDays, computeInvoiceTotals } from '#/lib/invoices'
 import { groupBy } from '#/lib/utils'
 import {
   MAX_REMINDERS_PER_RUN,
@@ -19,7 +14,7 @@ import {
   type ReminderType,
 } from '#/lib/reminders'
 import { sendEmail } from '#/server/email'
-import { buildInvoiceEmail } from '#/server/invoice-email'
+import { buildInvoiceEmail, invoiceEmailInput } from '#/server/invoice-email'
 import { batch, logInvoiceEvent } from '#/server/invoices'
 
 const { emailLog, invoices, invoiceItems, clients } = schema
@@ -54,7 +49,7 @@ export async function sendDueReminders(
   const settings = await db.query.settings.findFirst()
   if (!settings?.sendReminders) return NONE
 
-  const today = toIsoDate(now)
+  const today = localToday(now, settings.timeZone)
   const horizon = addDays(today, 3)
   const candidateFilter = and(
     inArray(invoices.status, ['sent', 'overdue']),
@@ -163,16 +158,12 @@ export async function sendDueReminders(
       to,
       replyTo: settings.replyToEmail || undefined,
       ...(await buildInvoiceEmail(
-        {
-          businessName: settings.businessName,
-          number: invoice.number,
-          total: moneyWithBase(
-            invoice.currency,
-            displayOf(invoice),
-          )(amountDue(totals.total, invoice.advanceBps, invoice.advancePaidAt)),
-          dueDate: invoice.dueDate,
-          url: `${deps.origin}/i/${invoice.publicToken}`,
-        },
+        invoiceEmailInput(
+          settings.businessName,
+          invoice,
+          totals.total,
+          `${deps.origin}/i/${invoice.publicToken}`,
+        ),
         REMINDER_TEMPLATES[type],
       )),
     }

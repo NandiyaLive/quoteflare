@@ -243,6 +243,8 @@ export const settings = sqliteTable(
     signerName: text('signer_name').notNull().default(''),
     // Terms a new quote starts with, one per line.
     quoteTerms: text('quote_terms').notNull().default(''),
+    // IANA zone the admin, emails and lead summary show times in.
+    timeZone: text('time_zone').notNull().default('Asia/Colombo'),
   },
   (t) => [
     check('settings_single_row', sql`${t.id} = 'main'`),
@@ -413,6 +415,7 @@ export const clients = sqliteTable(
     name: text('name').notNull(),
     company: text('company').notNull().default(''),
     email: text('email').notNull().default(''),
+    phone: text('phone').notNull().default(''),
     address: text('address').notNull().default(''),
     notes: text('notes').notNull().default(''),
     archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
@@ -439,11 +442,16 @@ export const quotes = sqliteTable(
     number: text('number').unique(),
     publicToken: text('public_token').unique(),
     validUntil: text('valid_until'),
+    // The owner chose `validUntil`, so sending keeps it.
+    validUntilFixed: integer('valid_until_fixed', { mode: 'boolean' })
+      .notNull()
+      .default(false),
     sentAt: text('sent_at'),
     respondedAt: text('responded_at'),
     contactName: text('contact_name').notNull(),
     contactEmail: text('contact_email').notNull(),
     contactCompany: text('contact_company').notNull().default(''),
+    contactPhone: text('contact_phone').notNull().default(''),
     message: text('message').notNull().default(''),
     projectTitle: text('project_title').notNull().default(''),
     projectSubtitle: text('project_subtitle').notNull().default(''),
@@ -611,6 +619,11 @@ export const recurringSchedules = sqliteTable(
       .notNull()
       .default(false),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    // The schedule ends at whichever of these it reaches first. Both null
+    // means it never ends. `runCount` counts invoices made since 0032.
+    endDate: text('end_date'),
+    maxRuns: integer('max_runs'),
+    runCount: integer('run_count').notNull().default(0),
   },
   (t) => [
     check('recurring_interval', inList('interval', recurringIntervals)),

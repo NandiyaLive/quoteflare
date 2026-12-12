@@ -20,14 +20,21 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
+import { formatDay } from '#/lib/format'
 import { formatMinor } from '#/lib/decimal'
-import { RECURRING_INTERVAL_LABELS } from '#/lib/recurring'
+import {
+  describeEnd,
+  RECURRING_INTERVAL_LABELS,
+  scheduleStatus,
+} from '#/lib/recurring'
 import type { RecurringRow } from '#/server/recurring'
 import { setScheduleActiveAction } from '#/server/recurring-actions'
 import { callAction } from '#/lib/action-errors'
 import { toast } from 'sonner'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/recurring/')({
+  head: () => adminHead('Recurring'),
   loader: () => getSchedules(),
   component: RecurringPage,
 })
@@ -101,7 +108,22 @@ function RecurringPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Next run" />
         ),
+        cell: ({ row }) =>
+          scheduleStatus(row.original) === 'Ended' ? (
+            <span className="text-muted-foreground">None</span>
+          ) : (
+            formatDay(row.original.nextRunDate)
+          ),
         meta: { label: 'Next run' },
+      },
+      {
+        id: 'ends',
+        accessorFn: describeEnd,
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Ends" />
+        ),
+        meta: { label: 'Ends' },
       },
       {
         id: 'total',
@@ -126,16 +148,19 @@ function RecurringPage() {
       },
       {
         id: 'status',
-        accessorFn: (row) => (row.active ? 'Active' : 'Paused'),
+        accessorFn: scheduleStatus,
         enableSorting: false,
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Status" />
         ),
-        cell: ({ row }) => (
-          <Badge variant={row.original.active ? 'secondary' : 'outline'}>
-            {row.original.active ? 'Active' : 'Paused'}
-          </Badge>
-        ),
+        cell: ({ row }) => {
+          const status = scheduleStatus(row.original)
+          return (
+            <Badge variant={status === 'Active' ? 'secondary' : 'outline'}>
+              {status}
+            </Badge>
+          )
+        },
         meta: {
           label: 'Status',
           variant: 'multiSelect',
@@ -143,6 +168,7 @@ function RecurringPage() {
           options: [
             { label: 'Active', value: 'Active' },
             { label: 'Paused', value: 'Paused' },
+            { label: 'Ended', value: 'Ended' },
           ],
         },
         enableColumnFilter: true,
@@ -176,6 +202,8 @@ function RecurringPage() {
                   variant="outline"
                   size="icon-sm"
                   aria-label={`${schedule.active ? 'Pause' : 'Resume'} schedule for ${schedule.clientName}`}
+                  // Raise the limit or the end date to run it again.
+                  disabled={scheduleStatus(schedule) === 'Ended'}
                   onClick={() => void toggleActive(schedule)}
                 >
                   {schedule.active ? <PauseIcon /> : <PlayIcon />}
@@ -212,7 +240,24 @@ function RecurringPage() {
           New schedule
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>
+              No recurring schedules yet. A schedule bills a client at each
+              interval.
+            </p>
+            <Button
+              nativeButton={false}
+              render={<Link to="/admin/recurring/new" />}
+            >
+              <PlusIcon data-icon="inline-start" />
+              New schedule
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
       {dialog}

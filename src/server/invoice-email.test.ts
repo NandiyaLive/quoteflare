@@ -2,7 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { buildInvoiceEmail, sendInvoiceEmail } from './invoice-email'
+import { REMINDER_TEMPLATES } from '#/lib/reminders'
+import {
+  buildInvoiceEmail,
+  invoiceEmailInput,
+  sendInvoiceEmail,
+} from './invoice-email'
 
 let db: Db
 let dispose: () => Promise<void>
@@ -95,6 +100,39 @@ describe('buildInvoiceEmail', () => {
     expect(email.html).toContain('href="https://x.test/i/abc"')
   })
 
+  describe('due date', () => {
+    const variables = invoiceEmailInput(
+      'Studio',
+      {
+        number: 'INV-1',
+        dueDate: '2026-12-25',
+        currency: 'LKR',
+        displayCurrency: null,
+        displayRate: null,
+        advanceBps: null,
+        advancePaidAt: null,
+      },
+      11000,
+      'https://x.test/i/abc',
+    )
+
+    it('is written out in the invoice email', async () => {
+      const email = await buildInvoiceEmail(variables)
+      expect(email.text).toContain('Due date: 25 December 2026')
+      expect(email.html).toContain('Due date: 25 December 2026')
+      expect(email.text).not.toContain('2026-12-25')
+    })
+
+    it.each(
+      Object.keys(REMINDER_TEMPLATES) as (keyof typeof REMINDER_TEMPLATES)[],
+    )('is written out in the %s reminder', async (type) => {
+      const email = await buildInvoiceEmail(variables, REMINDER_TEMPLATES[type])
+      expect(email.text).toContain('Due date: 25 December 2026')
+      expect(email.html).toContain('Due date: 25 December 2026')
+      expect(`${email.subject} ${email.text}`).not.toContain('2026-12-25')
+    })
+  })
+
   it('fills placeholders in a custom template', async () => {
     const email = await buildInvoiceEmail(input, {
       subject: 'Pay {{total}} by {{dueDate}}',
@@ -147,6 +185,7 @@ describe('sendInvoiceEmail', () => {
       `https://invoices.example.com/i/${invoice.publicToken}`,
     )
     expect(sent.subject).toBe('Invoice INV-2026-0001 from Studio & Co')
+    expect(sent.text).toContain('Due date: 24 March 2026')
     const headers = calls[0].init.headers as Record<string, string>
     expect(headers.Authorization).toBe('Bearer re_key')
     expect(headers['Idempotency-Key']).toBe(log.id)

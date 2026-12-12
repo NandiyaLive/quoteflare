@@ -545,3 +545,75 @@ describe('invoice polish migration', () => {
     await fresh.dispose()
   })
 })
+
+describe('platform polish migration', () => {
+  it('fills the time zone, phones and schedule ends on existing rows', async () => {
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+    const target = files.findIndex((f) => f.startsWith('0032_'))
+    const fresh = new Miniflare({
+      modules: true,
+      script: 'export default { fetch() { return new Response(null) } }',
+      d1Databases: { DB: createId() },
+    })
+    const db = await fresh.getD1Database('DB')
+    const run = async (file: string) => {
+      const statements = readFileSync(join(migrationsDir, file), 'utf8')
+        .split('--> statement-breakpoint')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      await db.batch(statements.map((s) => db.prepare(s)))
+    }
+    for (const file of files.slice(0, target)) await run(file)
+
+    const clientId = createId()
+    const quoteId = createId()
+    const scheduleId = createId()
+    await db.batch([
+      db.prepare(
+        "insert into settings (id, business_name) values ('main', 'Studio')",
+      ),
+      db
+        .prepare("insert into clients (id, name) values (?, 'Jo')")
+        .bind(clientId),
+      db
+        .prepare(
+          "insert into quotes (id, contact_name, contact_email, selection, total) values (?, 'Jo', 'jo@example.com', '[]', 100)",
+        )
+        .bind(quoteId),
+      db
+        .prepare(
+          "insert into recurring_schedules (id, client_id, items, interval, next_run_date) values (?, ?, '[]', 'monthly', '2027-01-01')",
+        )
+        .bind(scheduleId, clientId),
+    ])
+
+    await run(files[target])
+
+    expect(await db.prepare('select time_zone from settings').first()).toEqual({
+      time_zone: 'Asia/Colombo',
+    })
+    expect(
+      await db
+        .prepare('select phone from clients where id = ?')
+        .bind(clientId)
+        .first(),
+    ).toEqual({ phone: '' })
+    expect(
+      await db
+        .prepare('select contact_phone from quotes where id = ?')
+        .bind(quoteId)
+        .first(),
+    ).toEqual({ contact_phone: '' })
+    expect(
+      await db
+        .prepare(
+          'select active, end_date, max_runs, run_count from recurring_schedules where id = ?',
+        )
+        .bind(scheduleId)
+        .first(),
+    ).toEqual({ active: 1, end_date: null, max_runs: null, run_count: 0 })
+    await fresh.dispose()
+  })
+})

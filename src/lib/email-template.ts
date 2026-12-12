@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { DEFAULT_CURRENCY } from './settings'
+import { formatMinor } from './decimal'
 
 export const TEMPLATE_VARIABLES = [
   'businessName',
@@ -18,12 +20,16 @@ export const DEFAULT_INVOICE_EMAIL = {
   button: 'View the invoice',
 }
 
-export const SAMPLE_VARIABLES: TemplateVariables = {
-  businessName: 'Your business',
+/** What the settings preview fills in, written as a real email would be. */
+export const sampleVariables = (settings: {
+  businessName: string
+  currency: string
+}): TemplateVariables => ({
+  businessName: settings.businessName || 'Your business',
   number: 'INV-0001',
-  total: 'USD 1,100.00',
-  dueDate: '2026-12-01',
-}
+  total: formatMinor(110000, settings.currency || DEFAULT_CURRENCY),
+  dueDate: '1 December 2026',
+})
 
 const unknownVariables = (value: string) =>
   [...value.matchAll(/\{\{\s*(\w+)\s*\}\}/g)]

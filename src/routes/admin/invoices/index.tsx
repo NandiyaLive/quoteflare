@@ -14,20 +14,24 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { formatDate } from '@/lib/format'
+import { formatDay } from '@/lib/format'
+import { useToday } from '@/components/common/date-text'
 import { ConvertedAmount } from '@/components/common/converted-amount'
 import { formatMinor } from '#/lib/decimal'
-import { INVOICE_STATUS_OPTIONS } from '#/lib/invoices'
+import { dueRelative, INVOICE_STATUS_OPTIONS } from '#/lib/invoices'
 import type { InvoiceListRow } from '#/server/invoices'
 import { InvoiceStatusBadge } from './-components/invoice-status-badge'
+import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/invoices/')({
+  head: () => adminHead('Invoices'),
   loader: () => getInvoices(),
   component: InvoicesPage,
 })
 
 function InvoicesPage() {
   const invoices = Route.useLoaderData()
+  const today = useToday()
   const columns = useMemo<ColumnDef<DataTableFeatures, InvoiceListRow>[]>(
     () => [
       {
@@ -115,13 +119,24 @@ function InvoicesPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Due date" />
         ),
-        cell: ({ row }) =>
-          formatDate(`${row.original.dueDate}T00:00:00`, { month: 'short' }),
+        cell: ({ row }) => {
+          const relative = dueRelative(row.original, today)
+          return (
+            <div>
+              {formatDay(row.original.dueDate)}
+              {relative && (
+                <span className="ms-1.5 text-xs text-muted-foreground">
+                  ({relative})
+                </span>
+              )}
+            </div>
+          )
+        },
         meta: { label: 'Due date' },
       },
       lastViewedColumn<InvoiceListRow>(),
     ],
-    [],
+    [today],
   )
 
   const { table } = useDataTable({
@@ -146,7 +161,21 @@ function InvoicesPage() {
           New invoice
         </Button>
       </PageHeader>
-      <DataTable table={table}>
+      <DataTable
+        table={table}
+        empty={
+          <>
+            <p>No invoices yet.</p>
+            <Button
+              nativeButton={false}
+              render={<Link to="/admin/invoices/new" />}
+            >
+              <PlusIcon data-icon="inline-start" />
+              New invoice
+            </Button>
+          </>
+        }
+      >
         <DataTableToolbar table={table} />
       </DataTable>
     </>

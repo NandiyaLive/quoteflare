@@ -1,3 +1,4 @@
+import { localToday } from '#/lib/leads'
 import { and, asc, eq, gte, isNull, lte, not, sql, type SQL } from 'drizzle-orm'
 import { render } from '@react-email/render'
 import type { Db } from '#/db'
@@ -7,7 +8,8 @@ import { QuoteEmail, type QuoteEmailProps } from '#/emails/quote-email'
 import { createId, createPublicToken } from '#/lib/id'
 import { sendEmail, type EmailMessage, type SendEmailResult } from './email'
 import { z } from 'zod'
-import { addDays, toIsoDate } from '#/lib/invoices'
+import { addDays } from '#/lib/invoices'
+import { formatLongDate } from '#/lib/format'
 import { batch } from './invoices'
 import { getQuote, logQuoteEvent, markQuoteSent } from './quotes'
 
@@ -158,7 +160,7 @@ export async function sendQuoteToClient(
     return { ok: false, error: 'Save your business details in settings first.' }
   }
 
-  const today = toIsoDate(now)
+  const today = localToday(now, settings.timeZone)
   // The token is final once stored, so reuse it when the quote was sent before.
   const token = quote.publicToken ?? createPublicToken()
   const label = quote.number ?? 'Quote'
@@ -167,7 +169,17 @@ export async function sendQuoteToClient(
     quantity: line.quantity,
     amount: moneyIn(quote.currency, displayOf(quote))(line.amount),
   }))
-  const validUntil = addDays(today, settings.quoteValidityDays)
+  const validUntil =
+    quote.validUntilFixed && quote.validUntil
+      ? quote.validUntil
+      : addDays(today, settings.quoteValidityDays)
+  if (validUntil < today) {
+    return {
+      ok: false,
+      error:
+        'The valid until date has passed. Edit the quote to change or clear it.',
+    }
+  }
   const businessName = settings.businessName
 
   await db
@@ -193,7 +205,7 @@ export async function sendQuoteToClient(
     ...(await build({
       businessName,
       heading: label,
-      intro: `Hi ${quote.contactName}, your quote is ready. It is valid until ${validUntil}. You can accept or decline it online.`,
+      intro: `Hi ${quote.contactName}, your quote is ready. It is valid until ${formatLongDate(validUntil)}. You can accept or decline it online.`,
       lines,
       total: moneyWithBase(quote.currency, displayOf(quote))(quote.total),
       buttonLabel: 'View the quote',
@@ -288,7 +300,7 @@ export async function sendQuoteReminders(
   if (!settings?.sendReminders) return { sent: 0, failed: 0 }
 
   const { quotes } = schema
-  const today = toIsoDate(now)
+  const today = localToday(now, settings.timeZone)
   const reminderSince = (status: SQL) =>
     sql`exists (select 1 from ${emailLog} where ${emailLog.quoteId} = ${quotes.id} and ${emailLog.type} = 'quote_reminder' and ${status} and ${emailLog.createdAt} >= ${quotes.sentAt})`
   const failedBefore = reminderSince(sql`${emailLog.status} = 'failed'`)
@@ -335,20 +347,21 @@ export async function sendQuoteReminders(
   }[] = []
   for (const { quote, to, logId } of due) {
     const label = quote.number ?? 'Quote'
+    const validUntil = formatLongDate(quote.validUntil)
     const message: EmailMessage = {
       from: deps.from,
       to,
       replyTo: settings.replyToEmail || settings.email || undefined,
-      subject: `Reminder: quote ${label} is valid until ${quote.validUntil}`,
+      subject: `Reminder: quote ${label} is valid until ${validUntil}`,
       ...(await build({
         businessName: settings.businessName,
         heading: label,
-        intro: `Hi ${quote.contactName}, your quote from ${settings.businessName} is valid until ${quote.validUntil}. You can accept or decline it online.`,
+        intro: `Hi ${quote.contactName}, your quote from ${settings.businessName} is valid until ${validUntil}. You can accept or decline it online.`,
         lines: [],
         total: moneyWithBase(quote.currency, displayOf(quote))(quote.total),
         buttonLabel: 'View the quote',
         url: `${deps.origin}/q/${quote.publicToken}`,
-        preview: `Quote ${label} is valid until ${quote.validUntil}`,
+        preview: `Quote ${label} is valid until ${validUntil}`,
       })),
     }
     outcomes.push({
