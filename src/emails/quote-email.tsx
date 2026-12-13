@@ -1,5 +1,9 @@
-import { Button, Section, Text } from '@react-email/components'
+import { Button } from '@react-email/button'
+import { Section } from '@react-email/section'
+import { Text } from '@react-email/text'
 import { EmailLayout } from './email-layout'
+import { footerText, joinText, paragraphsOf } from './render'
+import { styles } from './theme'
 
 export type QuoteEmailLine = {
   description: string
@@ -29,7 +33,7 @@ export function QuoteEmail({
   url,
   preview,
 }: QuoteEmailProps) {
-  const paragraphs = intro.split(/\n{2,}/).filter((p) => p.trim())
+  const paragraphs = paragraphsOf(intro)
   return (
     <EmailLayout
       businessName={businessName}
@@ -37,36 +41,25 @@ export function QuoteEmail({
       preview={preview}
     >
       {paragraphs.map((paragraph, i) => (
-        <Text
-          key={i}
-          className="text-ink-2 m-0 mb-4 text-[15px] leading-6 whitespace-pre-line"
-        >
+        <Text key={i} style={styles.paragraph}>
           {paragraph}
         </Text>
       ))}
       {lines.map((line, i) => (
-        <Text
-          key={i}
-          className="text-ink-2 m-0 mb-1 text-[15px] leading-6 whitespace-pre-line"
-        >
+        <Text key={i} style={styles.line}>
           {line.description} x {line.quantity}: {line.amount}
         </Text>
       ))}
-      <Text className="text-ink m-0 mt-3 text-[15px] leading-6 font-bold">
-        Total: {total}
-      </Text>
+      <Text style={{ ...styles.strong, marginTop: 12 }}>Total: {total}</Text>
       {url && buttonLabel && (
-        <Section className="mt-6">
-          <Button
-            href={url}
-            className="bg-ink inline-block rounded-md px-5 py-3 text-[15px] text-white no-underline"
-          >
+        <Section style={styles.buttonSection}>
+          <Button href={url} style={styles.button}>
             {buttonLabel}
           </Button>
         </Section>
       )}
       {url && buttonLabel && (
-        <Text className="text-ink-2 m-0 mt-4 text-[13px] leading-5">
+        <Text style={styles.note}>
           This link is private to you. Anyone you forward it to can view and
           respond to this quote.
         </Text>
@@ -74,6 +67,32 @@ export function QuoteEmail({
     </EmailLayout>
   )
 }
+
+export const quoteEmailText = ({
+  businessName,
+  heading,
+  intro,
+  lines,
+  total,
+  buttonLabel,
+  url,
+}: QuoteEmailProps) =>
+  joinText([
+    businessName,
+    heading,
+    ...paragraphsOf(intro),
+    ...lines.map(
+      (line) => `${line.description} x ${line.quantity}: ${line.amount}`,
+    ),
+    `Total: ${total}`,
+    ...(url && buttonLabel
+      ? [
+          `${buttonLabel} ${url}`,
+          'This link is private to you. Anyone you forward it to can view and respond to this quote.',
+        ]
+      : []),
+    ...footerText(businessName),
+  ])
 
 QuoteEmail.PreviewProps = {
   businessName: 'Your business',

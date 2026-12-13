@@ -1,10 +1,14 @@
 import { localToday } from '#/lib/leads'
 import { and, asc, eq, gte, isNull, lte, not, sql, type SQL } from 'drizzle-orm'
-import { render } from '@react-email/render'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import { displayOf, moneyIn, moneyWithBase } from '#/lib/currencies'
-import { QuoteEmail, type QuoteEmailProps } from '#/emails/quote-email'
+import {
+  QuoteEmail,
+  quoteEmailText,
+  type QuoteEmailProps,
+} from '#/emails/quote-email'
+import { renderEmailHtml } from '#/emails/render'
 import { createId, createPublicToken } from '#/lib/id'
 import { sendEmail, type EmailMessage, type SendEmailResult } from './email'
 import { z } from 'zod'
@@ -25,12 +29,10 @@ export type QuoteEmailDeps = {
 export async function buildQuoteEmail(
   props: QuoteEmailProps,
 ): Promise<Pick<EmailMessage, 'html' | 'text'>> {
-  const element = <QuoteEmail {...props} />
-  const [html, text] = await Promise.all([
-    render(element),
-    render(element, { plainText: true }),
-  ])
-  return { html, text }
+  return {
+    html: renderEmailHtml(<QuoteEmail {...props} />),
+    text: quoteEmailText(props),
+  }
 }
 
 async function deliver(

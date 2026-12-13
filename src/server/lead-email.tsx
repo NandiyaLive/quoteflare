@@ -1,8 +1,11 @@
 import { and, desc, eq, ne } from 'drizzle-orm'
-import { render } from '@react-email/render'
 import type { Db } from '#/db'
 import { schema } from '#/db'
-import { LeadDigestEmail } from '#/emails/lead-digest-email'
+import {
+  LeadDigestEmail,
+  leadDigestEmailText,
+} from '#/emails/lead-digest-email'
+import { renderEmailHtml } from '#/emails/render'
 import { createId } from '#/lib/id'
 import { groupTodayLeads } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
@@ -68,23 +71,19 @@ export async function sendLeadDigest(
   }
 
   const heading = `${total} ${total === 1 ? 'lead' : 'leads'} due today`
-  const element = (
-    <LeadDigestEmail
-      businessName={settings.businessName}
-      heading={heading}
-      groups={groups.map((group) => ({
-        title: group.title,
-        count: group.leads.length,
-        handles: group.leads.slice(0, MAX_DIGEST_HANDLES).map((l) => l.handle),
-      }))}
-      url={`${deps.origin}/admin/leads`}
-      preview={heading}
-    />
-  )
-  const [html, text] = await Promise.all([
-    render(element),
-    render(element, { plainText: true }),
-  ])
+  const props = {
+    businessName: settings.businessName,
+    heading,
+    groups: groups.map((group) => ({
+      title: group.title,
+      count: group.leads.length,
+      handles: group.leads.slice(0, MAX_DIGEST_HANDLES).map((l) => l.handle),
+    })),
+    url: `${deps.origin}/admin/leads`,
+    preview: heading,
+  }
+  const html = renderEmailHtml(<LeadDigestEmail {...props} />)
+  const text = leadDigestEmailText(props)
 
   const logId = createId()
   await db.insert(emailLog).values({

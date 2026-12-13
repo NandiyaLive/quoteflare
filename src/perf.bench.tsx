@@ -1,9 +1,12 @@
 // Run with `bun run bench`. `bun run test` does not pick this file up.
-import { render } from '@react-email/render'
 import { afterAll, beforeAll, test } from 'vitest'
 import { createDb } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { LeadDigestEmail } from '#/emails/lead-digest-email'
+import {
+  LeadDigestEmail,
+  leadDigestEmailText,
+} from '#/emails/lead-digest-email'
+import { renderEmailHtml } from '#/emails/render'
 import { writeEverything } from '#/lib/api-keys'
 import { createId } from '#/lib/id'
 import { createApiKey } from '#/server/api-keys'
@@ -56,21 +59,20 @@ test('benchmarks', async ({ bench }) => {
         preview: 'Your quote',
       })
     }),
-    // sendLeadDigest renders the same element twice inline, so the bench does too.
+    // sendLeadDigest renders the HTML and builds the text inline, so the bench does too.
     bench('lead digest', async () => {
-      const element = (
-        <LeadDigestEmail
-          businessName="Acme Studio"
-          heading="12 leads due today"
-          groups={[
-            { title: 'Follow up', count: 7, handles: ['@a', '@b', '@c', '@d'] },
-            { title: 'New', count: 5, handles: ['@e', '@f', '@g'] },
-          ]}
-          url="https://quote.example/admin/leads"
-          preview="12 leads due today"
-        />
-      )
-      await Promise.all([render(element), render(element, { plainText: true })])
+      const props = {
+        businessName: 'Acme Studio',
+        heading: '12 leads due today',
+        groups: [
+          { title: 'Follow up', count: 7, handles: ['@a', '@b', '@c', '@d'] },
+          { title: 'New', count: 5, handles: ['@e', '@f', '@g'] },
+        ],
+        url: 'https://quote.example/admin/leads',
+        preview: '12 leads due today',
+      }
+      renderEmailHtml(<LeadDigestEmail {...props} />)
+      leadDigestEmailText(props)
     }),
     bench('MCP tools/list, full-permission key', async () => {
       await client.listTools()

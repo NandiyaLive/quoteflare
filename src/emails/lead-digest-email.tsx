@@ -1,5 +1,9 @@
-import { Button, Section, Text } from '@react-email/components'
+import { Button } from '@react-email/button'
+import { Section } from '@react-email/section'
+import { Text } from '@react-email/text'
 import { EmailLayout } from './email-layout'
+import { footerText, joinText } from './render'
+import { styles } from './theme'
 
 export type LeadDigestGroup = {
   title: string
@@ -30,33 +34,50 @@ export function LeadDigestEmail({
       preview={preview}
     >
       {groups.map((group) => (
-        <Section key={group.title} className="mb-4">
-          <Text className="text-ink m-0 text-[15px] leading-6 font-bold">
+        <Section key={group.title} style={{ marginBottom: 16 }}>
+          <Text style={styles.strong}>
             {group.title} ({group.count})
           </Text>
           {group.handles.map((handle) => (
-            <Text key={handle} className="text-ink-2 m-0 text-[15px] leading-6">
+            <Text key={handle} style={{ ...styles.line, margin: 0 }}>
               {handle}
             </Text>
           ))}
           {group.count > group.handles.length && (
-            <Text className="text-ink-3 m-0 text-[13px] leading-5">
+            <Text style={styles.muted}>
               and {group.count - group.handles.length} more
             </Text>
           )}
         </Section>
       ))}
-      <Section className="mt-6">
-        <Button
-          href={url}
-          className="bg-ink inline-block rounded-md px-5 py-3 text-[15px] text-white no-underline"
-        >
+      <Section style={styles.buttonSection}>
+        <Button href={url} style={styles.button}>
           Open today&apos;s leads
         </Button>
       </Section>
     </EmailLayout>
   )
 }
+
+export const leadDigestEmailText = ({
+  businessName,
+  heading,
+  groups,
+  url,
+}: LeadDigestEmailProps) =>
+  joinText([
+    businessName,
+    heading,
+    ...groups.flatMap((group) => [
+      `${group.title} (${group.count})`,
+      ...group.handles,
+      ...(group.count > group.handles.length
+        ? [`and ${group.count - group.handles.length} more`]
+        : []),
+    ]),
+    `Open today's leads ${url}`,
+    ...footerText(businessName),
+  ])
 
 LeadDigestEmail.PreviewProps = {
   businessName: 'Your business',
