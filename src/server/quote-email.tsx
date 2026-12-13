@@ -22,7 +22,7 @@ export type QuoteEmailDeps = {
   fetcher?: typeof fetch
 }
 
-async function build(
+export async function buildQuoteEmail(
   props: QuoteEmailProps,
 ): Promise<Pick<EmailMessage, 'html' | 'text'>> {
   const element = <QuoteEmail {...props} />
@@ -94,7 +94,7 @@ export async function sendQuoteEmails(
       to: quote.contactEmail,
       replyTo: settings.replyToEmail || settings.email || undefined,
       subject: `We received your quote request ${label}`,
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName,
         heading: label,
         intro: `Thanks, ${quote.contactName}. ${businessName} received your request and will reply by email.\n\nThis estimate may change when we review it.`,
@@ -114,7 +114,7 @@ export async function sendQuoteEmails(
         /\s+/g,
         ' ',
       ),
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName,
         heading: label,
         intro: `${quote.contactName} (${quote.contactEmail}) sent a quote request.${quote.message ? `\n\n${quote.message}` : ''}`,
@@ -202,7 +202,7 @@ export async function sendQuoteToClient(
     to,
     replyTo: settings.replyToEmail || settings.email || undefined,
     subject: `Your quote ${label} from ${businessName}`.replace(/\s+/g, ' '),
-    ...(await build({
+    ...(await buildQuoteEmail({
       businessName,
       heading: label,
       intro: `Hi ${quote.contactName}, your quote is ready. It is valid until ${formatLongDate(validUntil)}. You can accept or decline it online.`,
@@ -262,7 +262,7 @@ export async function sendQuoteResponseEmail(
         /\s+/g,
         ' ',
       ),
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName: settings.businessName,
         heading: `${label} ${verb}`,
         intro: `${quote.contactName} (${quote.contactEmail}) ${verb} the quote.`,
@@ -353,7 +353,7 @@ export async function sendQuoteReminders(
       to,
       replyTo: settings.replyToEmail || settings.email || undefined,
       subject: `Reminder: quote ${label} is valid until ${validUntil}`,
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName: settings.businessName,
         heading: label,
         intro: `Hi ${quote.contactName}, your quote from ${settings.businessName} is valid until ${validUntil}. You can accept or decline it online.`,

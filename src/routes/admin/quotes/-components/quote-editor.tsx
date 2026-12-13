@@ -802,10 +802,12 @@ function buildPreview(
   data: ReturnType<typeof quoteDocumentSchema.parse>,
   taxRateBps: number,
 ) {
+  // Ids must be unique per line (they are React keys) and stable across renders.
+  let n = 0
   return buildQuoteBreakdown(
     data.items,
     data.discount,
     taxRateBps,
-    () => 'preview',
+    () => `preview-${n++}`,
   )
 }

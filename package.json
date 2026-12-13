@@ -16,6 +16,8 @@
     "deploy:production": "WRANGLER_CONFIG=wrangler.production.toml bun run build && wrangler deploy",
     "cf-typegen": "wrangler types --strict-vars=false",
     "test": "vitest run",
+    "bench": "vitest bench --run --reporter=verbose",
+    "size": "bun run build && bun scripts/size-check.ts",
     "lint": "eslint .",
     "typecheck": "bun run cf-typegen && tsc --noEmit",
     "format": "prettier --write .",
