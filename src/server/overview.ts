@@ -1,3 +1,4 @@
+import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { DEFAULT_CURRENCY } from '#/lib/settings'
 import type { Db } from '#/db'
 import { schema } from '#/db'
@@ -9,7 +10,7 @@ import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { isNewRequest } from '#/lib/quotes'
 import { groupBy } from '#/lib/utils'
 import { listInvoices, type InvoiceListRow } from './invoices'
-import { listQuotes, type QuoteRow } from './quotes'
+import type { QuoteRow } from './quotes'
 import { listSchedules, type RecurringRow } from './recurring'
 
 const CHART_MONTHS = 6
@@ -45,6 +46,18 @@ type OverviewStatus = {
   count: number
   amount: number
 }
+
+/** The quote columns the dashboard reads. */
+type OverviewQuoteRow = Pick<
+  QuoteRow,
+  | 'id'
+  | 'contactName'
+  | 'total'
+  | 'createdAt'
+  | 'currency'
+  | 'status'
+  | 'source'
+>
 
 type Amount = { amount: number; count: number }
 
@@ -105,7 +118,7 @@ function lastMonths(today: string, count: number) {
  */
 export function buildOverview(input: {
   invoices: InvoiceListRow[]
-  quotes: QuoteRow[]
+  quotes: OverviewQuoteRow[]
   schedules: RecurringRow[]
   currency: string
   today: string
@@ -189,21 +202,50 @@ export function buildOverview(input: {
 
 export async function loadOverview(
   db: Db,
-  today: string,
   now: Date = new Date(),
 ): Promise<Overview> {
-  const [invoices, quotes, schedules, settings, leads] = await Promise.all([
+  // One settings read feeds the date, the currency and the recurring totals.
+  const settings = await db.query.settings.findFirst({
+    columns: { timeZone: true, currency: true, taxRateBps: true },
+  })
+  const timeZone = settings?.timeZone ?? DEFAULT_TIME_ZONE
+  const today = localToday(now, timeZone)
+  const [invoices, quotes, schedules, leads] = await Promise.all([
     listInvoices(db),
-    listQuotes(db, 'all'),
-    listSchedules(db),
-    db.query.settings.findFirst(),
-    db.select().from(schema.leads),
+    // Only new calculator requests reach the dashboard, and only a few columns.
+    db
+      .select({
+        id: schema.quotes.id,
+        contactName: schema.quotes.contactName,
+        total: schema.quotes.total,
+        createdAt: schema.quotes.createdAt,
+        currency: schema.quotes.currency,
+        status: schema.quotes.status,
+        source: schema.quotes.source,
+      })
+      .from(schema.quotes)
+      .where(
+        and(
+          eq(schema.quotes.status, 'new'),
+          eq(schema.quotes.source, 'calculator'),
+        ),
+      )
+      .orderBy(desc(schema.quotes.createdAt), desc(schema.quotes.id)),
+    listSchedules(db, undefined, settings),
+    db
+      .select({
+        id: schema.leads.id,
+        status: schema.leads.status,
+        nextActionOn: schema.leads.nextActionOn,
+      })
+      .from(schema.leads)
+      .where(isNotNull(schema.leads.nextActionOn)),
   ])
   // The same grouping the Today section uses, so the two counts always match.
-  const leadsDue = groupTodayLeads(
-    leads,
-    localToday(now, settings?.timeZone ?? DEFAULT_TIME_ZONE),
-  ).reduce((sum, group) => sum + group.leads.length, 0)
+  const leadsDue = groupTodayLeads(leads, today).reduce(
+    (sum, group) => sum + group.leads.length,
+    0,
+  )
   return buildOverview({
     invoices,
     quotes,

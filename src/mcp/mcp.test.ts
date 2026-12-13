@@ -1,4 +1,3 @@
-import { localToday } from '#/lib/leads'
 import {
   afterAll,
   beforeAll,
@@ -550,10 +549,7 @@ describe('tools', () => {
   })
 
   it('get_overview matches the dashboard', async () => {
-    const dashboard = await loadOverview(
-      db,
-      localToday(new Date(), 'Asia/Colombo'),
-    )
+    const dashboard = await loadOverview(db)
     const { data } = await call(await client(), 'get_overview')
     expect(data.overdue).toEqual({
       count: dashboard.overdue.count,

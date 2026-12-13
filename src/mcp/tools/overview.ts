@@ -42,7 +42,7 @@ export const overviewTools = [
     inputSchema: noInput,
     run: async ({ db, caller, urls, now }) => {
       const today = await loadToday(db, now())
-      const overview = await loadOverview(db, today, now())
+      const overview = await loadOverview(db, now())
       const { currency } = overview
       const can = (area: ApiArea) =>
         hasPermission(caller.permissions, area, 'read')
