@@ -22,6 +22,8 @@ import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/approvals/')({
   head: () => adminHead('Approvals'),
+  // New requests arrive from outside the browser, so always load again.
+  staleTime: 0,
   loader: () => getApprovals(),
   component: ApprovalsPage,
 })

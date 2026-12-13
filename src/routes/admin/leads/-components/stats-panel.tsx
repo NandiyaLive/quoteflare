@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   Card,
   CardContent,
@@ -7,14 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from '@/components/ui/chart'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -38,16 +30,11 @@ import {
 } from '#/lib/lead-stats'
 import { getLeadStats } from '#/server/leads-actions'
 
-const config = {
-  saved: { label: 'Saved', color: 'var(--chart-1)' },
-  messaged: { label: 'Messaged', color: 'var(--chart-2)' },
-  replied: { label: 'Replied', color: 'var(--chart-3)' },
-  won: { label: 'Won', color: 'var(--chart-4)' },
-  closedNoReply: { label: 'Closed, no reply', color: 'var(--chart-5)' },
-} satisfies ChartConfig
-
 const percent = (value: number | null) =>
   value === null ? 'No data' : `${Math.round(value * 100)}%`
+
+// Recharts is large, so it loads only when the stats panel renders.
+const LeadStatsChart = lazy(() => import('./lead-stats-chart'))
 
 export function StatsPanel() {
   const [period, setPeriod] = useState<LeadStatsPeriod>(90)
@@ -114,37 +101,9 @@ export function StatsPanel() {
           </p>
         ) : (
           <>
-            <ChartContainer config={config} className="h-56 w-full">
-              <BarChart data={data}>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={32}
-                  allowDecimals={false}
-                />
-                <ChartTooltip
-                  content={<ChartTooltipContent />}
-                  itemSorter={(item) =>
-                    Object.keys(config).indexOf(String(item.dataKey))
-                  }
-                />
-                {/* Keeps the funnel order. Recharts sorts by name otherwise. */}
-                <ChartLegend
-                  content={<ChartLegendContent />}
-                  itemSorter={null}
-                />
-                {Object.keys(config).map((key) => (
-                  <Bar
-                    key={key}
-                    dataKey={key}
-                    fill={`var(--color-${key})`}
-                    radius={[4, 4, 0, 0]}
-                  />
-                ))}
-              </BarChart>
-            </ChartContainer>
+            <Suspense fallback={<Skeleton className="h-56 w-full" />}>
+              <LeadStatsChart data={data} />
+            </Suspense>
             <Table>
               <TableHeader>
                 <TableRow>
