@@ -1,7 +1,13 @@
-import { McpServer } from '@modelcontextprotocol/server'
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+  type Tool as ListedTool,
+} from '@modelcontextprotocol/server'
 import type { Db } from '#/db'
 import pkg from '../../package.json'
 import { PendingApproval } from './approval'
+import { listedInputSchema } from './input-schema'
 import { adminUrls, errorResult, jsonResult, ToolError } from './results'
 import { isAllowed, type McpCaller, type Tool, type ToolContext } from './tool'
 import { approvalTools } from './tools/approvals'
@@ -52,9 +58,49 @@ type Options = {
   now: () => Date
 }
 
-/** A tool the key's permissions do not allow is not registered, so it is neither listed nor callable. */
+const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]))
+
+// The `tools/list` answer for each set of permissions. Few sets exist, so this
+// is built once per set for the life of the isolate.
+const listings = new Map<string, ListedTool[]>()
+
+function listTools(permissions: McpCaller['permissions']) {
+  const signature = JSON.stringify(Object.entries(permissions).sort())
+  let listed = listings.get(signature)
+  if (!listed) {
+    listed = TOOLS.filter((tool) => isAllowed(permissions, tool.needs)).map(
+      (tool) => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        inputSchema: listedInputSchema(tool) as ListedTool['inputSchema'],
+        annotations: tool.annotations,
+      }),
+    )
+    listings.set(signature, listed)
+  }
+  return listed
+}
+
+const formatIssue = (issue: {
+  message: string
+  path?: readonly (PropertyKey | { key: PropertyKey })[]
+}) =>
+  issue.path?.length
+    ? `${issue.path
+        .map((part) => String(typeof part === 'object' ? part.key : part))
+        .join('.')}: ${issue.message}`
+    : issue.message
+
+/**
+ * Built for each request, because the SDK serves one request per server. It
+ * registers no tools. `tools/list` is answered from a cached listing and
+ * `tools/call` looks up one tool, so a request does not pay for 56
+ * registrations. A tool the key's permissions do not allow is neither listed
+ * nor callable.
+ */
 export function createQuoteflareMcp({ origin, ...options }: Options) {
-  const server = new McpServer(
+  const server = new Server(
     {
       name: 'quoteflare',
       version: pkg.version,
@@ -71,21 +117,39 @@ export function createQuoteflareMcp({ origin, ...options }: Options) {
         },
       ],
     },
-    { instructions: INSTRUCTIONS },
+    {
+      instructions: INSTRUCTIONS,
+      capabilities: { tools: { listChanged: true } },
+    },
   )
   const context: SharedContext = { ...options, urls: adminUrls(origin) }
-  for (const tool of TOOLS) {
-    if (!isAllowed(context.caller.permissions, tool.needs)) continue
-    server.registerTool(
-      tool.name,
-      {
-        title: tool.title,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: tool.annotations,
-      },
-      (input: unknown) => runTool(tool, context, input),
+  const { permissions } = context.caller
+
+  server.setRequestHandler('tools/list', () => ({
+    tools: listTools(permissions),
+  }))
+
+  server.setRequestHandler('tools/call', async (request) => {
+    const { name, arguments: args } = request.params
+    const tool = TOOLS_BY_NAME.get(name)
+    if (!tool || !isAllowed(permissions, tool.needs)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Tool ${name} not found`,
+      )
+    }
+    const parsed = await tool.inputSchema['~standard'].validate(args ?? {})
+    if (parsed.issues) {
+      return errorResult(
+        `Input validation error: Invalid arguments for tool ${name}: ${parsed.issues
+          .map(formatIssue)
+          .join(', ')}`,
+      )
+    }
+    return server.projectCallToolResult(
+      await runTool(tool, context, parsed.value),
+      undefined,
     )
-  }
+  })
   return server
 }

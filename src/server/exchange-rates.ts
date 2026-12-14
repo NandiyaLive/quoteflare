@@ -70,7 +70,8 @@ export async function refreshRates(
 /**
  * Stored rates from `base` to each approved currency. Fetches first when
  * nothing is stored or the rates are over a day old, and falls back to the
- * stored rates when that fetch fails.
+ * stored rates when that fetch fails. With `refresh: false` it only reads the
+ * stored rates, for requests that must not wait on another service.
  */
 export async function getRates(
   db: Db,
@@ -78,6 +79,7 @@ export async function getRates(
   approved: string[],
   fetcher?: typeof fetch,
   now: Date = new Date(),
+  { refresh = true }: { refresh?: boolean } = {},
 ): Promise<Record<string, number>> {
   const wanted = new Set(approved.filter((code) => code !== base))
   if (wanted.size === 0) return {}
@@ -88,7 +90,10 @@ export async function getRates(
 
   let rows = await read()
   const oldest = Math.min(...rows.map((row) => Date.parse(row.fetchedAt)))
-  if (rows.length === 0 || now.getTime() - oldest > MAX_RATE_AGE_MS) {
+  if (
+    refresh &&
+    (rows.length === 0 || now.getTime() - oldest > MAX_RATE_AGE_MS)
+  ) {
     if (await refreshRates(db, base, [...wanted], fetcher, now)) {
       rows = await read()
     }

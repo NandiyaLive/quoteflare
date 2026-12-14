@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "generate-routes": "tsr generate",
-    "build": "vite build",
+    "generate:schemas": "bun scripts/generate-tool-schemas.ts",
+    "build": "bun scripts/generate-tool-schemas.ts && vite build",
     "preview": "bun run build && vite preview",
     "deploy": "bun run build && wrangler deploy",
     "deploy:production": "WRANGLER_CONFIG=wrangler.production.toml bun run build && wrangler deploy",

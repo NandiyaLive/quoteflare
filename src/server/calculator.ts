@@ -67,6 +67,7 @@ export function toCatalogEntries({
 export async function loadCalculatorCatalog(
   db: Db,
   fetcher?: typeof fetch,
+  options: { refresh?: boolean } = {},
 ): Promise<
   CalculatorCatalog & {
     businessName: string
@@ -90,6 +91,8 @@ export async function loadCalculatorCatalog(
     currency,
     settings?.approvedCurrencies ?? [],
     fetcher,
+    new Date(),
+    options,
   )
   const entries = toCatalogEntries({
     services: services.filter((s) => !s.isPrivate),

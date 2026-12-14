@@ -12,7 +12,9 @@ import { createId } from '#/lib/id'
 import { createApiKey } from '#/server/api-keys'
 import { buildInvoiceEmail } from '#/server/invoice-email'
 import { buildQuoteEmail } from '#/server/quote-email'
-import { mcpTestClient } from '#/mcp/test-client'
+import { createQuoteflareHandler } from '#/mcp/handler'
+import { mcpTestClient, URL_ } from '#/mcp/test-client'
+import { keyCaller } from '#/mcp/tool'
 
 let d1: D1Database
 let dispose: () => Promise<void>
@@ -77,6 +79,45 @@ test('benchmarks', async ({ bench }) => {
     bench('MCP tools/list, full-permission key', async () => {
       await client.listTools()
     }),
+    // The handler alone, without the key lookup in D1 or the client.
+    bench('MCP tools/list, handler only', async () => {
+      const handler = createQuoteflareHandler({
+        db: createDb(d1),
+        caller: keyCaller({
+          id: 'bench',
+          name: 'Bench',
+          permissions: writeEverything,
+        }),
+        origin: 'https://quote.example',
+        fetcher: fetch,
+        now: () => new Date(),
+      })
+      const response = await handler.fetch(
+        new Request(URL_, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-11-25',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        }),
+      )
+      await response.text()
+    }),
+    bench('MCP get_overview', async () => {
+      await mcp.call(client, 'get_overview')
+    }),
+    bench('MCP list_invoices', async () => {
+      await mcp.call(client, 'list_invoices')
+    }),
+    bench('MCP import_catalog, dry run', async () => {
+      await mcp.call(client, 'import_catalog', {
+        dryRun: true,
+        categories: ['Design'],
+        services: [{ name: 'Logo', price: '100.00', category: 'Design' }],
+      })
+    }),
     bench('createId', () => {
       createId()
     }),
@@ -87,6 +128,10 @@ test('benchmarks', async ({ bench }) => {
     'buildQuoteEmail',
     'lead digest',
     'MCP tools/list, full-permission key',
+    'MCP tools/list, handler only',
+    'MCP get_overview',
+    'MCP list_invoices',
+    'MCP import_catalog, dry run',
     'createId',
   ] as const
   const rows = names.map((name) => {

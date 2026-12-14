@@ -90,14 +90,25 @@ export async function loadToday(db: Db, now: Date = new Date()) {
   return localToday(now, row?.timeZone ?? DEFAULT_TIME_ZONE)
 }
 
-export async function loadInvoiceDefaults(db: Db, fetcher?: typeof fetch) {
+export async function loadInvoiceDefaults(
+  db: Db,
+  fetcher?: typeof fetch,
+  options: { refresh?: boolean } = {},
+) {
   const row = await db.query.settings.findFirst()
   const currency = row?.currency ?? DEFAULT_CURRENCY
   const approvedCurrencies = row?.approvedCurrencies ?? []
   return {
     currency,
     approvedCurrencies,
-    rates: await getRates(db, currency, approvedCurrencies, fetcher),
+    rates: await getRates(
+      db,
+      currency,
+      approvedCurrencies,
+      fetcher,
+      new Date(),
+      options,
+    ),
     taxRateBps: row?.taxRateBps ?? 0,
     paymentTermDays: row?.paymentTermDays ?? 14,
     timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,

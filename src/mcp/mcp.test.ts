@@ -570,6 +570,12 @@ describe('tools', () => {
   })
 
   it('get_defaults returns currencies, rates, tax, term and time zone', async () => {
+    await db.insert(schema.exchangeRates).values({
+      base: 'LKR',
+      quote: 'USD',
+      rate: 0.0033,
+      fetchedAt: new Date().toISOString(),
+    })
     const { data } = await call(await client(), 'get_defaults')
     expect(data).toEqual({
       currency: 'LKR',
@@ -579,6 +585,21 @@ describe('tools', () => {
       paymentTermDays: 21,
       timeZone: 'Asia/Colombo',
       adminUrl: `${ORIGIN}/admin/settings`,
+    })
+  })
+
+  it('get_defaults and preview_calculator read stored rates and never fetch', async () => {
+    // The test fetcher would answer 0.0033, so any other rate was stored.
+    await db.insert(schema.exchangeRates).values({
+      base: 'LKR',
+      quote: 'USD',
+      rate: 0.5,
+      fetchedAt: '2020-01-01T00:00:00.000Z',
+    })
+    const c = await client()
+    expect((await call(c, 'get_defaults')).data.rates).toEqual({ USD: 0.5 })
+    expect((await call(c, 'preview_calculator')).data.rates).toEqual({
+      USD: 0.5,
     })
   })
 
