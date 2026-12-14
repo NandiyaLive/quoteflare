@@ -2,6 +2,7 @@ import { fieldErrors } from '#/lib/field-errors'
 import { createServerFn } from '@tanstack/react-start'
 import { env } from 'cloudflare:workers'
 import { createDb } from '#/db'
+import { DEFAULT_CURRENCY } from '#/lib/settings'
 import {
   categoriesSchema,
   issuePath,
@@ -11,7 +12,6 @@ import {
   toggleSchema,
 } from '#/lib/services'
 import { requireAdmin } from './admin-middleware'
-import { loadSettings } from './settings'
 import {
   listCategories,
   listServices,
@@ -28,12 +28,16 @@ export const getServices = createServerFn()
   .middleware([requireAdmin])
   .handler(async ({ data }) => {
     const db = createDb(env.DB)
-    const [services, everyService, categories, settings] = await Promise.all([
-      listServices(db, data.status),
+    const [everyService, categories, settings] = await Promise.all([
       listServices(db, 'all'),
       listCategories(db),
-      loadSettings(db),
+      db.query.settings.findFirst({ columns: { currency: true } }),
     ])
+    // One listing serves both the filtered table and the dependency choices.
+    const services =
+      data.status === 'all'
+        ? everyService
+        : everyService.filter((s) => s.active === (data.status === 'active'))
     return {
       services,
       categories,
@@ -42,7 +46,7 @@ export const getServices = createServerFn()
         name: s.name,
         active: s.active,
       })),
-      currency: settings.values.currency,
+      currency: settings?.currency ?? DEFAULT_CURRENCY,
     }
   })
 
