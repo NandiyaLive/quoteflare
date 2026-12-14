@@ -2,8 +2,8 @@ import handler from '@tanstack/react-start/server-entry'
 import { createApi } from '#/api/app'
 import { handleQueueBatch } from '#/jobs/consumer'
 import { runDailyJobs } from '#/jobs/daily'
-import { ROBOTS_TXT } from '#/lib/robots'
 import { handleAccessMcp } from '#/mcp/handler'
+import { withPageCache } from '#/server/page-cache'
 import {
   isAccessMcpRequest,
   isInvoiceLinkRequest,
@@ -62,11 +62,6 @@ const serverError = () =>
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url)
-    if (pathname === '/robots.txt') {
-      return new Response(ROBOTS_TXT, {
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      })
-    }
     if (
       isQuoteRequest(request) &&
       (await isRateLimited(env.QUOTE_LIMITER, request))
@@ -100,7 +95,11 @@ export default {
       }
     }
     try {
-      return withSecurityHeaders(await handler.fetch(request))
+      return withSecurityHeaders(
+        await withPageCache(request, env.DB, () => handler.fetch(request), {
+          waitUntil: (work) => ctx.waitUntil(work),
+        }),
+      )
     } catch (error) {
       console.error('request failed', error)
       return withSecurityHeaders(serverError())

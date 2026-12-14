@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/card'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { LOGO_ACCEPT } from '#/lib/settings'
+import { LOGO_ACCEPT, logoUrl } from '#/lib/settings'
 import { uploadLogo } from '#/server/settings-actions'
 import { toast } from 'sonner'
 import { describeFailure } from '#/lib/action-errors'
@@ -52,8 +52,7 @@ export function LogoUpload({ logoKey }: { logoKey: string | null }) {
     }
   }
 
-  const shown =
-    preview ?? (logoKey ? `/files/logo?v=${encodeURIComponent(logoKey)}` : null)
+  const shown = preview ?? (logoKey ? logoUrl(logoKey) : null)
 
   return (
     <Card>

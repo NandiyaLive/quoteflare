@@ -4,6 +4,7 @@ import type { Db } from '#/db'
 import { schema } from '#/db'
 import { createId } from '#/lib/id'
 import type { PackageData } from '#/lib/packages'
+import { bumpCatalogueVersion } from './catalogue-version'
 
 const { packages, packageCategories, packageItems, services, serviceOptions } =
   schema
@@ -33,7 +34,7 @@ export type SavePackageResult =
 export type SavePackageCategoriesResult =
   { ok: true } | { ok: false; errors: Record<string, string> }
 
-const order = [asc(packages.sortOrder), asc(packages.id)]
+export const order = [asc(packages.sortOrder), asc(packages.id)]
 
 const batch = (db: Db, statements: BatchItem<'sqlite'>[]) =>
   db.batch(statements as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]])
@@ -47,38 +48,21 @@ export async function listPackageCategories(
     .orderBy(asc(packageCategories.sortOrder), asc(packageCategories.id))
 }
 
-export async function listPackages(
-  db: Db,
-  status: 'active' | 'all' = 'all',
-): Promise<PackageRow[]> {
-  const rows = await db
-    .select()
-    .from(packages)
-    .where(status === 'all' ? undefined : eq(packages.active, true))
-    .orderBy(...order)
-  if (rows.length === 0) return []
+type PackageItemRow = {
+  packageId: string
+  serviceId: string
+  serviceName: string
+  quantity: number
+  optionIds: string[]
+}
 
-  const categories = await listPackageCategories(db)
+/** Joins the package rows to their category names and items. */
+export function assemblePackages(
+  rows: (typeof packages.$inferSelect)[],
+  categories: PackageCategoryRow[],
+  items: PackageItemRow[],
+): PackageRow[] {
   const categoryName = new Map(categories.map((c) => [c.id, c.name]))
-
-  const items = await db
-    .select({
-      packageId: packageItems.packageId,
-      serviceId: packageItems.serviceId,
-      serviceName: services.name,
-      quantity: packageItems.quantity,
-      optionIds: packageItems.optionIds,
-    })
-    .from(packageItems)
-    .innerJoin(services, eq(services.id, packageItems.serviceId))
-    .where(
-      inArray(
-        packageItems.packageId,
-        rows.map((r) => r.id),
-      ),
-    )
-    .orderBy(asc(packageItems.sortOrder), asc(packageItems.id))
-
   return rows.map((row) => ({
     ...row,
     categoryName: row.categoryId
@@ -93,6 +77,40 @@ export async function listPackages(
         optionIds: i.optionIds,
       })),
   }))
+}
+
+export const packageItemColumns = {
+  packageId: packageItems.packageId,
+  serviceId: packageItems.serviceId,
+  serviceName: services.name,
+  quantity: packageItems.quantity,
+  optionIds: packageItems.optionIds,
+}
+
+export async function listPackages(
+  db: Db,
+  status: 'active' | 'all' = 'all',
+): Promise<PackageRow[]> {
+  const rows = await db
+    .select()
+    .from(packages)
+    .where(status === 'all' ? undefined : eq(packages.active, true))
+    .orderBy(...order)
+  if (rows.length === 0) return []
+
+  const categories = await listPackageCategories(db)
+  const items = await db
+    .select(packageItemColumns)
+    .from(packageItems)
+    .innerJoin(services, eq(services.id, packageItems.serviceId))
+    .where(
+      inArray(
+        packageItems.packageId,
+        rows.map((r) => r.id),
+      ),
+    )
+    .orderBy(asc(packageItems.sortOrder), asc(packageItems.id))
+  return assemblePackages(rows, categories, items)
 }
 
 export async function savePackage(
@@ -171,6 +189,7 @@ export async function savePackage(
         sortOrder: index,
       }),
     ),
+    bumpCatalogueVersion(db),
   ])
   return { ok: true, id: packageId }
 }
@@ -180,11 +199,17 @@ export async function setPackageActive(
   id: string,
   active: boolean,
 ): Promise<boolean> {
-  const updated = await db
-    .update(packages)
-    .set({ active })
-    .where(eq(packages.id, id))
-    .returning({ id: packages.id })
+  const [updated] = await db.batch([
+    db
+      .update(packages)
+      .set({ active })
+      .where(eq(packages.id, id))
+      .returning({ id: packages.id }),
+    bumpCatalogueVersion(
+      db,
+      sql`exists (select 1 from ${packages} where ${packages.id} = ${id})`,
+    ),
+  ])
   return updated.length > 0
 }
 
@@ -206,12 +231,12 @@ export async function reorderPackages(
   const moving = new Set(ids)
   const queue = [...ids]
   const next = all.map((p) => (moving.has(p.id) ? queue.shift()! : p.id))
-  await batch(
-    db,
-    next.map((id, index) =>
+  await batch(db, [
+    ...next.map((id, index) =>
       db.update(packages).set({ sortOrder: index }).where(eq(packages.id, id)),
     ),
-  )
+    bumpCatalogueVersion(db),
+  ])
   return { ok: true }
 }
 
@@ -277,6 +302,8 @@ export async function savePackageCategories(
             .values({ name: c.name, sortOrder: index }),
     ),
   ]
-  if (statements.length > 0) await batch(db, statements)
+  if (statements.length > 0) {
+    await batch(db, [...statements, bumpCatalogueVersion(db)])
+  }
   return { ok: true }
 }

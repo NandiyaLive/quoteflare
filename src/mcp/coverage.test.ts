@@ -111,7 +111,6 @@ const COVERAGE: Record<string, Coverage> = {
 
   // Settings, including the logo, stay in the admin.
   getSettings: { without: SETTINGS },
-  getBranding: { without: SETTINGS },
   getInvoiceEmailTemplate: { without: SETTINGS },
   previewInvoiceEmail: { without: SETTINGS },
   updateSettings: { without: SETTINGS },

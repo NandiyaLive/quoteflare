@@ -54,10 +54,10 @@ import { verifyTurnstile } from './turnstile'
 // Public. The business fields are the ones a sent quote's header already shows.
 export const getQuoteConfig = createServerFn().handler(async () => {
   const row = await createDb(env.DB).query.settings.findFirst()
-  const { name, email, phone, hasLogo } = quoteBusiness(row)
+  const { name, email, phone, logoKey } = quoteBusiness(row)
   return {
     turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? '',
-    business: { name, email, phone, hasLogo },
+    business: { name, email, phone, logoKey },
     timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
   }
 })

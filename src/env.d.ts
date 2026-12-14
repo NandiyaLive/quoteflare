@@ -32,3 +32,6 @@ interface Env {
   DAILY_QUOTE_REMINDER_LIMIT?: string
   DAILY_PUSH_DEVICE_LIMIT?: string
 }
+
+/** Set by `vite.config.ts` at build time. Undefined under Vitest. */
+declare const __BUILD_ID__: string | undefined

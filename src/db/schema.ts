@@ -245,6 +245,8 @@ export const settings = sqliteTable(
     quoteTerms: text('quote_terms').notNull().default(''),
     // IANA zone the admin, emails and lead summary show times in.
     timeZone: text('time_zone').notNull().default('Asia/Colombo'),
+    // Added to by every catalogue or settings write. Keys the public catalogue cache.
+    catalogueVersion: integer('catalogue_version').notNull().default(0),
   },
   (t) => [
     check('settings_single_row', sql`${t.id} = 'main'`),

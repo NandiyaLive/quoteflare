@@ -730,7 +730,7 @@ describe('quote lifecycle', () => {
       total: quote.total,
     })
     expect(view.contactName).toBe('Jo')
-    expect(view.business).toMatchObject({ name: 'Acme', hasLogo: false })
+    expect(view.business).toMatchObject({ name: 'Acme', logoKey: null })
     expect(view.breakdown.taxAmount).toBe(0)
     expect(view.breakdown.lines.map((line) => line.name)).toEqual(
       stored.lines.map((line) => line.name),

@@ -1,5 +1,5 @@
 import { localToday } from '#/lib/leads'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import {
@@ -7,6 +7,7 @@ import {
   DEFAULT_TIME_ZONE,
   LOGO_MAX_BYTES,
   LOGO_TYPES,
+  logoUrl,
   type SettingsData,
   type SettingsFormValues,
 } from '#/lib/settings'
@@ -14,6 +15,7 @@ import { bpsToPercent } from '#/lib/decimal'
 import { createId } from '#/lib/id'
 import { isSafeSvg } from '#/lib/svg'
 import { withDefaults, type InvoiceEmailSettings } from '#/lib/email-template'
+import { bumpCatalogueVersion } from './catalogue-version'
 import { getRates, refreshRates } from './exchange-rates'
 
 const { settings } = schema
@@ -115,15 +117,6 @@ export async function loadInvoiceDefaults(
   }
 }
 
-/** Public-safe subset of the settings, for pages anyone can open. */
-export async function loadBranding(db: Db) {
-  const row = await db.query.settings.findFirst()
-  return {
-    name: row?.businessName.trim() ?? '',
-    hasLogo: Boolean(row?.logoKey),
-  }
-}
-
 export async function saveSettings(db: Db, data: SettingsData) {
   const columns = {
     businessName: data.businessName,
@@ -155,11 +148,23 @@ export async function saveSettings(db: Db, data: SettingsData) {
   }
   await db
     .insert(settings)
-    .values({ id: 'main', ...columns })
-    .onConflictDoUpdate({ target: settings.id, set: columns })
+    .values({ id: 'main', ...columns, catalogueVersion: 1 })
+    .onConflictDoUpdate({
+      target: settings.id,
+      set: {
+        ...columns,
+        catalogueVersion: sql`${settings.catalogueVersion} + 1`,
+      },
+    })
   // Fetch rates now so a newly approved currency shows up without waiting for
   // the daily job. A failed fetch keeps the stored rates.
-  await refreshRates(db, columns.currency, columns.approvedCurrencies)
+  const refreshed = await refreshRates(
+    db,
+    columns.currency,
+    columns.approvedCurrencies,
+  )
+  // The catalogue carries the rates, so a copy cached before them is stale.
+  if (refreshed) await bumpCatalogueVersion(db)
 }
 
 const startsWith = (bytes: Uint8Array, magic: number[]) =>
@@ -224,7 +229,11 @@ export async function storeLogo(
 
   const key = `logo/${createId()}.${ext}`
   await bucket.put(key, bytes, { httpMetadata: { contentType: file.type } })
-  await db.update(settings).set({ logoKey: key }).where(eq(settings.id, 'main'))
+  // The cached catalogue carries the logo key for the header.
+  await db.batch([
+    db.update(settings).set({ logoKey: key }).where(eq(settings.id, 'main')),
+    bumpCatalogueVersion(db),
+  ])
   if (current.logoKey) await bucket.delete(current.logoKey)
   return { ok: true, key }
 }
@@ -236,14 +245,25 @@ export async function readLogo(
 ) {
   if (!bucket) return new Response('Not found', { status: 404 })
   const row = await db.query.settings.findFirst()
-  const object = row?.logoKey ? await bucket.get(row.logoKey) : null
+  if (!row?.logoKey) return new Response('Not found', { status: 404 })
+  // The key is in the URL, so a page that still links an old logo, or none,
+  // is sent to the current one and the current one never changes.
+  const current = logoUrl(row.logoKey)
+  const asked = new URL(request.url)
+  if (asked.searchParams.get('v') !== row.logoKey) {
+    return new Response(null, {
+      status: 302,
+      headers: { Location: current, 'Cache-Control': 'no-cache' },
+    })
+  }
+  const object = await bucket.get(row.logoKey)
   if (!object) return new Response('Not found', { status: 404 })
 
   const headers = new Headers({
     'Content-Type':
       object.httpMetadata?.contentType ?? 'application/octet-stream',
     ETag: object.httpEtag,
-    'Cache-Control': 'public, max-age=0, must-revalidate',
+    'Cache-Control': 'public, max-age=31536000, immutable',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy':
       "default-src 'none'; style-src 'unsafe-inline'; sandbox",

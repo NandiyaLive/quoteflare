@@ -481,7 +481,7 @@ A write that can need approval calls `requireApproval` from `src/mcp/approval.ts
 - Public inputs reject unknown fields. The quote request schema is strict, so a `total` or any other extra key returns a 400.
 - `/api/public/*` and `/api/webhooks/*` reject bodies over 64 KB with a 413 before parsing them. The calculator's quote server function applies the same limit.
 - Unknown pages show a 404 page and unexpected errors show a generic 500 page. Neither shows error details. Errors are logged to the Worker console, which feeds observability.
-- `/robots.txt` disallows `/admin`, `/i/` and `/api/`.
+- `/robots.txt` is a static file that disallows the whole site.
 - A visitor's quote request saves the quote and queues a `quote-submitted` message, and a consumer sends the two emails. If the queue refuses the message, the request still succeeds and the Worker logs the error.
 - Each daily step runs even when an earlier one throws. A failed step logs `daily: <step> failed` with the error. After the last step the job logs `daily: job failed` and rejects with the error, or with an `AggregateError` when several steps failed, so the cron invocation shows as failed in observability.
 

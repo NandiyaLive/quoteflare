@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { DEFAULT_INVOICE_EMAIL } from '#/lib/email-template'
-import { settingsSchema } from '#/lib/settings'
+import { logoUrl, settingsSchema } from '#/lib/settings'
 import {
   loadInvoiceEmailTemplate,
   loadSettings,
@@ -222,14 +222,15 @@ describe('logo storage', () => {
     expect(missing.status).toBe(404)
 
     await storeLogo(db, bucket, png())
-    const response = await readLogo(
-      db,
-      bucket,
-      new Request('http://x/files/logo'),
-    )
+    const { logoKey } = await loadSettings(db)
+    const url = `http://x${logoUrl(logoKey!)}`
+    const response = await readLogo(db, bucket, new Request(url))
     expect(response.status).toBe(200)
     expect(response.headers.get('Content-Type')).toBe('image/png')
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(response.headers.get('Cache-Control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(
       new Uint8Array(PNG),
     )
@@ -238,11 +239,29 @@ describe('logo storage', () => {
     const cached = await readLogo(
       db,
       bucket,
-      new Request('http://x/files/logo', {
-        headers: { 'If-None-Match': etag },
-      }),
+      new Request(url, { headers: { 'If-None-Match': etag } }),
     )
     expect(cached.status).toBe(304)
+  })
+
+  it('redirects a missing or old version to the current logo', async () => {
+    await storeLogo(db, bucket, png())
+    const first = (await loadSettings(db)).logoKey!
+    const svg = new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg"/>'],
+      'a.svg',
+      {
+        type: 'image/svg+xml',
+      },
+    )
+    await storeLogo(db, bucket, svg)
+    const second = (await loadSettings(db)).logoKey!
+
+    for (const old of ['http://x/files/logo', `http://x${logoUrl(first)}`]) {
+      const response = await readLogo(db, bucket, new Request(old))
+      expect(response.status).toBe(302)
+      expect(response.headers.get('Location')).toBe(logoUrl(second))
+    }
   })
 })
 

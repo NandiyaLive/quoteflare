@@ -631,9 +631,7 @@ export const catalogueTools = [
       if (input.packageId && input.selections) {
         throw new ToolError('Send selections or a packageId, not both.')
       }
-      const catalog = await loadCalculatorCatalog(db, undefined, {
-        refresh: false,
-      })
+      const catalog = await loadCalculatorCatalog(db)
       const pkg = catalog.packages.find((p) => p.id === input.packageId)
       if (input.packageId && !pkg) throw new ToolError('Package not found.')
 

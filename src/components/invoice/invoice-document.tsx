@@ -2,6 +2,7 @@ import { amountIn, moneyIn } from '#/lib/currencies'
 import type { DisplayCurrency } from '#/lib/currencies'
 import { formatMinor } from '#/lib/decimal'
 import { formatBps, formatLongDate } from '#/lib/format'
+import { logoUrl } from '#/lib/settings'
 import { amountDue } from '#/lib/invoices'
 import type { InvoiceAdvance, InvoiceTotals } from '#/lib/invoices'
 import type { InvoiceStatus } from '#/db/schema'
@@ -19,7 +20,7 @@ export type InvoiceDocumentBusiness = {
     accountNumber: string
     swiftCode: string
   }
-  hasLogo: boolean
+  logoKey: string | null
 }
 
 export type InvoiceDocumentInvoice = {
@@ -101,8 +102,12 @@ export function InvoiceDocument({
     <div data-doc="invoice" data-testid="invoice-document">
       <header className="doc-header">
         <div className="doc-from">
-          {business.hasLogo && (
-            <img src="/files/logo" alt={business.name} className="doc-logo" />
+          {business.logoKey && (
+            <img
+              src={logoUrl(business.logoKey)}
+              alt={business.name}
+              className="doc-logo"
+            />
           )}
           {business.name && <strong>{business.name}</strong>}
           {contact.length > 0 && <span>{contact.join(' · ')}</span>}

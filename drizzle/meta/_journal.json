@@ -239,6 +239,13 @@
       "when": 1796993203872,
       "tag": "0033_quote_valid_until_fixed",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797260505129,
+      "tag": "0034_catalogue_version",
+      "breakpoints": true
     }
   ]
 }

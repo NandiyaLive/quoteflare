@@ -2,6 +2,7 @@ import { amountIn, moneyIn } from '#/lib/currencies'
 import type { DisplayCurrency } from '#/lib/currencies'
 import { formatMinor } from '#/lib/decimal'
 import { formatBps, formatLongDate } from '#/lib/format'
+import { logoUrl } from '#/lib/settings'
 import type { PricedLine, PricingBreakdown } from '#/lib/pricing'
 import type { QuoteSections } from '#/lib/quotes'
 
@@ -11,7 +12,7 @@ export type QuoteDocumentBusiness = {
   phone: string
   address: string
   signerName: string
-  hasLogo: boolean
+  logoKey: string | null
 }
 
 export type QuoteDocumentQuote = {
@@ -97,7 +98,7 @@ export function QuoteDocument({
     sections.businessPhone && business.phone,
   ].filter(Boolean)
   const address = sections.businessAddress && business.address.trim()
-  const showLogo = sections.logo && business.hasLogo
+  const logoKey = sections.logo ? business.logoKey : null
   const clientCompany = sections.clientCompany && quote.clientCompany
   const clientEmail = sections.clientEmail && quote.clientEmail
   const showProject =
@@ -110,8 +111,12 @@ export function QuoteDocument({
     <div data-doc={title.toLowerCase()}>
       <header className="doc-header">
         <div className="doc-from">
-          {showLogo && (
-            <img src="/files/logo" alt={business.name} className="doc-logo" />
+          {logoKey && (
+            <img
+              src={logoUrl(logoKey)}
+              alt={business.name}
+              className="doc-logo"
+            />
           )}
           {business.name && <strong>{business.name}</strong>}
           {contact.length > 0 && <span>{contact.join(' · ')}</span>}

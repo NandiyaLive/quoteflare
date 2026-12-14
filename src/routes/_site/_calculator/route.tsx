@@ -1,17 +1,14 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { getCalculatorCatalog } from '#/server/calculator-actions'
+import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { CalculatorLayout } from './-components/calculator-layout'
 
+const siteRoute = getRouteApi('/_site')
+
 export const Route = createFileRoute('/_site/_calculator')({
-  loader: () => getCalculatorCatalog(),
-  head: ({ loaderData }) => ({
-    meta: [{ name: 'description', content: loaderData?.pageDescription }],
-  }),
   component: CalculatorRoute,
 })
 
 function CalculatorRoute() {
-  const catalog = Route.useLoaderData()
+  const catalog = siteRoute.useLoaderData()
   return (
     <CalculatorLayout
       catalog={catalog}

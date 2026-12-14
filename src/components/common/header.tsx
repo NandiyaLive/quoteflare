@@ -1,11 +1,12 @@
 import Logo from '@/components/common/logo'
+import { logoUrl } from '#/lib/settings'
 import ThemeToggle from '@/components/common/theme-toggle'
 
-type Branding = { name: string; hasLogo: boolean }
+type Branding = { name: string; logoKey: string | null }
 
-function Brand({ name, hasLogo }: Branding) {
-  if (hasLogo) {
-    return <img src="/files/logo" alt={name} className="max-h-8 w-auto" />
+function Brand({ name, logoKey }: Branding) {
+  if (logoKey) {
+    return <img src={logoUrl(logoKey)} alt={name} className="max-h-8 w-auto" />
   }
   if (name) return <span className="text-lg font-semibold">{name}</span>
   return (
