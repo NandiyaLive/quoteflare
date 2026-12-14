@@ -13,7 +13,7 @@ import {
 } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { runDailyJobs } from '#/jobs/daily'
+import { runDay, tally } from '#/jobs/test-queue'
 import { noPermissions, type ApiPermissions } from '#/lib/api-keys'
 import { createId, createPublicToken } from '#/lib/id'
 import { addDays } from '#/lib/invoices'
@@ -1176,14 +1176,11 @@ describe('the daily job after the allowed writes', () => {
       EMAIL_FROM: 'Studio <studio@studio.example>',
       APP_ORIGIN: ORIGIN,
     }
-    const result = await runDailyJobs(env, new Date(), fetcher)
+    const day = await runDay(env, new Date(), fetcher)
     // The schedules did run, so there was something to send.
-    expect(result.recurringCreated).toBeGreaterThan(0)
-    expect(result).toMatchObject({
-      remindersSent: 0,
-      quoteRemindersSent: 0,
-      recurringSent: 0,
-    })
+    expect(tally(day, 'recurring-run').done).toBeGreaterThan(0)
+    expect(tally(day, 'invoice-reminder').done).toBe(0)
+    expect(tally(day, 'quote-reminder').done).toBe(0)
     expect(recipients.filter((to) => to !== mine)).toEqual([])
 
     // The same run does email once the owner marks an invoice sent.
@@ -1191,8 +1188,8 @@ describe('the daily job after the allowed writes', () => {
       .update(schema.invoices)
       .set({ status: 'sent', publicToken: createPublicToken() })
       .where(eq(schema.invoices.id, draft.invoice.id))
-    const control = await runDailyJobs(env, new Date(), fetcher)
-    expect(control.remindersSent).toBe(1)
+    const control = await runDay(env, new Date(), fetcher)
+    expect(tally(control, 'invoice-reminder').done).toBe(1)
     expect(recipients).toContain('new@client.example')
   })
 })

@@ -1,34 +1,30 @@
-import { MAX_REMINDERS_PER_RUN } from '#/lib/reminders'
-import { MAX_PUSH_DEVICES_PER_RUN } from '#/server/lead-push'
-import { MAX_QUOTE_REMINDERS_PER_RUN } from '#/server/quote-email'
-import { MAX_SCHEDULES_PER_RUN } from './recurring'
-
 /**
  * The per-run caps of the daily job. Each var raises or lowers one of them. The
- * defaults fit the Workers Free plan, so raise them only on a paid plan.
+ * cron only queues work, so a cap limits queue messages, not the cron's own
+ * budget. The free plan allows 10,000 Queues operations a day, and a message
+ * costs three (write, read, delete), so about 3,300 messages fit. The defaults
+ * add up to about 200 messages a day and the maximums to 1,600.
  */
 const LIMITS = {
   recurring: {
     name: 'DAILY_RECURRING_LIMIT',
-    fallback: MAX_SCHEDULES_PER_RUN,
-    // 8 D1 queries each, and a paid plan allows 1,000 per invocation.
+    fallback: 25,
     max: 100,
   },
   invoiceReminders: {
     name: 'DAILY_INVOICE_REMINDER_LIMIT',
-    fallback: MAX_REMINDERS_PER_RUN,
+    fallback: 100,
     max: 500,
   },
   quoteReminders: {
     name: 'DAILY_QUOTE_REMINDER_LIMIT',
-    fallback: MAX_QUOTE_REMINDERS_PER_RUN,
+    fallback: 50,
     max: 500,
   },
   pushDevices: {
     name: 'DAILY_PUSH_DEVICE_LIMIT',
-    fallback: MAX_PUSH_DEVICES_PER_RUN,
-    // The IDs are bound in one statement, and D1 allows 100 values.
-    max: 90,
+    fallback: 20,
+    max: 500,
   },
 } as const
 

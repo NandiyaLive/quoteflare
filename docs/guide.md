@@ -30,6 +30,8 @@ The dev server runs on http://localhost:3000. Run it with `bun run dev`, not `bu
 curl "http://localhost:3000/cdn-cgi/handler/scheduled?cron=*+*+*+*+*"
 ```
 
+The cron only queues the day's emails, pushes and recurring runs. Miniflare runs the queue consumer in the same dev server, so after the `curl` each queued message is handled a moment later, and the Worker log shows `queue: <type> done` lines. A consumer that throws is retried up to three times, then dropped, because the local queue has no dead letter queue to read.
+
 Other scripts: `bun run build`, `bun run deploy`, and `bun run cf-typegen` to regenerate `worker-configuration.d.ts` after editing `wrangler.toml`.
 
 Checks: `bun run test` (Vitest), `bun run lint` (ESLint), `bun run typecheck` (tsc) and `bun run format` (Prettier).
@@ -76,7 +78,13 @@ The scripts `deploy:production`, `db:migrate:remote` and `db:export` read `wrang
 
 One-time setup, in order:
 
-1. Create the D1 database, then copy `wrangler.toml` to `wrangler.production.toml` and put the database ID in it. R2 is optional (see Files and business settings).
+1. Create the D1 database and the two queues, then copy `wrangler.toml` to `wrangler.production.toml` and put the database ID in it. R2 is optional (see Files and business settings).
+
+   ```bash
+   bunx wrangler queues create quoteflare-jobs
+   bunx wrangler queues create quoteflare-jobs-dlq
+   ```
+
 2. Apply migrations: `bun run db:migrate:remote`.
 3. Set the secrets. Each command prompts for the value:
 
@@ -251,9 +259,9 @@ The daily job (03:30 UTC) first marks every `sent` invoice whose due date is bef
 - `overdue_3`: an `overdue` invoice 3 to 9 days past due.
 - `overdue_10`: an `overdue` invoice 10 or more days past due.
 
-Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. A run sends at most 20 emails by default (see [Daily job limits](#daily-job-limits)), oldest due date first, and the next run picks up the rest. Reminders that failed before go after the others, so a reminder that keeps failing cannot hold back the rest. Sending a reminder sets `invoices.last_reminder_at`.
+Each invoice gets each type once. A log row of that type that is not `failed` blocks a repeat, so a failed send is retried the next day but a `pending` row left by an interrupted run is not. The daily job writes a `pending` log row for each reminder and queues one message per row. A queue consumer sends the email in its own invocation, using the log row ID as the idempotency key, and skips a row that is already `sent`, so a message delivered twice sends one email. If the send fails, the consumer marks the row `failed` and throws. The queue retries the message after 30, 60 and 120 seconds, then moves it to `quoteflare-jobs-dlq`, with the row left `failed`. A run queues at most 100 reminders by default (see [Daily job limits](#daily-job-limits)), oldest due date first, and the next run picks up the rest. Reminders that failed before go after the others, so a reminder that keeps failing cannot hold back the rest. Sending a reminder sets `invoices.last_reminder_at`.
 
-Sent quotes get one reminder when they are within 3 days of their validity date, on the same switch. A run sends at most 10 by default and tries quotes whose reminder failed before last.
+Sent quotes get one reminder when they are within 3 days of their validity date, on the same switch. A run queues at most 50 by default and tries quotes whose reminder failed before last.
 
 Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `[vars]` example in `wrangler.toml` locally), because a cron run has no request to read the origin from.
 
@@ -263,22 +271,24 @@ Links in these emails use `APP_ORIGIN` (a var set in the dashboard, and in the `
 
 The invoice, its lines, the invoice number and the new run date are written in one D1 batch that applies only while the schedule still has the run date the job read, so a repeated run cannot create a second invoice for a period. If several periods were missed, the job creates one invoice and moves the run date to the first date after today. Month steps clamp to the last day of a shorter month and do not return to the original day afterwards.
 
-With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. By default a run creates at most 2 invoices from the 6 oldest due schedules, and the rest are picked up the next day. If the batch for a schedule fails, the job logs the error and moves on to the next schedule. The schedule stays active and is tried again the next run.
+With auto send on, the invoice is emailed through the same function as the "Send to client" action, which marks it `sent` and writes an `email_log` row. If that send fails, the invoice stays a draft and the schedule still advances. Paused schedules and schedules whose client is archived are skipped. The daily job queues one `recurring-run` message per due schedule, 25 at most by default, oldest first, and the rest are picked up the next day. Each message carries the run date the job read, and the consumer creates the invoice only while the schedule still has that date, so a message delivered twice creates one invoice. If the batch fails, the consumer throws and the queue retries it. A failed email does not throw, because the invoice already exists: it stays a draft.
 
 ### Daily job limits
 
-The Workers Free plan allows 50 D1 queries (a batch counts as one) and 50 external subrequests per invocation. The default per-run caps keep the daily job's worst case at 45 queries and 39 fetches. The table in `src/jobs/daily.ts` lists each step, and a test in `src/jobs/daily.test.ts` fills every step past its cap and counts both.
+The Workers Free plan allows 50 D1 queries (a batch counts as one) and 50 external subrequests per invocation. The daily job only finds work and queues it, so its worst case is 20 queries and 17 fetches (one for the exchange rates and up to 16 `sendBatch` calls of 100 messages). Each queue message runs in its own invocation, and none uses more than 10 queries or 1 fetch. The table in `src/jobs/daily.ts` lists each step, and a test in `src/jobs/daily.test.ts` fills every step past its cap and counts both.
 
-On a paid plan you can raise the caps with these vars. Set them in the Cloudflare dashboard, or in the `[vars]` block of `wrangler.production.toml`.
+Queues on the free plan allows 10,000 operations a day. A message costs three (write, read, delete), and a retry costs more, so about 3,300 messages fit. The defaults queue about 200 messages a day, and every cap at its maximum queues 1,600.
+
+You can change the caps with these vars. Set them in the Cloudflare dashboard, or in the `[vars]` block of `wrangler.production.toml`.
 
 | Var                            | Caps                              | Default | Maximum |
 | ------------------------------ | --------------------------------- | ------- | ------- |
-| `DAILY_RECURRING_LIMIT`        | Invoices created from schedules   | 2       | 100     |
-| `DAILY_INVOICE_REMINDER_LIMIT` | Invoice reminder emails           | 20      | 500     |
-| `DAILY_QUOTE_REMINDER_LIMIT`   | Quote reminder emails             | 10      | 500     |
-| `DAILY_PUSH_DEVICE_LIMIT`      | Devices sent the lead digest push | 5       | 90      |
+| `DAILY_RECURRING_LIMIT`        | Invoices created from schedules   | 25      | 100     |
+| `DAILY_INVOICE_REMINDER_LIMIT` | Invoice reminder emails           | 100     | 500     |
+| `DAILY_QUOTE_REMINDER_LIMIT`   | Quote reminder emails             | 50      | 500     |
+| `DAILY_PUSH_DEVICE_LIMIT`      | Devices sent the lead digest push | 20      | 500     |
 
-A value that is not a positive whole number is ignored, and one above the maximum is lowered to it. Both log a warning. The query and fetch counts above hold only for the defaults, so raising a cap on the free plan can stop the daily job partway. Emails go to Resend one after another, so its sending limits also apply to large caps.
+A value that is not a positive whole number is ignored, and one above the maximum is lowered to it. Both log a warning. Emails go to Resend one per message, so its sending limits also apply to large caps.
 
 ## HTTP API
 
@@ -472,6 +482,7 @@ A write that can need approval calls `requireApproval` from `src/mcp/approval.ts
 - `/api/public/*` and `/api/webhooks/*` reject bodies over 64 KB with a 413 before parsing them. The calculator's quote server function applies the same limit.
 - Unknown pages show a 404 page and unexpected errors show a generic 500 page. Neither shows error details. Errors are logged to the Worker console, which feeds observability.
 - `/robots.txt` disallows `/admin`, `/i/` and `/api/`.
+- A visitor's quote request saves the quote and queues a `quote-submitted` message, and a consumer sends the two emails. If the queue refuses the message, the request still succeeds and the Worker logs the error.
 - Each daily step runs even when an earlier one throws. A failed step logs `daily: <step> failed` with the error. After the last step the job logs `daily: job failed` and rejects with the error, or with an `AggregateError` when several steps failed, so the cron invocation shows as failed in observability.
 
 ## Backups

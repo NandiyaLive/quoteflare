@@ -1,10 +1,10 @@
-import { asc, inArray, isNull, ne, or } from 'drizzle-orm'
+import { asc, eq, isNull, ne, or } from 'drizzle-orm'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import { groupTodayLeads } from '#/lib/lead-inputs'
 import { localToday } from '#/lib/leads'
+import type { JobMessage } from '#/jobs/messages'
 import type { VapidKeys } from '#/lib/web-push'
-import { batch } from './invoices'
 import { deliverPush } from './push'
 
 const { leads, pushSubscriptions } = schema
@@ -17,46 +17,45 @@ export type LeadPushDeps = {
   fetcher?: typeof fetch
 }
 
-export type LeadPushResult = {
-  sent: number
-  failed: number
-  /** Subscriptions deleted because the push service said they are gone. */
-  removed: number
-  skipped?: 'disabled' | 'not_configured' | 'nothing_due' | 'no_subscriptions'
-}
+export type LeadPushSkip =
+  'disabled' | 'not_configured' | 'nothing_due' | 'no_subscriptions'
 
-/** Each push is an external subrequest, and the daily cron allows 50 in all. */
+export type LeadPushOutcome = 'sent' | 'gone' | 'skipped'
+
+/**
+ * Each push is an external subrequest. The view push in views.ts sends from a
+ * request, so it keeps this cap. The daily job queues one message per device
+ * and has its own limit.
+ */
 export const MAX_PUSH_DEVICES_PER_RUN = 5
 
 /**
- * Sends the lead digest as a push notification to subscribed devices. It
- * follows the same rules as the email: the switch must be on and a lead must be
- * due. Each device gets at most one attempt per day in the business time zone, and
- * a run takes the devices that waited longest, so the rest go first next time.
- * Devices the push service reports as gone are deleted.
+ * The cron half of the lead push: one `lead-push` message per subscribed
+ * device, up to the limit. It follows the same rules as the email: the switch
+ * must be on and a lead must be due. Each device gets at most one attempt per
+ * day in the business time zone, and a run takes the devices that waited
+ * longest, so the rest go first next time.
  */
-export async function sendLeadPush(
+export async function queueLeadPush(
   db: Db,
-  deps: LeadPushDeps,
+  deps: Pick<LeadPushDeps, 'vapidPublicKey' | 'vapidPrivateKey'>,
   now: Date,
-  limit = MAX_PUSH_DEVICES_PER_RUN,
-): Promise<LeadPushResult> {
-  const none = { sent: 0, failed: 0, removed: 0 }
+  limit: number,
+): Promise<{ messages: JobMessage[]; skipped?: LeadPushSkip }> {
   const settings = await db.query.settings.findFirst()
-  if (!settings?.sendLeadDigest) return { ...none, skipped: 'disabled' }
+  if (!settings?.sendLeadDigest) return { messages: [], skipped: 'disabled' }
   if (!deps.vapidPublicKey || !deps.vapidPrivateKey) {
-    return { ...none, skipped: 'not_configured' }
+    return { messages: [], skipped: 'not_configured' }
   }
 
   const today = localToday(now, settings.timeZone)
-  const groups = groupTodayLeads(await db.select().from(leads), today).filter(
-    (group) => group.leads.length > 0,
-  )
-  const total = groups.reduce((sum, group) => sum + group.leads.length, 0)
-  if (total === 0) return { ...none, skipped: 'nothing_due' }
+  const groups = groupTodayLeads(await db.select().from(leads), today)
+  if (!groups.some((group) => group.leads.length > 0)) {
+    return { messages: [], skipped: 'nothing_due' }
+  }
 
   const devices = await db
-    .select()
+    .select({ id: pushSubscriptions.id })
     .from(pushSubscriptions)
     .where(
       or(
@@ -66,32 +65,74 @@ export async function sendLeadPush(
     )
     .orderBy(asc(pushSubscriptions.lastPushedOn), asc(pushSubscriptions.id))
     .limit(limit)
-  if (devices.length === 0) return { ...none, skipped: 'no_subscriptions' }
+  if (devices.length === 0) return { messages: [], skipped: 'no_subscriptions' }
+  return {
+    messages: devices.map(({ id }) => ({
+      type: 'lead-push',
+      subscriptionId: id,
+      date: today,
+    })),
+  }
+}
 
-  const title = `${total} ${total === 1 ? 'lead' : 'leads'} due today`
-  const body = groups
-    .map((group) => `${group.title}: ${group.leads.length}`)
-    .join(', ')
-  const message = { title, body, url: '/admin/leads' }
+/**
+ * The consumer of a `lead-push` message. It does nothing when the device was
+ * already pushed on that date, or is gone, or no lead is due any more. A device
+ * the push service reports as gone is deleted. Any other failure throws, so the
+ * queue retries the message, and the device is left unmarked for tomorrow.
+ */
+export async function sendLeadPushToDevice(
+  db: Db,
+  deps: LeadPushDeps,
+  subscriptionId: string,
+  date: string,
+  now: Date,
+): Promise<LeadPushOutcome> {
+  if (!deps.vapidPublicKey || !deps.vapidPrivateKey) return 'skipped'
+  const device = (
+    await db
+      .select()
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.id, subscriptionId))
+      .limit(1)
+  )[0]
+  if (!device || device.lastPushedOn === date) return 'skipped'
+
+  const settings = await db.query.settings.findFirst()
+  if (!settings?.sendLeadDigest) return 'skipped'
+  const groups = groupTodayLeads(await db.select().from(leads), date).filter(
+    (group) => group.leads.length > 0,
+  )
+  const total = groups.reduce((sum, group) => sum + group.leads.length, 0)
+  if (total === 0) return 'skipped'
+
+  const message = {
+    title: `${total} ${total === 1 ? 'lead' : 'leads'} due today`,
+    body: groups
+      .map((group) => `${group.title}: ${group.leads.length}`)
+      .join(', '),
+    url: '/admin/leads',
+  }
   const vapid: VapidKeys = {
     publicKey: deps.vapidPublicKey,
     privateKey: deps.vapidPrivateKey,
   }
-
-  const { sent, failed, tried, gone } = await deliverPush(devices, message, {
+  const result = await deliverPush([device], message, {
     vapid,
     origin: deps.origin,
     fetcher: deps.fetcher,
     now,
   })
-  // A failed device is marked too, or one that always fails would come first
-  // in every run and keep the others waiting.
-  await batch(db, [
-    db
-      .update(pushSubscriptions)
-      .set({ lastPushedOn: today })
-      .where(inArray(pushSubscriptions.id, tried)),
-    db.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, gone)),
-  ])
-  return { sent, failed, removed: gone.length }
+  if (result.gone.length > 0) {
+    await db
+      .delete(pushSubscriptions)
+      .where(eq(pushSubscriptions.id, device.id))
+    return 'gone'
+  }
+  if (result.sent === 0) throw new Error('The push was not delivered.')
+  await db
+    .update(pushSubscriptions)
+    .set({ lastPushedOn: date })
+    .where(eq(pushSubscriptions.id, device.id))
+  return 'sent'
 }

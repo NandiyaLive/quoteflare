@@ -5,7 +5,7 @@ import { createDb } from '#/db'
 import { handleMcp } from '#/mcp/handler'
 import { MAX_PUBLIC_BODY_BYTES, quoteRequestSchema } from '#/lib/quotes'
 import { loadCalculatorCatalog } from '#/server/calculator'
-import { sendQuoteEmails } from '#/server/quote-email'
+import { queueQuoteEmails } from '#/jobs/messages'
 import { submitQuote } from '#/server/quotes'
 import { verifyTurnstile } from '#/server/turnstile'
 import { recordView, sendViewPush, viewBeaconSchema } from '#/server/views'
@@ -138,17 +138,7 @@ export function createApi({ fetcher = fetch }: Deps = {}) {
           ip,
           fetcher,
         ),
-      (id) =>
-        sendQuoteEmails(
-          db,
-          {
-            apiKey: c.env.RESEND_API_KEY,
-            from: c.env.EMAIL_FROM,
-            origin: c.env.APP_ORIGIN || new URL(c.req.url).origin,
-            fetcher,
-          },
-          id,
-        ),
+      (id) => queueQuoteEmails(c.env.JOBS, id),
     )
     return c.json(result, result.ok ? 201 : 400)
   })

@@ -1,5 +1,6 @@
 import handler from '@tanstack/react-start/server-entry'
 import { createApi } from '#/api/app'
+import { handleQueueBatch } from '#/jobs/consumer'
 import { runDailyJobs } from '#/jobs/daily'
 import { ROBOTS_TXT } from '#/lib/robots'
 import { handleAccessMcp } from '#/mcp/handler'
@@ -111,5 +112,11 @@ export default {
   async scheduled(event, env) {
     console.log(`scheduled: ${event.cron}`)
     await runDailyJobs(env)
+  },
+
+  // One message per email, push or recurring run, so each gets its own budget.
+  // Retries and the dead letter queue come from the consumer config.
+  async queue(batch, env) {
+    await handleQueueBatch(batch, env)
   },
 } satisfies ExportedHandler<Env>

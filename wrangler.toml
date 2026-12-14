@@ -46,10 +46,10 @@ enabled = true
 # VAPID_PUBLIC_KEY = ""  # from `bun scripts/generate-vapid-keys.ts`
 # VAPID_PRIVATE_KEY is a secret: `wrangler secret put VAPID_PRIVATE_KEY`.
 [vars]
-DAILY_RECURRING_LIMIT = "2"
-DAILY_INVOICE_REMINDER_LIMIT = "20"
-DAILY_QUOTE_REMINDER_LIMIT = "10"
-DAILY_PUSH_DEVICE_LIMIT = "5"
+DAILY_RECURRING_LIMIT = "25"
+DAILY_INVOICE_REMINDER_LIMIT = "100"
+DAILY_QUOTE_REMINDER_LIMIT = "50"
+DAILY_PUSH_DEVICE_LIMIT = "20"
 
 # Add database_id if you created the database yourself.
 [[d1_databases]]
@@ -62,6 +62,20 @@ migrations_dir = "drizzle"
 # [[r2_buckets]]
 # binding = "FILES"
 # bucket_name = "quoteflare"
+
+# Daily job work. The cron queues one message per email, push or recurring run,
+# and each runs in its own invocation. Create both queues first:
+# `bunx wrangler queues create quoteflare-jobs` and
+# `bunx wrangler queues create quoteflare-jobs-dlq`.
+[[queues.producers]]
+binding = "JOBS"
+queue = "quoteflare-jobs"
+
+[[queues.consumers]]
+queue = "quoteflare-jobs"
+max_batch_size = 1
+max_retries = 3
+dead_letter_queue = "quoteflare-jobs-dlq"
 
 # Per-IP limits.
 [[ratelimits]]

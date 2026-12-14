@@ -4,9 +4,7 @@ import { z } from 'zod'
 import { schema, type Db } from '#/db'
 import { createId } from '#/lib/id'
 import { addDays, computeInvoiceTotals } from '#/lib/invoices'
-import { groupBy } from '#/lib/utils'
 import {
-  MAX_REMINDERS_PER_RUN,
   REMINDER_LABELS,
   REMINDER_TEMPLATES,
   REMINDER_TYPES,
@@ -16,6 +14,7 @@ import {
 import { sendEmail } from '#/server/email'
 import { buildInvoiceEmail, invoiceEmailInput } from '#/server/invoice-email'
 import { batch, logInvoiceEvent } from '#/server/invoices'
+import type { JobMessage } from './messages'
 
 const { emailLog, invoices, invoiceItems, clients } = schema
 
@@ -26,28 +25,23 @@ export interface ReminderDeps {
   fetcher?: typeof fetch
 }
 
-export interface ReminderResult {
-  sent: number
-  failed: number
-}
-
-const NONE: ReminderResult = { sent: 0, failed: 0 }
-
 /**
+ * Picks the invoices that need a reminder and writes a `pending` log row for
+ * each, in one batch. It returns one queue message per row. The consumer sends
+ * the email.
+ *
  * A log row that is not `failed` blocks a repeat, even a `pending` one from an
  * interrupted run: a missed reminder beats a duplicate. Reminders that failed
  * before go after the rest, so failures that keep failing cannot take every
- * slot of the run. The cron has a fixed D1 budget, so only the Resend calls go
- * one per email.
+ * slot of the run.
  */
-export async function sendDueReminders(
+export async function queueDueReminders(
   db: Db,
-  deps: ReminderDeps,
   now: Date,
-  limit = MAX_REMINDERS_PER_RUN,
-): Promise<ReminderResult> {
+  limit: number,
+): Promise<JobMessage[]> {
   const settings = await db.query.settings.findFirst()
-  if (!settings?.sendReminders) return NONE
+  if (!settings?.sendReminders) return []
 
   const today = localToday(now, settings.timeZone)
   const horizon = addDays(today, 3)
@@ -56,20 +50,12 @@ export async function sendDueReminders(
     lte(invoices.dueDate, horizon),
   )
 
-  const [candidates, items, logged] = await Promise.all([
+  const [candidates, logged] = await Promise.all([
     db
       .select({
         id: invoices.id,
-        number: invoices.number,
         status: invoices.status,
         dueDate: invoices.dueDate,
-        currency: invoices.currency,
-        displayCurrency: invoices.displayCurrency,
-        displayRate: invoices.displayRate,
-        taxRateBps: invoices.taxRateBps,
-        discount: invoices.discount,
-        advanceBps: invoices.advanceBps,
-        advancePaidAt: invoices.advancePaidAt,
         publicToken: invoices.publicToken,
         clientEmail: clients.email,
       })
@@ -77,16 +63,6 @@ export async function sendDueReminders(
       .innerJoin(clients, eq(clients.id, invoices.clientId))
       .where(candidateFilter)
       .orderBy(asc(invoices.dueDate), asc(invoices.number)),
-    db
-      .select({
-        invoiceId: invoiceItems.invoiceId,
-        quantity: invoiceItems.quantity,
-        unitPrice: invoiceItems.unitPrice,
-        taxable: invoiceItems.taxable,
-      })
-      .from(invoiceItems)
-      .innerJoin(invoices, eq(invoices.id, invoiceItems.invoiceId))
-      .where(candidateFilter),
     db
       .select({
         invoiceId: emailLog.invoiceId,
@@ -105,10 +81,9 @@ export async function sendDueReminders(
   const failedBefore = new Set(
     logged.filter((l) => l.status === 'failed').map(keyOf),
   )
-  const itemsByInvoice = groupBy(items, (item) => item.invoiceId)
 
   const eligible: {
-    invoice: (typeof candidates)[number]
+    invoiceId: string
     type: ReminderType
     to: string
     retry: boolean
@@ -120,88 +95,142 @@ export async function sendDueReminders(
     if (alreadySent.has(key)) continue
     const to = invoice.clientEmail.trim()
     if (!invoice.publicToken || !z.email().safeParse(to).success) continue
-    eligible.push({ invoice, type, to, retry: failedBefore.has(key) })
+    eligible.push({
+      invoiceId: invoice.id,
+      type,
+      to,
+      retry: failedBefore.has(key),
+    })
   }
   const due = eligible
     .sort((a, b) => Number(a.retry) - Number(b.retry))
     .slice(0, limit)
     .map((entry) => ({ ...entry, logId: createId() }))
-  if (due.length === 0) return NONE
+  if (due.length === 0) return []
 
   await batch(
     db,
-    due.map(({ invoice, type, to, logId }) =>
+    due.map(({ invoiceId, type, to, logId }) =>
       db.insert(emailLog).values({
         id: logId,
-        invoiceId: invoice.id,
+        invoiceId,
         type,
         toAddress: to,
         status: 'pending',
       }),
     ),
   )
+  return due.map(({ logId }) => ({ type: 'invoice-reminder', logId }))
+}
 
-  const outcomes: {
-    logId: string
-    invoiceId: string
-    type: ReminderType
-    result: SendOutcome
-  }[] = []
-  for (const { invoice, type, to, logId } of due) {
+/**
+ * The consumer of an `invoice-reminder` message. It sends the email its log row
+ * stands for, with the row's ID as Resend's idempotency key, and does nothing
+ * when the row is already `sent`, so a message delivered twice sends one email.
+ *
+ * It marks the row `failed` and throws when anything goes wrong, so the queue
+ * retries the message and, after the last retry, moves it to the dead letter
+ * queue with the row left `failed`.
+ */
+export async function sendInvoiceReminder(
+  db: Db,
+  deps: ReminderDeps,
+  logId: string,
+  now: Date,
+): Promise<'sent' | 'skipped'> {
+  const log = (
+    await db.select().from(emailLog).where(eq(emailLog.id, logId)).limit(1)
+  )[0]
+  if (!log?.invoiceId || log.status === 'sent') return 'skipped'
+  const invoiceId = log.invoiceId
+  const fail = (error: string) =>
+    db
+      .update(emailLog)
+      .set({ status: 'failed', error })
+      .where(eq(emailLog.id, logId))
+
+  const type = REMINDER_TYPES.find((t) => t === log.type)
+  if (!type) {
+    await fail(`${log.type} is not a reminder type.`)
+    return 'skipped'
+  }
+
+  try {
+    const settings = await db.query.settings.findFirst()
+    const [invoice] = await db
+      .select({
+        number: invoices.number,
+        status: invoices.status,
+        dueDate: invoices.dueDate,
+        currency: invoices.currency,
+        displayCurrency: invoices.displayCurrency,
+        displayRate: invoices.displayRate,
+        taxRateBps: invoices.taxRateBps,
+        discount: invoices.discount,
+        advanceBps: invoices.advanceBps,
+        advancePaidAt: invoices.advancePaidAt,
+        publicToken: invoices.publicToken,
+      })
+      .from(invoices)
+      .where(eq(invoices.id, invoiceId))
+    if (!settings?.sendReminders || !invoice?.publicToken) {
+      await fail('Skipped: reminders are off or the invoice has no link.')
+      return 'skipped'
+    }
+    if (invoice.status !== 'sent' && invoice.status !== 'overdue') {
+      await fail(`Skipped: the invoice is ${invoice.status}.`)
+      return 'skipped'
+    }
+    const items = await db
+      .select({
+        quantity: invoiceItems.quantity,
+        unitPrice: invoiceItems.unitPrice,
+        taxable: invoiceItems.taxable,
+      })
+      .from(invoiceItems)
+      .where(eq(invoiceItems.invoiceId, invoiceId))
     const totals = computeInvoiceTotals(
-      itemsByInvoice.get(invoice.id) ?? [],
+      items,
       invoice.taxRateBps,
       invoice.discount,
     )
-    const message = {
-      from: deps.from,
-      to,
-      replyTo: settings.replyToEmail || undefined,
-      ...(await buildInvoiceEmail(
-        invoiceEmailInput(
-          settings.businessName,
-          invoice,
-          totals.total,
-          `${deps.origin}/i/${invoice.publicToken}`,
-        ),
-        REMINDER_TEMPLATES[type],
-      )),
-    }
-    outcomes.push({
+    const result = await sendEmail(
+      deps.apiKey,
+      {
+        from: deps.from,
+        to: log.toAddress,
+        replyTo: settings.replyToEmail || undefined,
+        ...(await buildInvoiceEmail(
+          invoiceEmailInput(
+            settings.businessName,
+            invoice,
+            totals.total,
+            `${deps.origin}/i/${invoice.publicToken}`,
+          ),
+          REMINDER_TEMPLATES[type],
+        )),
+      },
       logId,
-      invoiceId: invoice.id,
-      type,
-      result: await sendEmail(deps.apiKey, message, logId, deps.fetcher),
-    })
+      deps.fetcher,
+    )
+    if (!result.ok) throw new Error(result.error)
+
+    await batch(db, [
+      db
+        .update(emailLog)
+        .set({ status: 'sent', providerId: result.id, error: null })
+        .where(eq(emailLog.id, logId)),
+      db
+        .update(invoices)
+        .set({ lastReminderAt: now.toISOString() })
+        .where(eq(invoices.id, invoiceId)),
+      logInvoiceEvent(db, invoiceId, 'reminded', REMINDER_LABELS[type]),
+    ])
+    return 'sent'
+  } catch (error) {
+    await fail(error instanceof Error ? error.message : String(error)).catch(
+      () => undefined,
+    )
+    throw error
   }
-
-  const sentAt = now.toISOString()
-  await batch(
-    db,
-    outcomes.flatMap(({ logId, invoiceId, type, result }) =>
-      result.ok
-        ? [
-            db
-              .update(emailLog)
-              .set({ status: 'sent', providerId: result.id })
-              .where(eq(emailLog.id, logId)),
-            db
-              .update(invoices)
-              .set({ lastReminderAt: sentAt })
-              .where(eq(invoices.id, invoiceId)),
-            logInvoiceEvent(db, invoiceId, 'reminded', REMINDER_LABELS[type]),
-          ]
-        : [
-            db
-              .update(emailLog)
-              .set({ status: 'failed', error: result.error })
-              .where(eq(emailLog.id, logId)),
-          ],
-    ),
-  )
-
-  const sent = outcomes.filter((o) => o.result.ok).length
-  return { sent, failed: outcomes.length - sent }
 }
-
-type SendOutcome = Awaited<ReturnType<typeof sendEmail>>
