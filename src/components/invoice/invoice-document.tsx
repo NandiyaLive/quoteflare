@@ -5,7 +5,7 @@ import { formatBps, formatLongDate } from '#/lib/format'
 import { logoUrl } from '#/lib/settings'
 import { amountDue } from '#/lib/invoices'
 import type { InvoiceAdvance, InvoiceTotals } from '#/lib/invoices'
-import type { InvoiceStatus } from '#/db/schema'
+import type { InvoiceStatus } from '#/lib/enums'
 
 export type InvoiceDocumentBusiness = {
   name: string

@@ -1,4 +1,4 @@
-import type { InvoiceStatus, McpApprovalStatus, QuoteStatus } from '#/db/schema'
+import type { InvoiceStatus, McpApprovalStatus, QuoteStatus } from '#/lib/enums'
 import {
   PUBLIC_QUOTE_STATUSES,
   sameQuoteContent,

@@ -41,7 +41,7 @@ import {
   upcomingRuns,
   type RecurringFormValues,
 } from '#/lib/recurring'
-import { recurringIntervals } from '#/db/schema'
+import { recurringIntervals } from '#/lib/enums'
 import type { QuoteSchedulePrefill } from '#/server/quotes'
 import {
   getRecurringFormContext,

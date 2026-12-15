@@ -10,6 +10,7 @@ import { DEFAULT_TIME_ZONE } from '#/lib/settings'
 import { isNewRequest } from '#/lib/quotes'
 import { groupBy } from '#/lib/utils'
 import { listInvoices, type InvoiceListRow } from './invoices'
+import { getSettingsRow } from './settings'
 import type { QuoteRow } from './quotes'
 import { listSchedules, type RecurringRow } from './recurring'
 
@@ -205,9 +206,7 @@ export async function loadOverview(
   now: Date = new Date(),
 ): Promise<Overview> {
   // One settings read feeds the date, the currency and the recurring totals.
-  const settings = await db.query.settings.findFirst({
-    columns: { timeZone: true, currency: true, taxRateBps: true },
-  })
+  const settings = await getSettingsRow(db)
   const timeZone = settings?.timeZone ?? DEFAULT_TIME_ZONE
   const today = localToday(now, timeZone)
   const [invoices, quotes, schedules, leads] = await Promise.all([

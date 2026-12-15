@@ -1,6 +1,15 @@
-import { createId, isCuid } from '@paralleldrive/cuid2'
+import { customAlphabet } from 'nanoid'
 
-export { createId, isCuid }
+const letters = customAlphabet('abcdefghijklmnopqrstuvwxyz', 1)
+const lettersAndDigits = customAlphabet(
+  'abcdefghijklmnopqrstuvwxyz0123456789',
+  23,
+)
+
+/** A 24-character ID: a lowercase letter, then 23 lowercase letters and digits. */
+export const createId = () => letters() + lettersAndDigits()
+
+export const isCuid = (value: string) => /^[a-z][a-z0-9]{23}$/.test(value)
 
 /** 32 hex characters (128 bits) for public invoice links. Not a database ID. */
 export function createPublicToken() {

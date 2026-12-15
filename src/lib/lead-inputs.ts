@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { leadCloseReasons } from '#/db/schema'
-import type { LeadStatus } from '#/db/schema'
+import { leadCloseReasons } from '#/lib/enums'
+import type { LeadStatus } from '#/lib/enums'
 import { clientSchema } from '#/lib/clients'
 import { isIsoDate, OPEN_LEAD_STATUSES } from '#/lib/leads'
 

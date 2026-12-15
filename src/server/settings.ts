@@ -20,6 +20,31 @@ import { getRates, refreshRates } from './exchange-rates'
 
 const { settings } = schema
 
+type SettingsRow = typeof settings.$inferSelect
+
+const settingsReads = new WeakMap<Db, Promise<SettingsRow | undefined>>()
+
+/**
+ * The settings row, read once for each `Db`. A `Db` from `createDb` lives for
+ * one request or server function, so every loader that needs the row shares
+ * one query. A write to the row calls `forgetSettings` first.
+ */
+export function getSettingsRow(db: Db): Promise<SettingsRow | undefined> {
+  let read = settingsReads.get(db)
+  if (!read) {
+    read = (async () => db.query.settings.findFirst())()
+    settingsReads.set(db, read)
+    // A failed read must not be remembered.
+    read.catch(() => settingsReads.delete(db))
+  }
+  return read
+}
+
+/** Drops the remembered row after a write to it. */
+export const forgetSettings = (db: Db) => {
+  settingsReads.delete(db)
+}
+
 export type LogoResult =
   { ok: true; key: string } | { ok: false; error: string }
 
@@ -51,7 +76,7 @@ const emptySettings: SettingsFormValues = {
 }
 
 export async function loadSettings(db: Db) {
-  const row = await db.query.settings.findFirst()
+  const row = await getSettingsRow(db)
   if (!row) return { values: emptySettings, logoKey: null }
   const values: SettingsFormValues = {
     businessName: row.businessName,
@@ -88,7 +113,7 @@ export async function loadSettings(db: Db) {
  * or the browser's clock.
  */
 export async function loadToday(db: Db, now: Date = new Date()) {
-  const row = await db.query.settings.findFirst({ columns: { timeZone: true } })
+  const row = await getSettingsRow(db)
   return localToday(now, row?.timeZone ?? DEFAULT_TIME_ZONE)
 }
 
@@ -97,7 +122,7 @@ export async function loadInvoiceDefaults(
   fetcher?: typeof fetch,
   options: { refresh?: boolean } = {},
 ) {
-  const row = await db.query.settings.findFirst()
+  const row = await getSettingsRow(db)
   const currency = row?.currency ?? DEFAULT_CURRENCY
   const approvedCurrencies = row?.approvedCurrencies ?? []
   return {
@@ -118,6 +143,7 @@ export async function loadInvoiceDefaults(
 }
 
 export async function saveSettings(db: Db, data: SettingsData) {
+  forgetSettings(db)
   const columns = {
     businessName: data.businessName,
     address: data.address,
@@ -156,6 +182,7 @@ export async function saveSettings(db: Db, data: SettingsData) {
         catalogueVersion: sql`${settings.catalogueVersion} + 1`,
       },
     })
+  forgetSettings(db)
   // Fetch rates now so a newly approved currency shows up without waiting for
   // the daily job. A failed fetch keeps the stored rates.
   const refreshed = await refreshRates(
@@ -234,6 +261,7 @@ export async function storeLogo(
     db.update(settings).set({ logoKey: key }).where(eq(settings.id, 'main')),
     bumpCatalogueVersion(db),
   ])
+  forgetSettings(db)
   if (current.logoKey) await bucket.delete(current.logoKey)
   return { ok: true, key }
 }
@@ -277,7 +305,7 @@ export async function readLogo(
 export async function loadInvoiceEmailTemplate(
   db: Db,
 ): Promise<InvoiceEmailSettings> {
-  const row = await db.query.settings.findFirst()
+  const row = await getSettingsRow(db)
   return {
     ...withDefaults({
       subject: row?.invoiceEmailSubject ?? '',
@@ -303,5 +331,6 @@ export async function saveInvoiceEmailTemplate(
     })
     .where(eq(settings.id, 'main'))
     .returning({ id: settings.id })
+  forgetSettings(db)
   return updated.length > 0
 }

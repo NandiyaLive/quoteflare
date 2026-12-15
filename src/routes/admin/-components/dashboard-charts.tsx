@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/chart'
 import { formatDay } from '@/lib/format'
 import { formatMinor } from '#/lib/decimal'
-import { invoiceStatuses, type InvoiceStatus } from '#/db/schema'
+import { invoiceStatuses, type InvoiceStatus } from '#/lib/enums'
 import { INVOICE_STATUS_LABELS } from '#/lib/invoices'
 import type { Overview } from '#/server/overview'
 

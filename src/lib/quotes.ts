@@ -8,7 +8,7 @@ import {
   serviceBillings,
   type QuoteStatus,
   type RecurringInterval,
-} from '#/db/schema'
+} from '#/lib/enums'
 import {
   dateSchema,
   MAX_ADVANCE_PERCENT,

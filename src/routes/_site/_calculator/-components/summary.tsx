@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
-import { format } from 'date-fns'
+import { formatDateStamp } from '#/lib/format'
 import {
   ArrowRightIcon,
   RotateCcwIcon,
@@ -56,7 +56,7 @@ function LocalQuotes() {
                   {quote.name || 'Untitled quote'}
                 </p>
                 <p className="truncate text-muted-foreground">
-                  {money(quote.total)} · {format(quote.savedAt, 'd MMM yyyy')}
+                  {money(quote.total)} · {formatDateStamp(quote.savedAt)}
                 </p>
               </div>
               <Button

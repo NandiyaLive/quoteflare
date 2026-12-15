@@ -12,7 +12,7 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { leadPlatforms, leadStatuses } from '#/db/schema'
+import { leadPlatforms, leadStatuses } from '#/lib/enums'
 import { groupTodayLeads, isOverdue } from '#/lib/lead-inputs'
 import {
   LEAD_PLATFORM_LABELS,

@@ -1,4 +1,4 @@
-import type { McpApprovalStatus } from '#/db/schema'
+import type { McpApprovalStatus } from '#/lib/enums'
 import { APPROVAL_STATUS_LABELS } from '#/lib/mcp-approvals'
 import { Badge } from '@/components/ui/badge'
 

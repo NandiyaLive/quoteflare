@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { paymentMethods, type InvoiceStatus } from '#/db/schema'
+import { paymentMethods, type InvoiceStatus } from '#/lib/enums'
 import {
   EMAILABLE_STATUSES,
   MAX_PAYMENT_REFERENCE,

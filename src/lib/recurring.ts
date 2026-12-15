@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { recurringIntervals, type RecurringInterval } from '#/db/schema'
+import { recurringIntervals, type RecurringInterval } from '#/lib/enums'
 import { formatDay } from './format'
 import { addDays, dateSchema, invoiceItemSchema, toIsoDate } from './invoices'
 

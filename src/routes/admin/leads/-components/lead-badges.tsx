@@ -1,4 +1,4 @@
-import type { LeadPlatform, LeadStatus } from '#/db/schema'
+import type { LeadPlatform, LeadStatus } from '#/lib/enums'
 import { LEAD_PLATFORM_LABELS, LEAD_STATUS_LABELS } from '#/lib/leads'
 import { Badge } from '@/components/ui/badge'
 

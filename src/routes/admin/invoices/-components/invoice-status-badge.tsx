@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge'
-import type { InvoiceStatus } from '#/db/schema'
+import type { InvoiceStatus } from '#/lib/enums'
 import { INVOICE_STATUS_LABELS } from '#/lib/invoices'
 
 const VARIANTS = {

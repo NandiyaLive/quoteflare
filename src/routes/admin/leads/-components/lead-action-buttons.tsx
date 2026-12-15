@@ -1,4 +1,4 @@
-import type { LeadStatus } from '#/db/schema'
+import type { LeadStatus } from '#/lib/enums'
 import { STEP_ACTIONS, type LeadActionInput } from '#/lib/lead-inputs'
 import { isOpenLead, shouldOfferClose } from '#/lib/leads'
 import { Button } from '@/components/ui/button'

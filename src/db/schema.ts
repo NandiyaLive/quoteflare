@@ -10,155 +10,37 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { createId } from '#/lib/id'
+import {
+  emailStatuses,
+  invoiceEventTypes,
+  invoiceStatuses,
+  leadCloseReasons,
+  leadEventTypes,
+  leadPlatforms,
+  leadStatuses,
+  mcpApprovalStatuses,
+  mcpCallerKinds,
+  modifierTypes,
+  optionSelections,
+  paymentMethods,
+  pricingModes,
+  quoteEventTypes,
+  quoteSources,
+  quoteStatuses,
+  recurringIntervals,
+  serviceBillings,
+} from '#/lib/enums'
 import type { ApiPermissions } from '#/lib/api-keys'
 import type { PricingBreakdown } from '#/lib/pricing'
 import type { QuoteSections } from '#/lib/quotes'
+
+export * from '#/lib/enums'
 
 // Money is stored in minor units (cents). Tax rates and percentage price
 // modifiers are stored in basis points (1500 = 15%). Dates are `YYYY-MM-DD`
 // text and timestamps are UTC ISO 8601 text.
 
-export const invoiceStatuses = [
-  'draft',
-  'sent',
-  'paid',
-  'overdue',
-  'void',
-] as const
-export const quoteStatuses = [
-  'new',
-  'sent',
-  'accepted',
-  'declined',
-  'expired',
-  'converted',
-  'dismissed',
-] as const
-export const quoteSources = ['calculator', 'admin'] as const
 // `access` is an Access login, which arrives with OAuth.
-export const mcpCallerKinds = ['key', 'access'] as const
-export const mcpApprovalStatuses = [
-  'pending',
-  'executing',
-  'done',
-  'failed',
-  'rejected',
-  'expired',
-] as const
-export const modifierTypes = ['flat', 'percent'] as const
-export const recurringIntervals = [
-  'weekly',
-  'monthly',
-  'quarterly',
-  'yearly',
-] as const
-export const pricingModes = ['fixed', 'custom'] as const
-export const serviceBillings = [
-  'one_time',
-  'weekly',
-  'monthly',
-  'quarterly',
-  'yearly',
-] as const
-export const optionSelections = ['single', 'multiple'] as const
-export const emailStatuses = [
-  'pending',
-  'sent',
-  'failed',
-  'delivered',
-  'bounced',
-  'complained',
-] as const
-
-export const quoteEventTypes = [
-  'received',
-  'created',
-  'edited',
-  'sent',
-  'reminded',
-  'accepted',
-  'declined',
-  'expired',
-  'dismissed',
-  'reopened',
-  'converted',
-  'viewed',
-] as const
-
-export const invoiceEventTypes = [
-  'created',
-  'edited',
-  'sent',
-  'emailed',
-  'reminded',
-  'viewed',
-  'overdue',
-  'paid',
-  'unpaid',
-  'voided',
-  'advance_paid',
-  'advance_unpaid',
-] as const
-
-export const paymentMethods = [
-  'bank_transfer',
-  'cash',
-  'card',
-  'cheque',
-  'online',
-  'other',
-] as const
-
-export const leadPlatforms = [
-  'instagram',
-  'facebook',
-  'tiktok',
-  'linkedin',
-  'x',
-  'whatsapp',
-  'other',
-] as const
-export const leadStatuses = [
-  'saved',
-  'messaged',
-  'seen',
-  'replied',
-  'won',
-  'closed',
-] as const
-export const leadCloseReasons = [
-  'no_reply',
-  'not_interested',
-  'bad_fit',
-  'other',
-] as const
-export const leadEventTypes = [
-  'saved',
-  'messaged',
-  'checked_unseen',
-  'checked_seen',
-  'followed_up',
-  'replied',
-  'rescheduled',
-  'won',
-  'closed',
-  'reopened',
-  'note',
-] as const
-
-export type LeadPlatform = (typeof leadPlatforms)[number]
-export type LeadStatus = (typeof leadStatuses)[number]
-export type LeadCloseReason = (typeof leadCloseReasons)[number]
-export type LeadEventType = (typeof leadEventTypes)[number]
-
-export type QuoteEventType = (typeof quoteEventTypes)[number]
-export type InvoiceEventType = (typeof invoiceEventTypes)[number]
-export type PaymentMethod = (typeof paymentMethods)[number]
-export type InvoiceStatus = (typeof invoiceStatuses)[number]
-export type QuoteStatus = (typeof quoteStatuses)[number]
-export type QuoteSource = (typeof quoteSources)[number]
-export type McpCallerKind = (typeof mcpCallerKinds)[number]
-export type McpApprovalStatus = (typeof mcpApprovalStatuses)[number]
 
 export type McpApprovalSummary = {
   title: string
@@ -166,12 +48,6 @@ export type McpApprovalSummary = {
   amount: string | null
   changes: { field: string; from: string; to: string }[]
 }
-export type ModifierType = (typeof modifierTypes)[number]
-export type RecurringInterval = (typeof recurringIntervals)[number]
-export type PricingMode = (typeof pricingModes)[number]
-export type ServiceBilling = (typeof serviceBillings)[number]
-export type OptionSelection = (typeof optionSelections)[number]
-export type EmailStatus = (typeof emailStatuses)[number]
 
 export type QuoteSelection = {
   serviceId: string

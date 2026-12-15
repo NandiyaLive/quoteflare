@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge'
-import type { QuoteStatus } from '#/db/schema'
+import type { QuoteStatus } from '#/lib/enums'
 import { QUOTE_STATUS_LABELS } from '#/lib/quotes'
 
 const VARIANTS = {

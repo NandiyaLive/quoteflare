@@ -1,6 +1,6 @@
 import { CheckIcon, ExternalLinkIcon, MoreHorizontalIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import type { LeadStatus } from '#/db/schema'
+import type { LeadStatus } from '#/lib/enums'
 import { STEP_ACTIONS, type LeadActionInput } from '#/lib/lead-inputs'
 import {
   canCloseAsNoReply,

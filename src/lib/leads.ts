@@ -3,8 +3,8 @@ import type {
   LeadEventType,
   LeadPlatform,
   LeadStatus,
-} from '#/db/schema'
-import { leadCloseReasons } from '#/db/schema'
+} from '#/lib/enums'
+import { leadCloseReasons } from '#/lib/enums'
 
 // Lead rules. Two pure functions own them:
 // - `parseProfileUrl` turns a shared link, shared text or `@handle` into a

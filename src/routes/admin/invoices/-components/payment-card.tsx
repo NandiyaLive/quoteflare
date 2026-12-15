@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatLongDate } from '@/lib/format'
-import type { PaymentMethod } from '#/db/schema'
+import type { PaymentMethod } from '#/lib/enums'
 import { PAYMENT_METHOD_LABELS } from '#/lib/invoices'
 
 /** How a paid invoice was paid. Invoices paid before the date was kept have none of it. */

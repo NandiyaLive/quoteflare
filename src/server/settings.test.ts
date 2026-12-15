@@ -4,6 +4,10 @@ import { createTestD1 } from '#/db/test-db'
 import { DEFAULT_INVOICE_EMAIL } from '#/lib/email-template'
 import { logoUrl, settingsSchema } from '#/lib/settings'
 import {
+  forgetSettings,
+  getSettingsRow,
+  loadInvoiceDefaults,
+  loadToday,
   loadInvoiceEmailTemplate,
   loadSettings,
   readLogo,
@@ -289,5 +293,82 @@ describe('invoice email', () => {
     expect(await saveInvoiceEmailTemplate(db, template)).toBe(true)
     await saveSettings(db, settingsSchema.parse({ ...input, taxRate: '1' }))
     expect(await loadInvoiceEmailTemplate(db)).toEqual(template)
+  })
+})
+
+describe('request-scoped settings read', () => {
+  const counting = (d1: D1Database, onRun: (sql: string) => void) => {
+    const wrap = (statement: D1PreparedStatement, sql: string) =>
+      new Proxy(statement, {
+        get(target, prop) {
+          if (prop === 'bind') {
+            return (...values: unknown[]) => wrap(target.bind(...values), sql)
+          }
+          if (['run', 'all', 'raw', 'first'].includes(prop as string)) {
+            return (...args: unknown[]) => {
+              onRun(sql)
+              return (
+                Reflect.get(target, prop, target) as (
+                  ...args: unknown[]
+                ) => unknown
+              ).apply(target, args)
+            }
+          }
+          const value = Reflect.get(target, prop, target)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    return new Proxy(d1, {
+      get(target, prop) {
+        if (prop === 'prepare') {
+          return (sql: string) => wrap(target.prepare(sql), sql)
+        }
+        const value = Reflect.get(target, prop, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }) as D1Database
+  }
+
+  it('reads the row once for loaders that each used to read it', async () => {
+    const test = await createTestD1()
+    try {
+      const reads: string[] = []
+      const scoped = createDb(
+        counting(test.d1, (sql) => {
+          if (/from "settings"/i.test(sql)) reads.push(sql)
+        }),
+      )
+      await scoped.insert(schema.settings).values({
+        id: 'main',
+        businessName: 'Acme',
+        timeZone: 'Asia/Colombo',
+      })
+      await loadToday(scoped)
+      await loadSettings(scoped)
+      await loadInvoiceDefaults(scoped, undefined, { refresh: false })
+      await loadInvoiceEmailTemplate(scoped)
+      expect(reads).toHaveLength(1)
+    } finally {
+      await test.dispose()
+    }
+  })
+
+  it('does not share the row between two createDb calls', async () => {
+    const test = await createTestD1()
+    try {
+      const first = createDb(test.d1)
+      await first
+        .insert(schema.settings)
+        .values({ id: 'main', businessName: '' })
+      expect((await getSettingsRow(first))?.businessName).toBe('')
+      await first.update(schema.settings).set({ businessName: 'Changed' })
+      expect((await getSettingsRow(createDb(test.d1)))?.businessName).toBe(
+        'Changed',
+      )
+      forgetSettings(first)
+      expect((await getSettingsRow(first))?.businessName).toBe('Changed')
+    } finally {
+      await test.dispose()
+    }
   })
 })

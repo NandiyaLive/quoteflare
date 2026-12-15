@@ -1,4 +1,4 @@
-import type { InvoiceStatus } from '#/db/schema'
+import type { InvoiceStatus } from '#/lib/enums'
 import type { InvoiceEmailTemplate } from './email-template'
 
 export const REMINDER_TYPES = ['due_soon', 'overdue_3', 'overdue_10'] as const

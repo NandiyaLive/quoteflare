@@ -9,7 +9,7 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
-import { mcpApprovalStatuses } from '#/db/schema'
+import { mcpApprovalStatuses } from '#/lib/enums'
 import { APPROVAL_STATUS_LABELS } from '#/lib/mcp-approvals'
 import {
   getApprovals,

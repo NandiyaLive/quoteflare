@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leadStatuses } from '#/db/schema'
+import { leadStatuses } from '#/lib/enums'
 import {
   addDays,
   defaultNextActionOn,

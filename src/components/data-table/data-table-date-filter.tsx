@@ -7,8 +7,7 @@ import * as React from 'react'
 
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
-import { formatDay } from '@/lib/format'
-import { format } from 'date-fns'
+import { formatDay, formatLocalDate } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { useDirection } from '@/components/ui/direction'
@@ -22,7 +21,7 @@ import { XCircle, CalendarIcon } from 'lucide-react'
 
 /** A day picked on the calendar, which is a `Date` at local midnight. */
 const pickedDay = (date: Date | undefined) =>
-  date ? formatDay(format(date, 'yyyy-MM-dd')) : ''
+  date ? formatDay(formatLocalDate(date)) : ''
 
 type DateSelection = Date[] | DateRange
 

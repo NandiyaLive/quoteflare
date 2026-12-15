@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { LeadCloseReason } from '#/db/schema'
-import { leadCloseReasons } from '#/db/schema'
+import type { LeadCloseReason } from '#/lib/enums'
+import { leadCloseReasons } from '#/lib/enums'
 import { LEAD_CLOSE_REASON_LABELS } from '#/lib/leads'
 import { Button } from '@/components/ui/button'
 import {

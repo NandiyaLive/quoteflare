@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { recurringIntervals } from '#/db/schema'
+import { recurringIntervals } from '#/lib/enums'
 import { getQuoteSchedulePrefillAction } from '#/server/quote-actions'
 import { getRecurringFormContext } from '#/server/recurring-actions'
 import { RecurringEditor } from '../-components/recurring-editor'
