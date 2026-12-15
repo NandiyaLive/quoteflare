@@ -663,5 +663,7 @@ describe('free plan budget', () => {
     // The digest was already sent today, so its consumer does nothing.
     expect(tally(again.day, 'lead-digest')).toMatchObject({ skipped: 1 })
     spy.mockRestore()
-  })
+    // About 200 D1 writes. Miniflare 5 needs about 5.6 s for them, over
+    // vitest's 5 s default.
+  }, 20_000)
 })

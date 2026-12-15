@@ -9,7 +9,6 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "generate-routes": "tsr generate",
     "generate:schemas": "bun scripts/generate-tool-schemas.ts",
     "build": "bun scripts/generate-tool-schemas.ts && vite build",
     "preview": "bun run build && vite preview",
@@ -72,13 +71,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.26.0",
+    "@cloudflare/vite-plugin": "1.72.2",
     "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/client": "^2.4.0",
     "@tanstack/devtools-vite": "0.8.5",
     "@tanstack/react-devtools": "0.10.13",
     "@tanstack/react-router-devtools": "1.167.2",
-    "@tanstack/router-cli": "^1.132.0",
     "@types/node": "^26.6.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
@@ -89,7 +87,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.13.0",
-    "miniflare": "^4.20260730.0",
+    "miniflare": "5.20261208.1",
     "prettier": "^3.9.10",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "prettier-plugin-tailwindcss-canonical-classes": "^0.1.6",
@@ -97,7 +95,7 @@
     "typescript-eslint": "^8.72.1",
     "vite": "^8.0.0",
     "vitest": "^5.0.5",
-    "wrangler": "^4.153.0"
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "undici": "^7.30.1",

@@ -22,16 +22,24 @@ import { adminHead } from '#/lib/page-title'
 
 const adminRoute = getRouteApi('/admin')
 
-// Recharts is large, so the chart chunk downloads only on this page.
+const serverStub = (): never => Promise.resolve({ default: () => null }) as never
+
+// Recharts is large, so the chart chunk downloads only on this page. The admin
+// never renders on the server, so the server build drops the import and the
+// Worker does not carry Recharts.
 const MonthlyChart = lazy(() =>
-  import('./-components/dashboard-charts').then((m) => ({
-    default: m.MonthlyChart,
-  })),
+  import.meta.env.SSR
+    ? serverStub()
+    : import('./-components/dashboard-charts').then((m) => ({
+        default: m.MonthlyChart,
+      })),
 )
 const StatusChart = lazy(() =>
-  import('./-components/dashboard-charts').then((m) => ({
-    default: m.StatusChart,
-  })),
+  import.meta.env.SSR
+    ? serverStub()
+    : import('./-components/dashboard-charts').then((m) => ({
+        default: m.StatusChart,
+      })),
 )
 
 export const Route = createFileRoute('/admin/')({

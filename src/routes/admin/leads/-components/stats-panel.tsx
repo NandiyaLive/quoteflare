@@ -33,8 +33,13 @@ import { getLeadStats } from '#/server/leads-actions'
 const percent = (value: number | null) =>
   value === null ? 'No data' : `${Math.round(value * 100)}%`
 
-// Recharts is large, so it loads only when the stats panel renders.
-const LeadStatsChart = lazy(() => import('./lead-stats-chart'))
+// Recharts is large, so it loads only when the stats panel renders. The admin
+// never renders on the server, so the server build drops the import.
+const LeadStatsChart = lazy(() =>
+  import.meta.env.SSR
+    ? (Promise.resolve({ default: () => null }) as never)
+    : import('./lead-stats-chart'),
+)
 
 export function StatsPanel() {
   const [period, setPeriod] = useState<LeadStatsPeriod>(90)

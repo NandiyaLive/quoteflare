@@ -3,7 +3,7 @@
 # add your vars, and set remote = true on the D1 binding.
 name = "quoteflare"
 main = "src/server.ts"
-compatibility_date = "2025-09-02"
+compatibility_date = "2026-12-08"
 compatibility_flags = ["nodejs_compat"]
 upload_source_maps = true
 keep_vars = true
