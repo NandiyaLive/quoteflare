@@ -38,6 +38,7 @@ import {
   type QuoteEditInput,
   type QuoteLinesEditInput,
   type QuoteText,
+  ACCEPTED_QUOTE_STATUSES,
   PUBLIC_QUOTE_STATUSES,
   SENDABLE_QUOTE_STATUSES,
   convertedInvoiceItems,
@@ -722,8 +723,6 @@ const withoutDetails = (lines: PricedLine[]) =>
     return copy
   })
 
-const ANSWERED_STATUSES: readonly string[] = ['accepted', 'converted']
-
 // A quote keeps the rate it was priced at. Older ones take the current one.
 const quoteRateOr = (
   quote: { taxRateBps: number | null },
@@ -747,7 +746,8 @@ async function toPublicQuote(
   const { breakdown } = quote
   // Once answered, the extras the client did not choose are no longer on offer.
   const optional =
-    sections.optionalExtras && !ANSWERED_STATUSES.includes(quote.status)
+    sections.optionalExtras &&
+    !(ACCEPTED_QUOTE_STATUSES as readonly string[]).includes(quote.status)
       ? lines(breakdown.optional ?? [])
       : []
   const content = {

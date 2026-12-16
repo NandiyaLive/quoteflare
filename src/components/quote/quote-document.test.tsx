@@ -265,6 +265,20 @@ describe('QuoteDocument', () => {
       expect(html.match(/doc-tag/g)).toHaveLength(1)
       expect(html).not.toContain('type="checkbox"')
     })
+
+    it('says the extras left on an accepted quote were not chosen', () => {
+      const html = renderToStaticMarkup(
+        <QuoteDocument
+          business={business}
+          quote={quote}
+          sections={quoteSections(null)}
+          breakdown={applyChosenExtras(offered, [blog], 1000)!}
+          accepted
+        />,
+      )
+      expect(html).toContain('not chosen when the quote was accepted')
+      expect(html).not.toContain('Let us know which ones')
+    })
   })
 
   it('writes one bullet per non-empty terms line', () => {

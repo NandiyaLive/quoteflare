@@ -49,6 +49,8 @@ type QuoteDocumentProps = {
   title?: 'Quote' | 'Estimate'
   /** Given, the optional extras get checkboxes and the totals include the ticked ones. */
   extras?: QuoteExtrasChoice
+  /** The client accepted, so the extras still optional are ones they didn't choose. */
+  accepted?: boolean
 }
 
 const SUFFIXES: Record<PricedLine['billing'], string> = {
@@ -113,6 +115,7 @@ export function QuoteDocument({
   breakdown,
   title = 'Quote',
   extras,
+  accepted = false,
 }: QuoteDocumentProps) {
   const { currency, display } = quote
   const money = moneyIn(currency, display)
@@ -310,7 +313,9 @@ export function QuoteDocument({
           <p className="doc-note">
             {extras
               ? 'Tick the extras you want and the total above includes them. Your choice is sent when you accept the quote.'
-              : "Optional extras are not included in the total above. Let us know which ones you'd like to add."}
+              : accepted
+                ? 'These extras were not chosen when the quote was accepted, so they are not in the total above.'
+                : "Optional extras are not included in the total above. Let us know which ones you'd like to add."}
           </p>
         </>
       )}

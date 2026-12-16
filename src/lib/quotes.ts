@@ -150,6 +150,12 @@ export const INVOICEABLE_QUOTE_STATUSES = [
   'expired',
 ] as const satisfies readonly QuoteStatus[]
 
+/** Statuses where the client accepted. The extras still optional are the ones they didn't choose. */
+export const ACCEPTED_QUOTE_STATUSES = [
+  'accepted',
+  'converted',
+] as const satisfies readonly QuoteStatus[]
+
 const quoteResponseShape = {
   token: z.string().min(1).max(64),
   // The version of the quote the client was shown, from `getPublicQuote`.
