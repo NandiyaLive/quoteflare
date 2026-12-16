@@ -148,7 +148,11 @@ The file format is shown in `scripts/services.example.json`. Categories, option 
 
 A quote is laid out as a document, and the editor shows a preview of it as you type. The admin page, the public page at `/q/<token>` and the PDF all use the same layout. "Print" on the admin page and "Download PDF" on the public page open the browser's print dialog.
 
-Each quote can hold a company, a project title and subtitle, an intro paragraph and terms (one per line). An item can have a details line and can be marked optional. Optional items are listed with their prices, but no total counts them and they are left off the invoice.
+Each quote can hold a company, a project title and subtitle, an intro paragraph and terms (one per line). An item can have a details line and can be marked optional. Optional items are listed under "Optional extras" with their prices, and no total counts them unless the client chooses them.
+
+While a quote is sent, the public page puts a checkbox beside each optional extra. As the client ticks them, the totals, the bar and the accept dialog include them. Nothing is saved until the client accepts. The ticked extras then move into the quote's items, or its recurring charges for a recurring extra, with an "Optional extra" tag, and the quote's total is updated. From then on the invoice, a recurring schedule made from the quote and MCP `get_quote` treat them like any other item. A decline carries no extras, and the choice cannot be changed after accepting.
+
+After acceptance the public page stops showing the extras the client left out. The admin page still lists them, with a note that they were not chosen. The accepted entry in the quote's activity names the chosen extras and the old and new totals. The email you get lists the chosen extras with the new total. Duplicating an accepted quote offers every extra again. A PDF printed before accepting shows the ticks and says they count only once the quote is accepted online.
 
 "Show on quote" turns parts of the layout on or off for one quote: the logo, business email, phone and address, client company and email, project, date, validity date, intro, item details, tax line, optional extras, terms and signature block. The public page does not receive a hidden part at all. Business address and client email start off.
 
