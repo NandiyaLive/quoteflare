@@ -29,6 +29,7 @@ import {
 } from '#/lib/pricing'
 import type { RecurringFormValues } from '#/lib/recurring'
 import {
+  applyChosenExtras,
   buildQuoteBreakdown,
   EDITABLE_QUOTE_STATUSES,
   INVOICEABLE_QUOTE_STATUSES,
@@ -45,6 +46,7 @@ import {
   type QuoteRequest,
   type QuoteSections,
   type QuoteStatusFilter,
+  withoutChosenExtras,
 } from '#/lib/quotes'
 import { loadCalculatorCatalog } from './calculator'
 import { listActiveClients } from './clients'
@@ -286,6 +288,11 @@ export async function duplicateQuote(
     }
   }
   const copyId = createId()
+  // A copy of an accepted quote offers every optional extra again.
+  const breakdown = withoutChosenExtras(
+    source.breakdown,
+    source.taxRateBps ?? business.taxRateBps,
+  )
   await batch(db, [
     db.insert(quotes).values({
       id: copyId,
@@ -301,13 +308,13 @@ export async function duplicateQuote(
       terms: source.terms,
       sections: source.sections,
       selection: source.selection,
-      breakdown: source.breakdown,
+      breakdown,
       taxRateBps: source.taxRateBps,
       adminNote: source.adminNote,
       currency: source.currency,
       displayCurrency: source.displayCurrency,
       displayRate: source.displayRate,
-      total: source.total,
+      total: breakdown.total,
       source: 'admin',
     }),
     db
@@ -655,6 +662,13 @@ export type PublicQuote = {
     intro: string
     terms: string
     sections: QuoteSections
+    /**
+     * The rate the page prices the optional extras at while the client ticks
+     * them. It is sent even when the tax row is hidden, because the subtotal,
+     * discount and total already give the tax away. Null when the page shows
+     * no optional extras.
+     */
+    extrasTaxRateBps: number | null
   }
   contactName: string
   breakdown: PricingBreakdown
@@ -708,6 +722,14 @@ const withoutDetails = (lines: PricedLine[]) =>
     return copy
   })
 
+const ANSWERED_STATUSES: readonly string[] = ['accepted', 'converted']
+
+// A quote keeps the rate it was priced at. Older ones take the current one.
+const quoteRateOr = (
+  quote: { taxRateBps: number | null },
+  current: number | undefined,
+) => quote.taxRateBps ?? current ?? 0
+
 /**
  * What the public page receives. A part the quote's toggles hide is left out
  * here rather than only when the page renders, so it never reaches the client.
@@ -723,14 +745,16 @@ async function toPublicQuote(
   const lines = (items: PricedLine[]) =>
     sections.itemDetails ? items : withoutDetails(items)
   const { breakdown } = quote
+  // Once answered, the extras the client did not choose are no longer on offer.
+  const optional =
+    sections.optionalExtras && !ANSWERED_STATUSES.includes(quote.status)
+      ? lines(breakdown.optional ?? [])
+      : []
   const content = {
     number: quote.number,
     sentAt: sections.date ? (quote.sentAt ?? quote.createdAt) : null,
     validUntil: sections.validUntil ? quote.validUntil : null,
-    // A quote keeps the rate it was priced at. Older ones take the current one.
-    taxRateBps: sections.tax
-      ? (quote.taxRateBps ?? businessRow?.taxRateBps ?? 0)
-      : 0,
+    taxRateBps: sections.tax ? quoteRateOr(quote, businessRow?.taxRateBps) : 0,
     currency: quote.currency,
     display: displayOf(quote),
     total: quote.total,
@@ -741,6 +765,8 @@ async function toPublicQuote(
     intro: sections.intro ? quote.intro : '',
     terms: sections.terms ? quote.terms : '',
     sections,
+    extrasTaxRateBps:
+      optional.length > 0 ? quoteRateOr(quote, businessRow?.taxRateBps) : null,
   }
   const publicBreakdown: PricingBreakdown = {
     ...breakdown,
@@ -752,7 +778,7 @@ async function toPublicQuote(
       lines: lines(breakdown.recurring.lines),
       taxAmount: sections.tax ? breakdown.recurring.taxAmount : 0,
     },
-    optional: sections.optionalExtras ? lines(breakdown.optional ?? []) : [],
+    optional,
   }
   const publicBusiness = {
     ...business,
@@ -861,10 +887,19 @@ const closedQuoteError = (
   return null
 }
 
+const UNKNOWN_EXTRAS = {
+  ok: false,
+  error: 'Those optional extras are not on this quote.',
+} as const
+
 /**
  * Records the client's answer. `version` is what the public page showed. An
  * answer to an older version is refused, so a client cannot accept a price or
  * terms that changed while the page was open.
+ *
+ * `optionalIds` are the optional lines the client ticked. Only an acceptance
+ * takes them: they move into the priced lines and the total changes with
+ * them, in the same write that records the answer.
  */
 export async function respondToQuote(
   db: Db,
@@ -872,19 +907,36 @@ export async function respondToQuote(
   response: 'accepted' | 'declined',
   today: string,
   version: string,
+  optionalIds: readonly string[] = [],
 ): Promise<RespondResult> {
   const notFound = { ok: false, error: 'Quote not found.' } as const
   if (!isPublicToken(token)) return notFound
+  if (response === 'declined' && optionalIds.length > 0) return UNKNOWN_EXTRAS
   const quote = await findPublicQuoteRow(db, token)
   if (!quote?.breakdown) return notFound
   const closed = closedQuoteError(quote, today)
   if (closed) return closed
+  const businessRow = await db.query.settings.findFirst()
   const current = await toPublicQuote(
     { ...quote, breakdown: quote.breakdown },
-    await db.query.settings.findFirst(),
+    businessRow,
     today,
   )
   if (current.quote.version !== version) return QUOTE_CHANGED
+
+  // Only the extras the page showed can be chosen, so none when the quote
+  // hides them.
+  const shown = new Set(
+    (current.breakdown.optional ?? []).map((line) => line.serviceId),
+  )
+  if (optionalIds.some((id) => !shown.has(id))) return UNKNOWN_EXTRAS
+  const breakdown = applyChosenExtras(
+    quote.breakdown,
+    optionalIds,
+    quoteRateOr(quote, businessRow?.taxRateBps),
+  )
+  if (!breakdown) return UNKNOWN_EXTRAS
+  const chosen = breakdown !== quote.breakdown
 
   // The version was checked against the row read above. The update only
   // applies if the columns behind it still hold the same values, so an edit
@@ -893,7 +945,11 @@ export async function respondToQuote(
     sql`${column} is ${value}`
   const [updated] = await db
     .update(quotes)
-    .set({ status: response, respondedAt: new Date().toISOString() })
+    .set({
+      status: response,
+      respondedAt: new Date().toISOString(),
+      ...(chosen && { breakdown, total: breakdown.total }),
+    })
     .where(
       and(
         eq(quotes.id, quote.id),
@@ -921,13 +977,33 @@ export async function respondToQuote(
     )
     .returning({ id: quotes.id })
   if (updated) {
-    await logQuoteEvent(db, updated.id, response)
+    await logQuoteEvent(
+      db,
+      updated.id,
+      response,
+      chosen ? chosenExtrasDetail(quote, breakdown) : '',
+    )
     return { ok: true, id: updated.id, status: response }
   }
 
   const fresh = await findPublicQuoteRow(db, token)
   if (!fresh) return notFound
   return closedQuoteError(fresh, today) ?? QUOTE_CHANGED
+}
+
+/** The timeline detail of an acceptance with optional extras. */
+const chosenExtrasDetail = (
+  quote: { total: number; currency: string },
+  breakdown: PricingBreakdown,
+) => {
+  const names = [...breakdown.lines, ...breakdown.recurring.lines]
+    .filter((line) => line.extra)
+    .map((line) => line.name)
+  const total =
+    breakdown.total === quote.total
+      ? ''
+      : `. Total ${formatMinor(quote.total, quote.currency)} to ${formatMinor(breakdown.total, quote.currency)}`
+  return `With optional extras: ${names.join(', ')}${total}`
 }
 
 /**

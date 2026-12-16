@@ -214,6 +214,7 @@ export const respondToQuoteAction = createServerFn({ method: 'POST' })
       data.response,
       await loadToday(db),
       data.version,
+      data.response === 'accepted' ? data.optionalIds : [],
     )
     if (result.ok) {
       await sendQuoteResponseEmail(
