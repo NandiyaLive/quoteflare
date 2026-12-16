@@ -3,8 +3,10 @@ import { eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { createId } from '#/lib/id'
-import { MAX_REMINDERS_PER_RUN } from '#/lib/reminders'
-import { runDailyJobs } from './daily'
+import { runDay, tally } from './test-queue'
+
+// A small cap, so the cap tests need few invoices.
+const MAX_REMINDERS_PER_RUN = 20
 
 let db: Db
 let d1: D1Database
@@ -22,11 +24,29 @@ beforeAll(async () => {
 afterAll(() => dispose())
 
 const now = new Date('2026-06-15T03:30:00Z')
-const env = (apiKey = 're_test') => ({
+
+// Runs the cron and then every queued message, and reports in the old terms.
+async function run(
+  env: ReturnType<typeof makeEnv>,
+  when: Date,
+  fetcher?: typeof fetch,
+) {
+  const day = await runDay(env, when, fetcher)
+  const reminders = tally(day, 'invoice-reminder')
+  return {
+    markedOverdue: day.result.markedOverdue,
+    remindersSent: reminders.done,
+    remindersFailed: reminders.failed,
+    reminders,
+    day,
+  }
+}
+const makeEnv = (apiKey = 're_test') => ({
   DB: d1,
   RESEND_API_KEY: apiKey,
   EMAIL_FROM: 'Invoices <invoices@example.test>',
   APP_ORIGIN: 'https://invoices.example.test',
+  DAILY_INVOICE_REMINDER_LIMIT: String(MAX_REMINDERS_PER_RUN),
 })
 
 type Sent = { to: string[]; subject: string; text: string; key: string }
@@ -116,7 +136,7 @@ describe('automatic reminders', () => {
     await addInvoice('sent', '2026-06-17')
     const { sent, fetcher } = fakeResend()
 
-    const result = await runDailyJobs(env(), now, fetcher)
+    const result = await run(makeEnv(), now, fetcher)
 
     expect(result.remindersSent).toBe(0)
     expect(sent).toHaveLength(0)
@@ -129,7 +149,7 @@ describe('automatic reminders', () => {
     const overdue10 = await addInvoice('overdue', '2026-06-05')
     const { sent, fetcher } = fakeResend()
 
-    const result = await runDailyJobs(env(), now, fetcher)
+    const result = await run(makeEnv(), now, fetcher)
 
     expect(result).toMatchObject({ remindersSent: 3, remindersFailed: 0 })
     expect(sent).toHaveLength(3)
@@ -169,7 +189,7 @@ describe('automatic reminders', () => {
   it('links to the public invoice and shows the amount', async () => {
     const invoice = await addInvoice('sent', '2026-06-17')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
+    await run(makeEnv(), now, fetcher)
     expect(sent[0].text).toContain(
       `https://invoices.example.test/i/${invoice.publicToken}`,
     )
@@ -181,8 +201,8 @@ describe('automatic reminders', () => {
     await addInvoice('overdue', '2026-06-12')
     const { sent, fetcher } = fakeResend()
 
-    await runDailyJobs(env(), now, fetcher)
-    const second = await runDailyJobs(env(), now, fetcher)
+    await run(makeEnv(), now, fetcher)
+    const second = await run(makeEnv(), now, fetcher)
 
     expect(second.remindersSent).toBe(0)
     expect(sent).toHaveLength(2)
@@ -192,20 +212,20 @@ describe('automatic reminders', () => {
   it('does not repeat a reminder a later day when it was already sent', async () => {
     await addInvoice('sent', '2026-06-17')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
-    await runDailyJobs(env(), new Date('2026-06-16T03:30:00Z'), fetcher)
+    await run(makeEnv(), now, fetcher)
+    await run(makeEnv(), new Date('2026-06-16T03:30:00Z'), fetcher)
     expect(sent).toHaveLength(1)
   })
 
   it('stops a repeat after the provider status moves past sent', async () => {
     const invoice = await addInvoice('sent', '2026-06-17')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
+    await run(makeEnv(), now, fetcher)
     await db
       .update(schema.emailLog)
       .set({ status: 'delivered' })
       .where(eq(schema.emailLog.invoiceId, invoice.id))
-    await runDailyJobs(env(), now, fetcher)
+    await run(makeEnv(), now, fetcher)
     expect(sent).toHaveLength(1)
   })
 
@@ -220,16 +240,16 @@ describe('automatic reminders', () => {
     }
     const { sent, fetcher } = fakeResend()
 
-    const first = await runDailyJobs(env(), now, fetcher)
+    const first = await run(makeEnv(), now, fetcher)
     expect(first.remindersSent).toBe(MAX_REMINDERS_PER_RUN)
     expect(sent).toHaveLength(MAX_REMINDERS_PER_RUN)
 
-    const second = await runDailyJobs(env(), now, fetcher)
+    const second = await run(makeEnv(), now, fetcher)
     expect(second.remindersSent).toBe(10)
     expect(sent).toHaveLength(total)
     expect(new Set(sent.map((s) => s.to[0])).size).toBe(total)
 
-    const third = await runDailyJobs(env(), now, fetcher)
+    const third = await run(makeEnv(), now, fetcher)
     expect(third.remindersSent).toBe(0)
   })
 
@@ -243,11 +263,11 @@ describe('automatic reminders', () => {
       await addInvoice('overdue', '2026-06-01', { clientId: bad.id })
     }
     const failing = fakeResend({ failFor: 'bad@example.test' })
-    const first = await runDailyJobs(env(), now, failing.fetcher)
+    const first = await run(makeEnv(), now, failing.fetcher)
     expect(first.remindersFailed).toBe(MAX_REMINDERS_PER_RUN)
 
     const fresh = await addInvoice('sent', '2026-06-16')
-    const second = await runDailyJobs(env(), now, failing.fetcher)
+    const second = await run(makeEnv(), now, failing.fetcher)
     expect(second.remindersSent).toBe(1)
     expect(second.remindersFailed).toBe(MAX_REMINDERS_PER_RUN - 1)
     expect(failing.sent.map((s) => s.to[0])).toEqual(['client@example.test'])
@@ -257,7 +277,7 @@ describe('automatic reminders', () => {
   it('picks up an invoice left over by the cap on a later day', async () => {
     const early = await addInvoice('sent', '2026-06-16')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), new Date('2026-06-14T03:30:00Z'), fetcher)
+    await run(makeEnv(), new Date('2026-06-14T03:30:00Z'), fetcher)
     expect(sent).toHaveLength(1)
     expect((await logFor(early.id))[0].type).toBe('due_soon')
   })
@@ -271,7 +291,7 @@ describe('automatic reminders', () => {
       await addInvoice('void', '2026-06-01'),
     ]
     const { sent, fetcher } = fakeResend()
-    const result = await runDailyJobs(env(), now, fetcher)
+    const result = await run(makeEnv(), now, fetcher)
     expect(result.remindersSent).toBe(0)
     expect(sent).toHaveLength(0)
     for (const invoice of ids) expect(await logFor(invoice.id)).toHaveLength(0)
@@ -282,7 +302,7 @@ describe('automatic reminders', () => {
     await addInvoice('overdue', '2026-06-14')
     await addInvoice('overdue', '2026-06-13')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
+    await run(makeEnv(), now, fetcher)
     expect(sent).toHaveLength(0)
   })
 
@@ -290,7 +310,7 @@ describe('automatic reminders', () => {
     const invoice = await addInvoice('sent', '2026-06-17')
     const failing = fakeResend({ failFor: 'client@example.test' })
 
-    const first = await runDailyJobs(env(), now, failing.fetcher)
+    const first = await run(makeEnv(), now, failing.fetcher)
     expect(first).toMatchObject({ remindersSent: 0, remindersFailed: 1 })
     let logs = await logFor(invoice.id)
     expect(logs).toHaveLength(1)
@@ -303,7 +323,7 @@ describe('automatic reminders', () => {
     expect(row.lastReminderAt).toBeNull()
 
     const working = fakeResend()
-    const retry = await runDailyJobs(env(), now, working.fetcher)
+    const retry = await run(makeEnv(), now, working.fetcher)
     expect(retry.remindersSent).toBe(1)
     logs = await logFor(invoice.id)
     expect(logs.map((l) => l.status).sort()).toEqual(['failed', 'sent'])
@@ -316,7 +336,7 @@ describe('automatic reminders', () => {
       .returning()
     await addInvoice('sent', '2026-06-17', { clientId: noEmail.id })
     const { sent, fetcher } = fakeResend()
-    const result = await runDailyJobs(env(), now, fetcher)
+    const result = await run(makeEnv(), now, fetcher)
     expect(result.remindersSent).toBe(0)
     expect(sent).toHaveLength(0)
   })
@@ -330,14 +350,14 @@ describe('automatic reminders', () => {
       status: 'pending',
     })
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
+    await run(makeEnv(), now, fetcher)
     expect(sent).toHaveLength(0)
   })
 
   it('marks overdue first so a lapsed invoice gets the overdue reminder', async () => {
     const invoice = await addInvoice('sent', '2026-06-12')
     const { sent, fetcher } = fakeResend()
-    const result = await runDailyJobs(env(), now, fetcher)
+    const result = await run(makeEnv(), now, fetcher)
     expect(result.markedOverdue).toBe(1)
     expect((await logFor(invoice.id))[0].type).toBe('overdue_3')
     expect(sent).toHaveLength(1)

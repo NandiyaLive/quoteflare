@@ -2,6 +2,35 @@
 
 All notable changes are listed here, newest first. Versions follow semver.
 
+## 1.12.0 - 2026-12-16
+
+Commits after `1.11.0` to the release commit.
+
+### Added
+
+- Two charts on the dashboard: "Invoiced by month" and "Invoices by status". The leads stats panel has a chart of saved, messaged, replied, won and closed leads per platform.
+- The public calculator page at `/` is cached for 5 minutes. A deploy or any catalogue or settings change starts a new copy. The `X-Page-Cache` header shows `hit` or `miss`.
+- `bun run bench` runs performance benchmarks for email building and MCP calls.
+- `bun run size` builds the Worker and fails if it is over 1.5 MiB gzipped.
+
+### Changed
+
+- The daily job now only finds work and queues it on Cloudflare Queues. Each invoice or quote reminder, recurring invoice, lead digest email, lead push and quote request email runs in its own invocation. A failed message is retried after 30, 60 and 120 seconds, then moves to `quoteflare-jobs-dlq`. A message delivered twice still sends one email or creates one invoice.
+- Higher daily caps, since the cron no longer does the work itself: 25 recurring invoices, 100 invoice reminders, 50 quote reminders and 20 push devices. The push device maximum rose from 90 to 500. The caps no longer depend on the Workers plan.
+- The Worker is 41% smaller (1885 KiB to 1115 KiB gzipped) and starts in about a third of the time. Emails use inline styles instead of Tailwind and load only when an email is sent, and the browser downloads 4 font files instead of 12.
+- The dashboard, services and settings pages read fewer columns and rows from D1.
+- The MCP `get_defaults` and `import_catalog` tools use the stored exchange rates and no longer fetch fresh ones. The daily job keeps them up to date.
+- `robots.txt` now disallows the whole site, including the calculator page.
+- Invocation logs are on, and `compatibility_date` is `2026-12-08`.
+- New IDs come from nanoid. They keep the 24-character format: a lowercase letter, then 23 lowercase letters and digits.
+- Dependencies upgraded, including Wrangler 4.173 and Miniflare 5.
+
+### Upgrading
+
+- Create the two queues before you deploy: `bunx wrangler queues create quoteflare-jobs` and `bunx wrangler queues create quoteflare-jobs-dlq`. Copy the `[[queues.producers]]` and `[[queues.consumers]]` blocks from `wrangler.toml` into `wrangler.production.toml`.
+- Apply migration `0034` with `bun run db:migrate:remote`. It adds `catalogue_version` to `settings` with a default of 0. Export the database first with `bun run db:export`.
+- If you set the `DAILY_*_LIMIT` vars for the free plan, you can remove them. The new defaults fit it.
+
 ## 1.11.0 - 2026-12-12
 
 Commits after `1.10.0` to the release commit.

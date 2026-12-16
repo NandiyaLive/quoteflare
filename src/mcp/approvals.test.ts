@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { runDailyJobs } from '#/jobs/daily'
+import { runDay } from '#/jobs/test-queue'
 import { noPermissions, type ApiPermissions } from '#/lib/api-keys'
 import { formatMinor } from '#/lib/decimal'
 import { createId, createPublicToken } from '#/lib/id'
@@ -658,7 +658,7 @@ describe('the daily job while requests wait', () => {
       return Response.json({ id: 'email' })
     }) as typeof fetch
     const run = () =>
-      runDailyJobs(
+      runDay(
         {
           DB: d1,
           RESEND_API_KEY: 're_test',

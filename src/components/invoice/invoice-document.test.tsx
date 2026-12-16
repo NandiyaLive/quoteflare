@@ -21,7 +21,7 @@ const business: InvoiceDocumentBusiness = {
     accountNumber: '0001234567',
     swiftCode: '',
   },
-  hasLogo: true,
+  logoKey: 'logo/abc.png',
 }
 
 const client: InvoiceDocumentClient = {
@@ -102,7 +102,7 @@ describe('InvoiceDocument', () => {
     ]) {
       expect(html).toContain(text)
     }
-    expect(html).toContain('src="/files/logo"')
+    expect(html).toContain('src="/files/logo?v=logo%2Fabc.png"')
   })
 
   it('shows item amounts without a currency and totals with it', () => {
@@ -127,7 +127,7 @@ describe('InvoiceDocument', () => {
             accountNumber: '',
             swiftCode: '',
           },
-          hasLogo: false,
+          logoKey: null,
         },
         client: { ...client, company: '', email: '', address: '' },
       },

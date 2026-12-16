@@ -8,6 +8,13 @@ export const DEFAULT_CALCULATOR_TITLE = 'Price calculator'
 export const DEFAULT_CALCULATOR_DESCRIPTION =
   'Work through the steps. The estimate updates as you choose.'
 
+/**
+ * Where a logo is served. The key is in the URL, so a new logo is a new URL and
+ * the old one can be cached for good.
+ */
+export const logoUrl = (key: string) =>
+  `/files/logo?v=${encodeURIComponent(key)}`
+
 export const LOGO_MAX_BYTES = 1024 * 1024
 
 export const LOGO_TYPES = {

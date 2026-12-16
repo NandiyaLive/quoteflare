@@ -1,4 +1,4 @@
-import type { EmailStatus } from '#/db/schema'
+import type { EmailStatus } from '#/lib/enums'
 
 /** Email log statuses the timeline shows. A pending row is still being sent. */
 export const TIMELINE_EMAIL_STATUSES = [

@@ -47,20 +47,17 @@ import {
   submitQuote,
   type SubmitQuoteResult,
 } from './quotes'
-import {
-  sendQuoteEmails,
-  sendQuoteResponseEmail,
-  sendQuoteToClient,
-} from './quote-email'
+import { queueQuoteEmails } from '#/jobs/messages'
+import { sendQuoteResponseEmail, sendQuoteToClient } from './quote-email'
 import { verifyTurnstile } from './turnstile'
 
 // Public. The business fields are the ones a sent quote's header already shows.
 export const getQuoteConfig = createServerFn().handler(async () => {
   const row = await createDb(env.DB).query.settings.findFirst()
-  const { name, email, phone, hasLogo } = quoteBusiness(row)
+  const { name, email, phone, logoKey } = quoteBusiness(row)
   return {
     turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? '',
-    business: { name, email, phone, hasLogo },
+    business: { name, email, phone, logoKey },
     timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
   }
 })
@@ -103,16 +100,7 @@ export const submitQuoteAction = createServerFn({ method: 'POST' })
       parsed.data,
       () =>
         verifyTurnstile(env.TURNSTILE_SECRET, parsed.data.turnstileToken, ip),
-      (id) =>
-        sendQuoteEmails(
-          db,
-          {
-            apiKey: env.RESEND_API_KEY,
-            from: env.EMAIL_FROM,
-            origin: env.APP_ORIGIN || getRequestUrl().origin,
-          },
-          id,
-        ),
+      (id) => queueQuoteEmails(env.JOBS, id),
     )
   })
 

@@ -36,6 +36,7 @@ export type SaveRecurringResult =
 export async function listSchedules(
   db: Db,
   id?: string,
+  known?: { taxRateBps: number; currency: string } | undefined | null,
 ): Promise<RecurringRow[]> {
   const [rows, settings] = await Promise.all([
     db
@@ -57,7 +58,8 @@ export async function listSchedules(
       .innerJoin(clients, eq(clients.id, recurringSchedules.clientId))
       .where(id === undefined ? undefined : eq(recurringSchedules.id, id))
       .orderBy(asc(recurringSchedules.nextRunDate), asc(recurringSchedules.id)),
-    db.query.settings.findFirst(),
+    // The dashboard already has the settings row and passes it in.
+    known === undefined ? db.query.settings.findFirst() : known,
   ])
   return rows.map((row) => ({
     ...row,

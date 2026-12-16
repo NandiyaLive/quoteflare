@@ -1,5 +1,9 @@
-import { Button, Section, Text } from '@react-email/components'
+import { Button } from '@react-email/button'
+import { Section } from '@react-email/section'
+import { Text } from '@react-email/text'
 import { EmailLayout } from './email-layout'
+import { footerText, joinText, paragraphsOf } from './render'
+import { styles } from './theme'
 
 export type InvoiceEmailProps = {
   businessName: string
@@ -19,7 +23,7 @@ export function InvoiceEmail({
   url,
   preview,
 }: InvoiceEmailProps) {
-  const paragraphs = body.split(/\n{2,}/).filter((p) => p.trim())
+  const paragraphs = paragraphsOf(body)
   return (
     <EmailLayout
       businessName={businessName}
@@ -27,24 +31,33 @@ export function InvoiceEmail({
       preview={preview}
     >
       {paragraphs.map((paragraph, i) => (
-        <Text
-          key={i}
-          className="text-ink-2 m-0 mb-4 text-[15px] leading-6 whitespace-pre-line"
-        >
+        <Text key={i} style={styles.paragraph}>
           {paragraph}
         </Text>
       ))}
-      <Section className="mt-6">
-        <Button
-          href={url}
-          className="bg-ink inline-block rounded-md px-5 py-3 text-[15px] text-white no-underline"
-        >
+      <Section style={styles.buttonSection}>
+        <Button href={url} style={styles.button}>
           {buttonLabel}
         </Button>
       </Section>
     </EmailLayout>
   )
 }
+
+export const invoiceEmailText = ({
+  businessName,
+  heading,
+  body,
+  buttonLabel,
+  url,
+}: InvoiceEmailProps) =>
+  joinText([
+    businessName,
+    heading,
+    ...paragraphsOf(body),
+    `${buttonLabel} ${url}`,
+    ...footerText(businessName),
+  ])
 
 InvoiceEmail.PreviewProps = {
   businessName: 'Your business',

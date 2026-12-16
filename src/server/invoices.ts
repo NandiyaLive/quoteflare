@@ -153,7 +153,7 @@ export const invoiceBusiness = (
     accountNumber: row?.bankAccountNumber ?? '',
     swiftCode: row?.bankSwiftCode ?? '',
   },
-  hasLogo: Boolean(row?.logoKey),
+  logoKey: row?.logoKey ?? null,
 })
 
 export const loadInvoiceBusiness = async (db: Db) =>

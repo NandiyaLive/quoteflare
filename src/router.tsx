@@ -7,7 +7,7 @@ export function getRouter() {
     routeTree,
     scrollRestoration: true,
     defaultPreload: 'intent',
-    defaultPreloadStaleTime: 0,
+    defaultStaleTime: 30_000,
     defaultNotFoundComponent: () => (
       <StatusPage
         title="Page not found"

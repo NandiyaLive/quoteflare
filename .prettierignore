@@ -5,3 +5,4 @@ bun.lock
 src/routeTree.gen.ts
 worker-configuration.d.ts
 src/components/ui
+src/mcp/tool-schemas.gen.json

@@ -5,7 +5,7 @@ import {
   type InvoiceEventType,
   type InvoiceStatus,
   type PaymentMethod,
-} from '#/db/schema'
+} from '#/lib/enums'
 import {
   bpsToPercent,
   decimalToMinor,

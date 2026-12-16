@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatDatesInText,
+  formatDateStamp,
   formatDay,
+  formatLocalDate,
   formatMoment,
   formatTime,
 } from './format'
@@ -62,5 +64,18 @@ describe('dailyRunTime', () => {
   it('is the 03:30 UTC cron on the clock of the time zone', () => {
     expect(dailyRunTime('Asia/Colombo', december)).toBe('09:00')
     expect(dailyRunTime('Europe/London', december)).toBe('03:30')
+  })
+})
+
+describe('local dates', () => {
+  it('writes a Date as yyyy-MM-dd from its local parts', () => {
+    expect(formatLocalDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+    expect(formatLocalDate(new Date(2026, 11, 19))).toBe('2026-12-19')
+  })
+
+  it('writes a timestamp as a short day', () => {
+    expect(formatDateStamp(new Date(2026, 11, 19, 14).getTime())).toBe(
+      '19 Dec 2026',
+    )
   })
 })

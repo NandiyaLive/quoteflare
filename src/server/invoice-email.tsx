@@ -1,5 +1,4 @@
 import { eq, sql } from 'drizzle-orm'
-import { render } from '@react-email/render'
 import { z } from 'zod'
 import type { Db } from '#/db'
 import { schema } from '#/db'
@@ -11,7 +10,8 @@ import {
   type InvoiceEmailTemplate,
   type TemplateVariables,
 } from '#/lib/email-template'
-import { InvoiceEmail } from '#/emails/invoice-email'
+import { InvoiceEmail, invoiceEmailText } from '#/emails/invoice-email'
+import { renderEmailHtml } from '#/emails/render'
 import { formatLongDate } from '#/lib/format'
 import { createId, createPublicToken } from '#/lib/id'
 import { amountDue, EMAILABLE_STATUSES } from '#/lib/invoices'
@@ -75,20 +75,16 @@ export async function buildInvoiceEmail(
   const subject = fillTemplate(template.subject, vars).replace(/\s+/g, ' ')
   const body = fillTemplate(template.body, vars)
   const buttonLabel = fillTemplate(template.button, vars)
-  const element = (
-    <InvoiceEmail
-      businessName={vars.businessName}
-      heading={`Invoice ${vars.number}`}
-      body={body}
-      buttonLabel={buttonLabel}
-      url={url}
-      preview={subject}
-    />
-  )
-  const [html, text] = await Promise.all([
-    render(element),
-    render(element, { plainText: true }),
-  ])
+  const props = {
+    businessName: vars.businessName,
+    heading: `Invoice ${vars.number}`,
+    body,
+    buttonLabel,
+    url,
+    preview: subject,
+  }
+  const html = renderEmailHtml(<InvoiceEmail {...props} />)
+  const text = invoiceEmailText(props)
   return { subject, text, html }
 }
 

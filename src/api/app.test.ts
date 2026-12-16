@@ -277,6 +277,19 @@ async function createService(extra: Record<string, unknown> = {}) {
 }
 
 describe('public services', () => {
+  it('tags the catalogue with its version and answers 304 for a match', async () => {
+    await createService()
+    const first = await call('/api/public/services')
+    expect(first.headers.get('cache-control')).toBe('public, max-age=60')
+    const etag = first.headers.get('etag')!
+    expect(etag).toMatch(/^"catalogue-\d+"$/)
+
+    const again = await call('/api/public/services', {
+      headers: { 'If-None-Match': etag },
+    })
+    expect(again.status).toBe(304)
+  })
+
   it('returns active services as JSON with CORS for an allowed origin', async () => {
     const id = await createService()
     const archived = await createService({ name: 'Old' })

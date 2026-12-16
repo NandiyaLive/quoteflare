@@ -11,12 +11,16 @@ import { eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { createPublicToken } from '#/lib/id'
-import { MAX_REMINDERS_PER_RUN } from '#/lib/reminders'
 import { base64urlEncode, generateVapidKeys } from '#/lib/web-push'
-import { MAX_PUSH_DEVICES_PER_RUN } from '#/server/lead-push'
-import { MAX_QUOTE_REMINDERS_PER_RUN } from '#/server/quote-email'
 import { runDailyJobs } from './daily'
-import { MAX_SCHEDULE_CANDIDATES, MAX_SCHEDULES_PER_RUN } from './recurring'
+import { dailyLimits } from './limits'
+import { consume, fakeQueue, runDay, tally } from './test-queue'
+
+const DEFAULTS = dailyLimits({})
+const MAX_REMINDERS_PER_RUN = DEFAULTS.invoiceReminders
+const MAX_PUSH_DEVICES_PER_RUN = DEFAULTS.pushDevices
+const MAX_QUOTE_REMINDERS_PER_RUN = DEFAULTS.quoteReminders
+const MAX_SCHEDULES_PER_RUN = DEFAULTS.recurring
 
 let db: Db
 let d1: D1Database
@@ -55,6 +59,20 @@ const env = () => ({
   EMAIL_FROM: 'Invoices <invoices@example.test>',
   APP_ORIGIN: 'https://invoices.example.test',
 })
+
+// Runs the cron, then each queued message in its own consumer call.
+const run = async (
+  base: ReturnType<typeof env>,
+  when: Date,
+  fetcher?: typeof fetch,
+) => {
+  const day = await runDay(base, when, fetcher)
+  return {
+    ...day.result,
+    day,
+    leadDigestSent: tally(day, 'lead-digest').done === 1,
+  }
+}
 
 const addInvoice = async (
   number: string,
@@ -96,7 +114,7 @@ describe('runDailyJobs', () => {
     const late = await addInvoice('A-1', 'sent', '2026-06-14')
     const upcoming = await addInvoice('A-2', 'sent', '2026-06-16')
 
-    const result = await runDailyJobs(env(), now)
+    const result = await run(env(), now)
 
     expect(result.markedOverdue).toBe(1)
     expect(await statusOf(late)).toBe('overdue')
@@ -107,7 +125,7 @@ describe('runDailyJobs', () => {
 
   it('leaves invoices due today untouched', async () => {
     const dueToday = await addInvoice('A-1', 'sent', '2026-06-15')
-    await runDailyJobs(env(), now)
+    await run(env(), now)
     expect(await statusOf(dueToday)).toBe('sent')
   })
 
@@ -121,7 +139,7 @@ describe('runDailyJobs', () => {
       .values({ id: 'main', businessName: 'Acme Studio', timeZone })
     const due = await addInvoice('A-1', 'sent', '2026-06-14')
 
-    await runDailyJobs(env(), new Date('2026-06-14T19:00:00Z'))
+    await run(env(), new Date('2026-06-14T19:00:00Z'))
 
     expect(await statusOf(due)).toBe(status)
     await db.delete(schema.settings)
@@ -133,7 +151,7 @@ describe('runDailyJobs', () => {
       await addInvoice('A-2', 'paid', '2026-06-01'),
       await addInvoice('A-3', 'void', '2026-06-01'),
     ]
-    const result = await runDailyJobs(env(), now)
+    const result = await run(env(), now)
     expect(result.markedOverdue).toBe(0)
     expect(await Promise.all(ids.map(statusOf))).toEqual([
       'draft',
@@ -160,7 +178,7 @@ describe('runDailyJobs', () => {
         quote('2026-06-01', 'new'),
       ])
       .returning({ id: schema.quotes.id })
-    const result = await runDailyJobs(env(), now)
+    const result = await run(env(), now)
     expect(result.quotesExpired).toBe(1)
     const status = async (id: string) =>
       (await db.select().from(schema.quotes).where(eq(schema.quotes.id, id)))[0]
@@ -173,8 +191,8 @@ describe('runDailyJobs', () => {
 
   it('changes nothing on a second run', async () => {
     await addInvoice('A-1', 'sent', '2026-06-14')
-    expect((await runDailyJobs(env(), now)).markedOverdue).toBe(1)
-    expect((await runDailyJobs(env(), now)).markedOverdue).toBe(0)
+    expect((await run(env(), now)).markedOverdue).toBe(1)
+    expect((await run(env(), now)).markedOverdue).toBe(0)
   })
 
   it('logs each failed step and rejects when every step fails', async () => {
@@ -190,9 +208,9 @@ describe('runDailyJobs', () => {
     }
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const run = runDailyJobs(broken, now)
-    await expect(run).rejects.toThrow(AggregateError)
-    await expect(run).rejects.toThrow(/^8 steps failed: overdue, /)
+    const job = runDailyJobs({ ...broken, JOBS: fakeQueue().queue }, now)
+    await expect(job).rejects.toThrow(AggregateError)
+    await expect(job).rejects.toThrow(/^8 steps failed: overdue, /)
     expect(spy).toHaveBeenCalledWith('daily: overdue failed', failure)
     expect(spy).toHaveBeenCalledWith(
       'daily: recurring invoices failed',
@@ -244,9 +262,14 @@ describe('runDailyJobs', () => {
     const fetcher = (async () => Response.json({ id: 're_1' })) as typeof fetch
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
+    const queue = fakeQueue()
     await expect(
-      runDailyJobs({ ...env(), DB: failing }, now, fetcher),
+      runDailyJobs({ ...env(), DB: failing, JOBS: queue.queue }, now, fetcher),
     ).rejects.toBe(failure)
+    // The steps that ran queued their work. The consumers do not touch quotes.
+    for (const message of queue.messages) {
+      await consume(env(), message, now, fetcher)
+    }
 
     expect(spy).toHaveBeenCalledWith('daily: quote expiry failed', failure)
     expect(spy).toHaveBeenCalledWith('daily: job failed', failure)
@@ -310,7 +333,7 @@ describe('lead digest', () => {
     await addLead('done', 'won', null)
     const { sent, fetcher } = fakeResend()
 
-    const result = await runDailyJobs(env(), now, fetcher)
+    const result = await run(env(), now, fetcher)
 
     expect(result.leadDigestSent).toBe(true)
     expect(sent).toHaveLength(1)
@@ -333,7 +356,7 @@ describe('lead digest', () => {
     for (let i = 0; i < 12; i++)
       await addLead(`lead_${i}`, 'saved', '2026-06-15')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
+    await run(env(), now, fetcher)
     expect(sent[0].text).toContain('Send first message (12)')
     expect(sent[0].text).toContain('and 2 more')
     expect(sent[0].text.match(/lead_\d+/g)).toHaveLength(10)
@@ -342,16 +365,16 @@ describe('lead digest', () => {
   it('sends nothing the second time on the same day', async () => {
     await addLead('first_a', 'saved', '2026-06-15')
     const { sent, fetcher } = fakeResend()
-    expect((await runDailyJobs(env(), now, fetcher)).leadDigestSent).toBe(true)
-    expect((await runDailyJobs(env(), now, fetcher)).leadDigestSent).toBe(false)
+    expect((await run(env(), now, fetcher)).leadDigestSent).toBe(true)
+    expect((await run(env(), now, fetcher)).leadDigestSent).toBe(false)
     expect(sent).toHaveLength(1)
   })
 
   it('sends again the next day', async () => {
     await addLead('first_a', 'saved', '2026-06-15')
     const { sent, fetcher } = fakeResend()
-    await runDailyJobs(env(), now, fetcher)
-    await runDailyJobs(env(), new Date('2026-06-16T03:30:00Z'), fetcher)
+    await run(env(), now, fetcher)
+    await run(env(), new Date('2026-06-16T03:30:00Z'), fetcher)
     expect(sent).toHaveLength(2)
   })
 
@@ -359,7 +382,7 @@ describe('lead digest', () => {
     await addLead('later', 'saved', '2026-06-16')
     await addLead('done', 'closed', null)
     const { sent, fetcher } = fakeResend()
-    expect((await runDailyJobs(env(), now, fetcher)).leadDigestSent).toBe(false)
+    expect((await run(env(), now, fetcher)).leadDigestSent).toBe(false)
     expect(sent).toHaveLength(0)
     expect(await db.select().from(schema.emailLog)).toHaveLength(0)
   })
@@ -368,7 +391,7 @@ describe('lead digest', () => {
     await setDigest(false)
     await addLead('first_a', 'saved', '2026-06-15')
     const { sent, fetcher } = fakeResend()
-    expect((await runDailyJobs(env(), now, fetcher)).leadDigestSent).toBe(false)
+    expect((await run(env(), now, fetcher)).leadDigestSent).toBe(false)
     expect(sent).toHaveLength(0)
   })
 
@@ -376,9 +399,9 @@ describe('lead digest', () => {
     await addLead('first_a', 'saved', '2026-06-15')
     const failing = (async () =>
       Response.json({ message: 'rejected' }, { status: 422 })) as typeof fetch
-    expect((await runDailyJobs(env(), now, failing)).leadDigestSent).toBe(false)
+    expect((await run(env(), now, failing)).leadDigestSent).toBe(false)
     const { sent, fetcher } = fakeResend()
-    expect((await runDailyJobs(env(), now, fetcher)).leadDigestSent).toBe(true)
+    expect((await run(env(), now, fetcher)).leadDigestSent).toBe(true)
     expect(sent).toHaveLength(1)
     const statuses = (await db.select().from(schema.emailLog)).map(
       (r) => r.status,
@@ -544,16 +567,6 @@ describe('free plan budget', () => {
       .update(schema.clients)
       .set({ email: 'client@example.test' })
       .where(eq(schema.clients.id, clientId))
-    // Older and broken, so they fail first in every run: each costs a query.
-    for (let i = 0; i < MAX_SCHEDULE_CANDIDATES - MAX_SCHEDULES_PER_RUN; i++) {
-      await db.insert(schema.recurringSchedules).values({
-        clientId,
-        interval: 'monthly',
-        nextRunDate: '2026-01-01',
-        autoSend: true,
-        items: [{ description: 'Bad', quantity: 0, unitPrice: 100 }],
-      })
-    }
     for (let i = 0; i < MAX_SCHEDULES_PER_RUN + EXTRA; i++) {
       await db.insert(schema.recurringSchedules).values({
         clientId,
@@ -568,13 +581,15 @@ describe('free plan budget', () => {
     }
   }
 
-  it('stays within 50 D1 queries and 50 fetches and leaves the rest for the next run', async () => {
+  it('queues every cap in one cheap invocation and runs each message within the budget', async () => {
     await fillEveryStep()
     const vapid = await generateVapidKeys()
     const { d1: counted, counter } = countingD1(d1)
+    const queue = fakeQueue()
     const dailyEnv = {
       ...env(),
       DB: counted,
+      JOBS: queue.queue,
       VAPID_PUBLIC_KEY: vapid.publicKey,
       VAPID_PRIVATE_KEY: vapid.privateKey,
     }
@@ -583,33 +598,72 @@ describe('free plan budget', () => {
     const resend = countingFetch()
     const first = await runDailyJobs(dailyEnv, now, resend.fetcher)
 
-    expect(first).toMatchObject({
-      quotesExpired: 40,
-      quoteRemindersSent: MAX_QUOTE_REMINDERS_PER_RUN,
-      leadDigestSent: true,
-      leadPushSent: MAX_PUSH_DEVICES_PER_RUN,
-      remindersSent: MAX_REMINDERS_PER_RUN,
-      recurringCreated: MAX_SCHEDULES_PER_RUN,
-      recurringSent: MAX_SCHEDULES_PER_RUN,
+    expect(first.quotesExpired).toBe(40)
+    expect(first.queued).toEqual({
+      'invoice-reminder': MAX_REMINDERS_PER_RUN,
+      'quote-reminder': MAX_QUOTE_REMINDERS_PER_RUN,
+      'recurring-run': MAX_SCHEDULES_PER_RUN,
+      'lead-digest': 1,
+      'lead-push': MAX_PUSH_DEVICES_PER_RUN,
+      'quote-submitted': 0,
     })
-    expect(counter.queries).toBeLessThanOrEqual(LIMIT)
-    expect(resend.counter.fetches).toBeLessThanOrEqual(LIMIT)
+    // The cron itself sends nothing, apart from the exchange rates.
+    expect(counter.queries).toBeLessThanOrEqual(20)
+    expect(resend.counter.fetches).toBe(1)
+    expect(Math.max(...queue.batches)).toBeLessThanOrEqual(100)
+    expect(1 + queue.batches.length).toBeLessThanOrEqual(LIMIT)
 
-    counter.queries = 0
-    const again = countingFetch()
-    const second = await runDailyJobs(dailyEnv, now, again.fetcher)
-
-    expect(second).toMatchObject({
-      quotesExpired: 0,
-      quoteRemindersSent: EXTRA,
-      leadDigestSent: false,
-      leadPushSent: EXTRA,
-      remindersSent: EXTRA,
-      recurringCreated: EXTRA,
-      recurringSent: EXTRA,
+    // Each message is its own invocation with its own budget.
+    let mostQueries = 0
+    let mostFetches = 0
+    const totals = { done: 0, failed: 0 }
+    for (const message of queue.messages.splice(0)) {
+      counter.queries = 0
+      resend.counter.fetches = 0
+      const outcome = await consume(dailyEnv, message, now, resend.fetcher)
+      mostQueries = Math.max(mostQueries, counter.queries)
+      mostFetches = Math.max(mostFetches, resend.counter.fetches)
+      if (outcome.status === 'done') totals.done++
+      if (outcome.status === 'failed') totals.failed++
+    }
+    expect(totals).toEqual({
+      done:
+        MAX_REMINDERS_PER_RUN +
+        MAX_QUOTE_REMINDERS_PER_RUN +
+        MAX_SCHEDULES_PER_RUN +
+        MAX_PUSH_DEVICES_PER_RUN +
+        1,
+      failed: 0,
     })
-    expect(counter.queries).toBeLessThanOrEqual(LIMIT)
-    expect(again.counter.fetches).toBeLessThanOrEqual(LIMIT)
+    expect(mostQueries).toBeLessThanOrEqual(LIMIT)
+    expect(mostFetches).toBeLessThanOrEqual(LIMIT)
+
+    // The backlog beyond each cap goes out on the next run.
+    const again = await run(
+      { ...dailyEnv, DB: d1 },
+      now,
+      countingFetch().fetcher,
+    )
+    expect(tally(again.day, 'invoice-reminder')).toMatchObject({
+      queued: EXTRA,
+      done: EXTRA,
+    })
+    expect(tally(again.day, 'quote-reminder')).toMatchObject({
+      queued: EXTRA,
+      done: EXTRA,
+    })
+    expect(tally(again.day, 'lead-push')).toMatchObject({
+      queued: EXTRA,
+      done: EXTRA,
+    })
+    expect(tally(again.day, 'recurring-run')).toMatchObject({
+      queued: EXTRA,
+      done: EXTRA,
+    })
+    // The digest was already sent today, so its consumer does nothing.
+    expect(tally(again.day, 'lead-digest')).toMatchObject({ skipped: 1 })
     spy.mockRestore()
-  })
+    // About 200 D1 writes. Miniflare 5 needs about 5.6 s for them, over
+    // vitest's 5 s default.
+  }, 20_000)
 })

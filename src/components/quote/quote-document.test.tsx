@@ -37,7 +37,7 @@ const business = {
   phone: '+94 77 123 4567',
   address: '1 Galle Road\nColombo',
   signerName: 'Sam Perera',
-  hasLogo: true,
+  logoKey: 'logo/abc.png',
 }
 
 const quote = {

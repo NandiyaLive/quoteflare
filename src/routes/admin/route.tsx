@@ -1,8 +1,7 @@
 import '#/lib/breadcrumbs'
-import { requireAdmin } from '#/server/admin-middleware'
-import { getPendingApprovalCount } from '#/server/mcp-approvals-actions'
-import { getTimeZone } from '#/server/settings-actions'
+import { getAdminShell } from '#/server/admin-shell-actions'
 import { AdminBreadcrumbs } from '@/components/admin/admin-breadcrumbs'
+import { AdminPending } from '@/components/admin/admin-pending'
 import { AdminSidebar } from '@/components/admin/admin-sidebar'
 import ThemeToggle from '@/components/common/theme-toggle'
 import { Separator } from '@/components/ui/separator'
@@ -13,26 +12,22 @@ import {
 } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
 import { useEffect } from 'react'
 import { markOwnerBrowser } from '#/lib/view-beacon'
 
-const getAdminIdentity = createServerFn()
-  .middleware([requireAdmin])
-  .handler(({ context }) => context.admin)
-
 export const Route = createFileRoute('/admin')({
-  beforeLoad: async () => ({ admin: await getAdminIdentity() }),
-  // For the sidebar. Approving or rejecting invalidates the router, which
-  // loads it again.
-  // The time zone is for `useTimeZone`. Saving the settings loads it again.
-  loader: async () => {
-    const [pendingApprovals, timeZone] = await Promise.all([
-      getPendingApprovalCount(),
-      getTimeZone(),
-    ])
-    return { pendingApprovals, timeZone }
-  },
+  // The admin renders in the browser only. Cloudflare Access protects it and
+  // nothing in it needs indexing, so the Worker sends the shell and answers
+  // server function calls.
+  ssr: false,
+  // Identity, the sidebar's approval count and the time zone for
+  // `useTimeZone`, in one call. Child navigations reuse it for a minute.
+  // Approving or rejecting, and saving the settings, invalidate the router,
+  // which loads it again.
+  loader: () => getAdminShell(),
+  staleTime: 60_000,
+  pendingMs: 0,
+  pendingComponent: AdminPending,
   // The installed app starts at /admin, so only the admin offers it.
   head: () => ({
     meta: [{ name: 'robots', content: 'noindex' }],

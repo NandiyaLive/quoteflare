@@ -34,6 +34,7 @@ import { adminHead } from '#/lib/page-title'
 
 export const Route = createFileRoute('/admin/approvals/$approvalId/')({
   staticData: { breadcrumb: 'Request' },
+  staleTime: 0,
   loader: async ({ params }) => {
     const approval = await getApprovalDetail({ data: params.approvalId })
     if (!approval) throw notFound()

@@ -1,4 +1,4 @@
-import type { InvoiceStatus, LeadStatus, QuoteStatus } from '#/db/schema'
+import type { InvoiceStatus, LeadStatus, QuoteStatus } from '#/lib/enums'
 import { daysOverdue, isInvoiceOverdue } from '#/lib/invoices'
 import { isDue } from '#/lib/lead-inputs'
 import { OPEN_LEAD_STATUSES } from '#/lib/leads'

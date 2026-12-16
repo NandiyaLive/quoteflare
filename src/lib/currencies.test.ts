@@ -1,7 +1,9 @@
+import { data } from 'currency-codes'
 import { describe, expect, it } from 'vitest'
 import {
   convertMinor,
   CURRENCY_OPTIONS,
+  digitsOf,
   displayOf,
   formatConverted,
   moneyIn,
@@ -13,6 +15,19 @@ describe('currencies', () => {
     const codes = CURRENCY_OPTIONS.map((c) => c.code)
     expect(codes).toContain('LKR')
     expect(codes).not.toContain('XAU')
+  })
+
+  it('keeps the ISO 4217 minor units of the old currency list', () => {
+    for (const { code, digits } of data) expect(digitsOf(code)).toBe(digits)
+  })
+
+  it('names currencies and offers the rate-bearing codes', () => {
+    const lkr = CURRENCY_OPTIONS.find((c) => c.code === 'LKR')
+    expect(lkr?.name).toMatch(/Sri Lanka/)
+    const codes = CURRENCY_OPTIONS.map((c) => c.code)
+    for (const code of ['USD', 'EUR', 'JPY', 'GBP'])
+      expect(codes).toContain(code)
+    expect(codes).not.toContain('ZWL')
   })
 
   it('converts cents using the target currency digits', () => {

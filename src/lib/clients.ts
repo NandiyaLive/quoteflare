@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { InvoiceStatus } from '#/db/schema'
+import type { InvoiceStatus } from '#/lib/enums'
 import { advanceFor } from './invoices'
 
 const CLIENT_STATUS_FILTERS = ['active', 'archived', 'all'] as const

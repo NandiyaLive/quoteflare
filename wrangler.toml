@@ -1,9 +1,9 @@
 # Generic config for local development and the Deploy to Cloudflare button.
-# For your own deployment, copy it to wrangler.production.toml (gitignored) and
-# add remote = true to its D1 binding.
+# For your own deployment, copy it to wrangler.production.toml (gitignored),
+# add your vars, and set remote = true on the D1 binding.
 name = "quoteflare"
 main = "src/server.ts"
-compatibility_date = "2025-09-02"
+compatibility_date = "2026-12-08"
 compatibility_flags = ["nodejs_compat"]
 upload_source_maps = true
 keep_vars = true
@@ -16,7 +16,7 @@ routes = []
 [triggers]
 crons = ["30 3 * * *"]
 
-# /i/<token> is a bearer credential, so keep it out of the logs.
+# Invocation logs record request paths, including /i/<token> links.
 [observability]
 enabled = true
 head_sampling_rate = 1
@@ -25,47 +25,59 @@ redact_query_string = true
 [observability.logs]
 enabled = true
 head_sampling_rate = 1
-invocation_logs = false
+invocation_logs = true
 persist = true
 
 [observability.traces]
-enabled = false
+enabled = true
+head_sampling_rate = 1
+persist = true
 
 [observability.issues]
 enabled = true
 
-# Do not uncomment these for a real deployment: a var listed here overwrites the
-# dashboard value on every deploy, even with keep_vars. Set them in the
-# dashboard, or in wrangler.production.toml. Example values for local development:
-# [vars]
+# Daily cron caps. Set your own values in the dashboard or in
+# wrangler.production.toml, which repeats these caps. Example values:
 # ACCESS_TEAM_DOMAIN = ""
-# TURNSTILE_SITE_KEY = "1x00000000000000000000AA"  # Cloudflare always-pass test key
+# TURNSTILE_SITE_KEY = "1x00000000000000000000AA"  # always-pass test key
 # EMAIL_FROM = ""  # a domain verified in Resend
-# APP_ORIGIN = "http://localhost:3000"  # base URL for invoice links in cron emails
-# ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:5173"  # comma separated, for /api/public/*
-# VAPID_PUBLIC_KEY = ""  # optional, Web Push key from `bun scripts/generate-vapid-keys.ts`
-# The private key is a secret: `wrangler secret put VAPID_PRIVATE_KEY`.
-# Optional per-run caps of the daily cron. The defaults fit the free plan.
-# DAILY_RECURRING_LIMIT = "2"
-# DAILY_INVOICE_REMINDER_LIMIT = "20"
-# DAILY_QUOTE_REMINDER_LIMIT = "10"
-# DAILY_PUSH_DEVICE_LIMIT = "5"
+# APP_ORIGIN = "http://localhost:3000"
+# ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:5173"
+# VAPID_PUBLIC_KEY = ""  # from `bun scripts/generate-vapid-keys.ts`
+# VAPID_PRIVATE_KEY is a secret: `wrangler secret put VAPID_PRIVATE_KEY`.
+[vars]
+DAILY_RECURRING_LIMIT = "25"
+DAILY_INVOICE_REMINDER_LIMIT = "100"
+DAILY_QUOTE_REMINDER_LIMIT = "50"
+DAILY_PUSH_DEVICE_LIMIT = "20"
 
-# When you create the D1 database yourself, add database_id.
+# Add database_id if you created the database yourself.
 [[d1_databases]]
 binding = "DB"
 database_name = "quoteflare"
 migrations_dir = "drizzle"
 
-# Optional. R2 stores the invoice logo, and Cloudflare asks for a payment method
-# before you can use it. Leave this block commented out to deploy without one.
-# The logo upload then disappears from /admin/settings. To turn it on, create the
-# bucket with `bunx wrangler r2 bucket create quoteflare` and uncomment these lines.
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "quoteflare"
+# Logo storage. R2 needs a payment method. To enable it, run
+# `bunx wrangler r2 bucket create quoteflare` and uncomment this block.
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "quoteflare"
 
-# Per-IP limits on the public endpoints.
+# Daily job work. The cron queues one message per email, push or recurring run,
+# and each runs in its own invocation. Create both queues first:
+# `bunx wrangler queues create quoteflare-jobs` and
+# `bunx wrangler queues create quoteflare-jobs-dlq`.
+[[queues.producers]]
+binding = "JOBS"
+queue = "quoteflare-jobs"
+
+[[queues.consumers]]
+queue = "quoteflare-jobs"
+max_batch_size = 1
+max_retries = 3
+dead_letter_queue = "quoteflare-jobs-dlq"
+
+# Per-IP limits.
 [[ratelimits]]
 name = "QUOTE_LIMITER"
 namespace_id = "1001"
@@ -76,7 +88,7 @@ name = "INVOICE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 60, period = 60 }
 
-# Per-IP limit on the MCP endpoint, applied before the key is checked.
+# MCP endpoint, applied before the key is checked.
 [[ratelimits]]
 name = "API_LIMITER"
 namespace_id = "1003"

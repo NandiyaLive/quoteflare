@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Miniflare } from 'miniflare'
+import type { Miniflare } from 'miniflare'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createId } from '#/lib/id'
+import { createTestMiniflare } from './miniflare'
 
 const migrationsDir = join(import.meta.dirname, '../../drizzle')
 
@@ -18,11 +19,7 @@ const apply = async (file: string) => {
 }
 
 beforeAll(async () => {
-  mf = new Miniflare({
-    modules: true,
-    script: 'export default { fetch() { return new Response(null) } }',
-    d1Databases: { DB: createId() },
-  })
+  mf = createTestMiniflare()
   d1 = await mf.getD1Database('DB')
 })
 
@@ -81,11 +78,7 @@ describe('widening the quote statuses', () => {
       .sort()
     const target = files.findIndex((f) => f.startsWith('0020_'))
     // 0000 to 0002 already ran in the first test's database, so use a new one.
-    const fresh = new Miniflare({
-      modules: true,
-      script: 'export default { fetch() { return new Response(null) } }',
-      d1Databases: { DB: createId() },
-    })
+    const fresh = createTestMiniflare()
     const db = await fresh.getD1Database('DB')
     const run = async (file: string) => {
       const statements = readFileSync(join(migrationsDir, file), 'utf8')
@@ -159,11 +152,7 @@ describe('adding the quote source', () => {
       .filter((f) => f.endsWith('.sql'))
       .sort()
     const target = files.findIndex((f) => f.startsWith('0022_'))
-    const fresh = new Miniflare({
-      modules: true,
-      script: 'export default { fetch() { return new Response(null) } }',
-      d1Databases: { DB: createId() },
-    })
+    const fresh = createTestMiniflare()
     const db = await fresh.getD1Database('DB')
     const run = async (file: string) => {
       const statements = readFileSync(join(migrationsDir, file), 'utf8')
@@ -224,11 +213,7 @@ describe('adding leads', () => {
       .filter((f) => f.endsWith('.sql'))
       .sort()
     const target = files.findIndex((f) => f.startsWith('0025_'))
-    const fresh = new Miniflare({
-      modules: true,
-      script: 'export default { fetch() { return new Response(null) } }',
-      d1Databases: { DB: createId() },
-    })
+    const fresh = createTestMiniflare()
     const db = await fresh.getD1Database('DB')
     const run = async (file: string) => {
       const statements = readFileSync(join(migrationsDir, file), 'utf8')
@@ -417,11 +402,7 @@ describe('invoice polish migration', () => {
       .filter((f) => f.endsWith('.sql'))
       .sort()
     const target = files.findIndex((f) => f.startsWith('0031_'))
-    const fresh = new Miniflare({
-      modules: true,
-      script: 'export default { fetch() { return new Response(null) } }',
-      d1Databases: { DB: createId() },
-    })
+    const fresh = createTestMiniflare()
     const db = await fresh.getD1Database('DB')
     const run = async (file: string) => {
       const statements = readFileSync(join(migrationsDir, file), 'utf8')
@@ -552,11 +533,7 @@ describe('platform polish migration', () => {
       .filter((f) => f.endsWith('.sql'))
       .sort()
     const target = files.findIndex((f) => f.startsWith('0032_'))
-    const fresh = new Miniflare({
-      modules: true,
-      script: 'export default { fetch() { return new Response(null) } }',
-      d1Databases: { DB: createId() },
-    })
+    const fresh = createTestMiniflare()
     const db = await fresh.getD1Database('DB')
     const run = async (file: string) => {
       const statements = readFileSync(join(migrationsDir, file), 'utf8')

@@ -1,20 +1,27 @@
 import { localToday } from '#/lib/leads'
 import { DEFAULT_TIME_ZONE } from '#/lib/settings'
-import { and, eq, lt } from 'drizzle-orm'
+import { and, eq, inArray, lt } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
-import { sendLeadDigest, type LeadDigestResult } from '#/server/lead-email'
-import { sendLeadPush, type LeadPushResult } from '#/server/lead-push'
-import { sendQuoteReminders } from '#/server/quote-email'
+import { queueLeadDigest } from '#/server/lead-email'
+import { queueLeadPush } from '#/server/lead-push'
+import { queueQuoteReminders } from '#/server/quote-email'
 import { refreshRates } from '#/server/exchange-rates'
 import { batch, rowCount, statusEvent, statusUpdate } from '#/server/invoices'
 import { expireQuotes } from '#/server/quotes'
 import { dailyLimits, type DailyLimitVars } from './limits'
-import { sendDueReminders } from './reminders'
-import { runRecurringSchedules } from './recurring'
+import {
+  enqueue,
+  JOB_TYPES,
+  type JobMessage,
+  type JobQueue,
+  type JobType,
+} from './messages'
+import { queueRecurringRuns } from './recurring'
+import { queueDueReminders } from './reminders'
 
-export type DailyEnv = Pick<Env, 'DB' | 'RESEND_API_KEY' | 'EMAIL_FROM'> &
+export type DailyEnv = Pick<Env, 'DB'> &
   DailyLimitVars & {
-    APP_ORIGIN: string
+    JOBS: JobQueue
     VAPID_PUBLIC_KEY?: string
     VAPID_PRIVATE_KEY?: string
   }
@@ -22,15 +29,8 @@ export type DailyEnv = Pick<Env, 'DB' | 'RESEND_API_KEY' | 'EMAIL_FROM'> &
 export interface DailyJobResult {
   markedOverdue: number
   quotesExpired: number
-  quoteRemindersSent: number
-  leadDigestSent: boolean
-  leadPushSent: number
-  leadPushRemoved: number
-  remindersSent: number
-  remindersFailed: number
-  recurringCreated: number
-  recurringSent: number
-  recurringFailed: number
+  /** Messages the queue accepted, by type. */
+  queued: Record<JobType, number>
 }
 
 /**
@@ -62,24 +62,48 @@ async function markOverdueInvoices(db: Db, today: string): Promise<number> {
 }
 
 /**
- * Worst-case D1 queries and external fetches per step on the Workers Free plan,
- * which allows 50 of each per invocation (a `db.batch()` is one query). A step
- * that changes its queries or caps must keep the sum under the limit. The
- * worst-case test in daily.test.ts measures the real totals.
+ * Marks the reminder log rows of messages that could not be queued as failed.
+ * A `pending` row would otherwise block its reminder for good, and a `failed`
+ * one is picked up again by the next run.
+ */
+async function releaseLogRows(db: Db, messages: JobMessage[]): Promise<void> {
+  const ids = messages.flatMap((message) =>
+    message.type === 'invoice-reminder' || message.type === 'quote-reminder'
+      ? [message.logId]
+      : [],
+  )
+  // D1 allows 100 bound values in a statement, and two go to the update.
+  for (let i = 0; i < ids.length; i += 50) {
+    await db
+      .update(schema.emailLog)
+      .set({ status: 'failed', error: 'The message could not be queued.' })
+      .where(inArray(schema.emailLog.id, ids.slice(i, i + 50)))
+  }
+}
+
+/**
+ * The cron finds the work and queues it. Each email, push and recurring run is
+ * a queue message that the consumer handles in its own invocation, with its own
+ * 10 ms of CPU and its own subrequests.
  *
- * The table assumes the default caps. The vars in limits.ts change them.
+ * Worst-case D1 queries and external fetches in this invocation on the Workers
+ * Free plan, which allows 50 of each (a `db.batch()` is one query, and a
+ * `sendBatch` call is one fetch of up to 100 messages). The worst-case test in
+ * daily.test.ts measures the real totals at the maximum caps.
  *
  * | step              | D1 | fetches |
  * | ----------------- | -- | ------- |
+ * | settings          | 1  | 0       |
  * | overdue           | 2  | 0       |
  * | exchange rates    | 2  | 1       |
  * | quote expiry      | 1  | 0       |
- * | quote reminders   | 4  | 10      |
- * | lead digest       | 5  | 1       |
- * | lead push         | 4  | 5       |
- * | invoice reminders | 6  | 20      |
- * | recurring         | 22 | 2       |
- * | total             | 46 | 39      |
+ * | quote reminders   | 3  | 0       |
+ * | lead digest       | 2  | 0       |
+ * | lead push         | 3  | 0       |
+ * | invoice reminders | 4  | 0       |
+ * | recurring         | 2  | 0       |
+ * | queue             | 0  | 16      |
+ * | total             | 20 | 17      |
  */
 async function executeDailyJobs(
   env: DailyEnv,
@@ -87,12 +111,6 @@ async function executeDailyJobs(
   fetcher?: typeof fetch,
 ): Promise<DailyJobResult> {
   const db = createDb(env.DB)
-  const email = {
-    apiKey: env.RESEND_API_KEY,
-    from: env.EMAIL_FROM,
-    origin: env.APP_ORIGIN,
-    fetcher,
-  }
   const failures: { step: string; error: unknown }[] = []
   const limits = dailyLimits(env)
 
@@ -141,60 +159,58 @@ async function executeDailyJobs(
   )
   console.log(`daily: expired ${quotesExpired} quotes`)
 
-  const quoteReminders = await step(
-    'quote reminders',
-    { sent: 0, failed: 0 },
-    () => sendQuoteReminders(db, email, now, limits.quoteReminders),
-  )
-  console.log(
-    `daily: sent ${quoteReminders.sent} quote reminders, ${quoteReminders.failed} failed`,
-  )
+  const messages: JobMessage[] = []
 
-  const leadDigest = await step(
-    'lead digest',
-    { sent: false, reason: 'failed' } as LeadDigestResult,
-    () => sendLeadDigest(db, email, now),
+  messages.push(
+    ...(await step('quote reminders', [], () =>
+      queueQuoteReminders(db, now, limits.quoteReminders),
+    )),
   )
-  console.log(
-    `daily: lead digest ${leadDigest.sent ? 'sent' : `skipped (${leadDigest.reason})`}`,
+  messages.push(
+    ...(await step('lead digest', [], () => queueLeadDigest(db, now))),
   )
-
-  const leadPush = await step(
-    'lead push',
-    { sent: 0, failed: 0, removed: 0 } as LeadPushResult,
-    () =>
-      sendLeadPush(
+  messages.push(
+    ...(await step('lead push', [], async () => {
+      const { messages: pushes, skipped } = await queueLeadPush(
         db,
         {
           vapidPublicKey: env.VAPID_PUBLIC_KEY,
           vapidPrivateKey: env.VAPID_PRIVATE_KEY,
-          origin: env.APP_ORIGIN,
-          fetcher,
         },
         now,
         limits.pushDevices,
-      ),
+      )
+      if (skipped) console.log(`daily: lead push skipped (${skipped})`)
+      return pushes
+    })),
   )
-  console.log(
-    `daily: lead push sent ${leadPush.sent}, ${leadPush.failed} failed, ${leadPush.removed} removed${leadPush.skipped ? ` (skipped: ${leadPush.skipped})` : ''}`,
+  messages.push(
+    ...(await step('invoice reminders', [], () =>
+      queueDueReminders(db, now, limits.invoiceReminders),
+    )),
+  )
+  messages.push(
+    ...(await step('recurring invoices', [], () =>
+      queueRecurringRuns(db, now, limits.recurring),
+    )),
   )
 
-  const reminders = await step(
-    'invoice reminders',
-    { sent: 0, failed: 0 },
-    () => sendDueReminders(db, email, now, limits.invoiceReminders),
-  )
+  const queued = Object.fromEntries(
+    JOB_TYPES.map((type) => [type, 0]),
+  ) as Record<JobType, number>
+  await step('queue', undefined, async () => {
+    const result = await enqueue(env.JOBS, messages)
+    for (const message of result.queued) queued[message.type]++
+    const failed = result.failed.flatMap((chunk) => chunk.messages)
+    if (failed.length > 0) {
+      await releaseLogRows(db, failed)
+      throw new Error(`${failed.length} messages could not be queued`, {
+        cause: result.failed[0].error,
+      })
+    }
+  })
   console.log(
-    `daily: sent ${reminders.sent} reminders, ${reminders.failed} failed`,
-  )
-
-  const recurring = await step(
-    'recurring invoices',
-    { created: 0, sent: 0, failed: 0 },
-    () => runRecurringSchedules(db, email, now, limits.recurring),
-  )
-  console.log(
-    `daily: created ${recurring.created} recurring invoices, sent ${recurring.sent}, ${recurring.failed} failed`,
+    `daily: queued ${JOB_TYPES.map((type) => `${queued[type]} ${type}`).join(', ')}`,
   )
 
   if (failures.length === 1) throw failures[0].error
@@ -205,19 +221,7 @@ async function executeDailyJobs(
     )
   }
 
-  return {
-    markedOverdue,
-    quotesExpired,
-    quoteRemindersSent: quoteReminders.sent,
-    leadDigestSent: leadDigest.sent,
-    leadPushSent: leadPush.sent,
-    leadPushRemoved: leadPush.removed,
-    remindersSent: reminders.sent,
-    remindersFailed: reminders.failed,
-    recurringCreated: recurring.created,
-    recurringSent: recurring.sent,
-    recurringFailed: recurring.failed,
-  }
+  return { markedOverdue, quotesExpired, queued }
 }
 
 /**

@@ -4,6 +4,7 @@ import type { Db } from '#/db'
 import { schema } from '#/db'
 import { createId } from '#/lib/id'
 import type { ServiceData, ServiceStatusFilter } from '#/lib/services'
+import { bumpCatalogueVersion } from './catalogue-version'
 
 const {
   services,
@@ -55,7 +56,7 @@ export type CategoryRow = { id: string; name: string }
 export type SaveServiceResult =
   { ok: true; id: string } | { ok: false; errors: Record<string, string> }
 
-const order = [asc(services.sortOrder), asc(services.id)]
+export const order = [asc(services.sortOrder), asc(services.id)]
 
 const batch = (db: Db, statements: BatchItem<'sqlite'>[]) =>
   db.batch(statements as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]])
@@ -67,50 +68,21 @@ export async function listCategories(db: Db): Promise<CategoryRow[]> {
     .orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.id))
 }
 
-export async function listServices(
-  db: Db,
-  status: ServiceStatusFilter,
-): Promise<ServiceRow[]> {
-  const rows = await db
-    .select()
-    .from(services)
-    .where(
-      status === 'all' ? undefined : eq(services.active, status === 'active'),
-    )
-    .orderBy(...order)
-  if (rows.length === 0) return []
+type ServiceTables = {
+  categories: CategoryRow[]
+  options: (typeof serviceOptions.$inferSelect)[]
+  groups: (typeof serviceOptionGroups.$inferSelect)[]
+  dependencies: (typeof serviceDependencies.$inferSelect)[]
+  names: { id: string; name: string }[]
+}
 
-  const ids = rows.map((r) => r.id)
-  const [categories, options, groups, dependencies, allNames] =
-    await Promise.all([
-      listCategories(db),
-      db
-        .select()
-        .from(serviceOptions)
-        .where(
-          and(
-            inArray(serviceOptions.serviceId, ids),
-            eq(serviceOptions.active, true),
-          ),
-        )
-        .orderBy(sql`${serviceOptions}.rowid`),
-      db
-        .select()
-        .from(serviceOptionGroups)
-        .where(inArray(serviceOptionGroups.serviceId, ids))
-        .orderBy(
-          asc(serviceOptionGroups.sortOrder),
-          asc(serviceOptionGroups.id),
-        ),
-      db
-        .select()
-        .from(serviceDependencies)
-        .where(inArray(serviceDependencies.serviceId, ids))
-        .orderBy(sql`${serviceDependencies}.rowid`),
-      db.select({ id: services.id, name: services.name }).from(services),
-    ])
+/** Joins the service rows to their categories, options, groups and requirements. */
+export function assembleServices(
+  rows: (typeof services.$inferSelect)[],
+  { categories, options, groups, dependencies, names }: ServiceTables,
+): ServiceRow[] {
   const categoryName = new Map(categories.map((c) => [c.id, c.name]))
-  const serviceName = new Map(allNames.map((s) => [s.id, s.name]))
+  const serviceName = new Map(names.map((s) => [s.id, s.name]))
 
   return rows.map((row) => ({
     id: row.id,
@@ -159,6 +131,53 @@ export async function listServices(
         modifierValue: o.modifierValue,
       })),
   }))
+}
+
+export async function listServices(
+  db: Db,
+  status: ServiceStatusFilter,
+): Promise<ServiceRow[]> {
+  const rows = await db
+    .select()
+    .from(services)
+    .where(
+      status === 'all' ? undefined : eq(services.active, status === 'active'),
+    )
+    .orderBy(...order)
+  if (rows.length === 0) return []
+
+  const ids = rows.map((r) => r.id)
+  const [categories, options, groups, dependencies, names] = await Promise.all([
+    listCategories(db),
+    db
+      .select()
+      .from(serviceOptions)
+      .where(
+        and(
+          inArray(serviceOptions.serviceId, ids),
+          eq(serviceOptions.active, true),
+        ),
+      )
+      .orderBy(sql`${serviceOptions}.rowid`),
+    db
+      .select()
+      .from(serviceOptionGroups)
+      .where(inArray(serviceOptionGroups.serviceId, ids))
+      .orderBy(asc(serviceOptionGroups.sortOrder), asc(serviceOptionGroups.id)),
+    db
+      .select()
+      .from(serviceDependencies)
+      .where(inArray(serviceDependencies.serviceId, ids))
+      .orderBy(sql`${serviceDependencies}.rowid`),
+    db.select({ id: services.id, name: services.name }).from(services),
+  ])
+  return assembleServices(rows, {
+    categories,
+    options,
+    groups,
+    dependencies,
+    names,
+  })
 }
 
 /**
@@ -230,7 +249,10 @@ export async function setServiceDependencies(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const error = await checkDependencies(db, serviceId, requiredIds)
   if (error) return { ok: false, error }
-  await batch(db, dependencyStatements(db, serviceId, requiredIds))
+  await batch(db, [
+    ...dependencyStatements(db, serviceId, requiredIds),
+    bumpCatalogueVersion(db),
+  ])
   return { ok: true }
 }
 
@@ -387,6 +409,7 @@ export async function saveService(
         ]
       : []),
     ...dependencyStatements(db, serviceId, data.requires),
+    bumpCatalogueVersion(db),
   ])
   return { ok: true, id: serviceId }
 }
@@ -456,16 +479,24 @@ export async function saveCategories(
             .values({ name: c.name, sortOrder: index }),
     ),
   ]
-  if (statements.length > 0) await batch(db, statements)
+  if (statements.length > 0) {
+    await batch(db, [...statements, bumpCatalogueVersion(db)])
+  }
   return { ok: true }
 }
 
 export async function setServiceActive(db: Db, id: string, active: boolean) {
-  const updated = await db
-    .update(services)
-    .set({ active })
-    .where(eq(services.id, id))
-    .returning({ id: services.id })
+  const [updated] = await db.batch([
+    db
+      .update(services)
+      .set({ active })
+      .where(eq(services.id, id))
+      .returning({ id: services.id }),
+    bumpCatalogueVersion(
+      db,
+      sql`exists (select 1 from ${services} where ${services.id} = ${id})`,
+    ),
+  ])
   return updated.length > 0
 }
 
@@ -496,11 +527,11 @@ export async function reorderServices(
   const queue = [...ids]
   const next = all.map((s) => (moving.has(s.id) ? queue.shift()! : s.id))
 
-  await batch(
-    db,
-    next.map((id, index) =>
+  await batch(db, [
+    ...next.map((id, index) =>
       db.update(services).set({ sortOrder: index }).where(eq(services.id, id)),
     ),
-  )
+    bumpCatalogueVersion(db),
+  ])
   return { ok: true }
 }

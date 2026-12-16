@@ -18,7 +18,7 @@ import {
   type ChosenService,
   type Evaluation,
 } from '#/lib/calculator'
-import { createId } from '@paralleldrive/cuid2'
+import { createId } from '#/lib/id'
 import { moneyIn } from '#/lib/currencies'
 
 export const SCRATCH = 'scratch'

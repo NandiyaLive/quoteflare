@@ -1,12 +1,17 @@
 import { localToday } from '#/lib/leads'
 import { and, asc, eq, gte, isNull, lte, not, sql, type SQL } from 'drizzle-orm'
-import { render } from '@react-email/render'
 import type { Db } from '#/db'
 import { schema } from '#/db'
 import { displayOf, moneyIn, moneyWithBase } from '#/lib/currencies'
-import { QuoteEmail, type QuoteEmailProps } from '#/emails/quote-email'
+import {
+  QuoteEmail,
+  quoteEmailText,
+  type QuoteEmailProps,
+} from '#/emails/quote-email'
+import { renderEmailHtml } from '#/emails/render'
 import { createId, createPublicToken } from '#/lib/id'
-import { sendEmail, type EmailMessage, type SendEmailResult } from './email'
+import type { JobMessage } from '#/jobs/messages'
+import { sendEmail, type EmailMessage } from './email'
 import { z } from 'zod'
 import { addDays } from '#/lib/invoices'
 import { formatLongDate } from '#/lib/format'
@@ -22,27 +27,27 @@ export type QuoteEmailDeps = {
   fetcher?: typeof fetch
 }
 
-async function build(
+export async function buildQuoteEmail(
   props: QuoteEmailProps,
 ): Promise<Pick<EmailMessage, 'html' | 'text'>> {
-  const element = <QuoteEmail {...props} />
-  const [html, text] = await Promise.all([
-    render(element),
-    render(element, { plainText: true }),
-  ])
-  return { html, text }
+  return {
+    html: renderEmailHtml(<QuoteEmail {...props} />),
+    text: quoteEmailText(props),
+  }
 }
+
+type QuoteEmailType =
+  | 'quote_confirmation'
+  | 'quote_notification'
+  | 'quote_link'
+  | 'quote_response'
+  | 'quote_reminder'
 
 async function deliver(
   db: Db,
   deps: QuoteEmailDeps,
   quoteId: string,
-  type:
-    | 'quote_confirmation'
-    | 'quote_notification'
-    | 'quote_link'
-    | 'quote_response'
-    | 'quote_reminder',
+  type: QuoteEmailType,
   message: EmailMessage,
 ): Promise<boolean> {
   const logId = createId()
@@ -65,36 +70,61 @@ async function deliver(
   return sent.ok
 }
 
+/** True when a log row of this type for the quote did not fail. */
+async function alreadyDelivered(
+  db: Db,
+  quoteId: string,
+  type: QuoteEmailType,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: emailLog.id })
+    .from(emailLog)
+    .where(
+      and(
+        eq(emailLog.quoteId, quoteId),
+        eq(emailLog.type, type),
+        not(eq(emailLog.status, 'failed')),
+      ),
+    )
+    .limit(1)
+  return rows.length > 0
+}
+
 /**
- * Emails the visitor a copy of their request and the business a notice with a
- * link to the admin page. It never throws: the quote is already saved, so a
- * failed send is recorded in the email log and nothing else.
+ * The consumer of a `quote-submitted` message. It emails the visitor a copy of
+ * their request and the business a notice with a link to the admin page. An
+ * email whose log row did not fail is skipped, so a message delivered twice
+ * sends each email once, and a retry sends only the one that failed.
+ *
+ * The quote is already saved, so a failed send is recorded in the email log.
+ * It then throws, after trying both emails, so the queue retries the message.
  */
 export async function sendQuoteEmails(
   db: Db,
   deps: QuoteEmailDeps,
   quoteId: string,
 ): Promise<void> {
-  try {
-    const quote = await getQuote(db, quoteId)
-    const settings = await db.query.settings.findFirst()
-    if (!quote || !settings) return
+  const quote = await getQuote(db, quoteId)
+  const settings = await db.query.settings.findFirst()
+  if (!quote || !settings) return
 
-    const label = quote.number ?? 'Quote request'
-    const lines = (quote.breakdown?.lines ?? []).map((line) => ({
-      description: line.name,
-      quantity: line.quantity,
-      amount: moneyIn(quote.currency, displayOf(quote))(line.amount),
-    }))
-    const total = moneyWithBase(quote.currency, displayOf(quote))(quote.total)
-    const businessName = settings.businessName
+  const label = quote.number ?? 'Quote request'
+  const lines = (quote.breakdown?.lines ?? []).map((line) => ({
+    description: line.name,
+    quantity: line.quantity,
+    amount: moneyIn(quote.currency, displayOf(quote))(line.amount),
+  }))
+  const total = moneyWithBase(quote.currency, displayOf(quote))(quote.total)
+  const businessName = settings.businessName
+  let failed = 0
 
-    await deliver(db, deps, quote.id, 'quote_confirmation', {
+  if (!(await alreadyDelivered(db, quote.id, 'quote_confirmation'))) {
+    const ok = await deliver(db, deps, quote.id, 'quote_confirmation', {
       from: deps.from,
       to: quote.contactEmail,
       replyTo: settings.replyToEmail || settings.email || undefined,
       subject: `We received your quote request ${label}`,
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName,
         heading: label,
         intro: `Thanks, ${quote.contactName}. ${businessName} received your request and will reply by email.\n\nThis estimate may change when we review it.`,
@@ -103,10 +133,15 @@ export async function sendQuoteEmails(
         preview: `We received your quote request ${label}`,
       })),
     })
+    if (!ok) failed++
+  }
 
-    const notifyTo = settings.email.trim()
-    if (!notifyTo) return
-    await deliver(db, deps, quote.id, 'quote_notification', {
+  const notifyTo = settings.email.trim()
+  if (
+    notifyTo &&
+    !(await alreadyDelivered(db, quote.id, 'quote_notification'))
+  ) {
+    const ok = await deliver(db, deps, quote.id, 'quote_notification', {
       from: deps.from,
       to: notifyTo,
       replyTo: quote.contactEmail,
@@ -114,7 +149,7 @@ export async function sendQuoteEmails(
         /\s+/g,
         ' ',
       ),
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName,
         heading: label,
         intro: `${quote.contactName} (${quote.contactEmail}) sent a quote request.${quote.message ? `\n\n${quote.message}` : ''}`,
@@ -125,8 +160,11 @@ export async function sendQuoteEmails(
         preview: `New quote request ${label}`,
       })),
     })
-  } catch (error) {
-    console.error('quote email failed', error)
+    if (!ok) failed++
+  }
+
+  if (failed > 0) {
+    throw new Error(`${failed} quote email(s) were not sent for ${quote.id}.`)
   }
 }
 
@@ -202,7 +240,7 @@ export async function sendQuoteToClient(
     to,
     replyTo: settings.replyToEmail || settings.email || undefined,
     subject: `Your quote ${label} from ${businessName}`.replace(/\s+/g, ' '),
-    ...(await build({
+    ...(await buildQuoteEmail({
       businessName,
       heading: label,
       intro: `Hi ${quote.contactName}, your quote is ready. It is valid until ${formatLongDate(validUntil)}. You can accept or decline it online.`,
@@ -262,7 +300,7 @@ export async function sendQuoteResponseEmail(
         /\s+/g,
         ' ',
       ),
-      ...(await build({
+      ...(await buildQuoteEmail({
         businessName: settings.businessName,
         heading: `${label} ${verb}`,
         intro: `${quote.contactName} (${quote.contactEmail}) ${verb} the quote.`,
@@ -279,25 +317,23 @@ export async function sendQuoteResponseEmail(
 }
 
 export const QUOTE_REMINDER_DAYS = 3
-export const MAX_QUOTE_REMINDERS_PER_RUN = 10
 
 /**
- * Reminds clients whose sent quote lapses within `QUOTE_REMINDER_DAYS`. Each
- * sending of a quote gets one reminder: a log row that is not `failed` and is
- * newer than the quote's `sent_at` blocks another, even a `pending` one from
- * an interrupted run. Quotes whose reminder failed before go after the rest,
- * so failures that keep failing cannot take every slot of the run.
- *
- * The cron has a fixed D1 budget, so writes go in two batches around the sends.
+ * Picks the sent quotes that lapse within `QUOTE_REMINDER_DAYS` and writes a
+ * `pending` log row for each, in one batch. It returns one queue message per
+ * row. Each sending of a quote gets one reminder: a log row that is not
+ * `failed` and is newer than the quote's `sent_at` blocks another, even a
+ * `pending` one from an interrupted run. Quotes whose reminder failed before go
+ * after the rest, so failures that keep failing cannot take every slot of the
+ * run.
  */
-export async function sendQuoteReminders(
+export async function queueQuoteReminders(
   db: Db,
-  deps: QuoteEmailDeps,
   now: Date,
-  limit = MAX_QUOTE_REMINDERS_PER_RUN,
-): Promise<{ sent: number; failed: number }> {
+  limit: number,
+): Promise<JobMessage[]> {
   const settings = await db.query.settings.findFirst()
-  if (!settings?.sendReminders) return { sent: 0, failed: 0 }
+  if (!settings?.sendReminders) return []
 
   const { quotes } = schema
   const today = localToday(now, settings.timeZone)
@@ -305,7 +341,12 @@ export async function sendQuoteReminders(
     sql`exists (select 1 from ${emailLog} where ${emailLog.quoteId} = ${quotes.id} and ${emailLog.type} = 'quote_reminder' and ${status} and ${emailLog.createdAt} >= ${quotes.sentAt})`
   const failedBefore = reminderSince(sql`${emailLog.status} = 'failed'`)
   const candidates = await db
-    .select()
+    .select({
+      id: quotes.id,
+      contactEmail: quotes.contactEmail,
+      publicToken: quotes.publicToken,
+      sentAt: quotes.sentAt,
+    })
     .from(quotes)
     .where(
       and(
@@ -325,7 +366,7 @@ export async function sendQuoteReminders(
     )
     .slice(0, limit)
     .map((entry) => ({ ...entry, logId: createId() }))
-  if (due.length === 0) return { sent: 0, failed: 0 }
+  if (due.length === 0) return []
 
   await batch(
     db,
@@ -339,58 +380,80 @@ export async function sendQuoteReminders(
       }),
     ),
   )
+  return due.map(({ logId }) => ({ type: 'quote-reminder', logId }))
+}
 
-  const outcomes: {
-    logId: string
-    quoteId: string
-    result: SendEmailResult
-  }[] = []
-  for (const { quote, to, logId } of due) {
+/**
+ * The consumer of a `quote-reminder` message. It sends the email its log row
+ * stands for, with the row's ID as Resend's idempotency key, and does nothing
+ * when the row is already `sent`. It marks the row `failed` and throws when
+ * anything goes wrong, so the queue retries the message.
+ */
+export async function sendQuoteReminder(
+  db: Db,
+  deps: QuoteEmailDeps,
+  logId: string,
+): Promise<'sent' | 'skipped'> {
+  const log = (
+    await db.select().from(emailLog).where(eq(emailLog.id, logId)).limit(1)
+  )[0]
+  if (!log?.quoteId || log.type !== 'quote_reminder' || log.status === 'sent') {
+    return 'skipped'
+  }
+  const quoteId = log.quoteId
+  const fail = (error: string) =>
+    db
+      .update(emailLog)
+      .set({ status: 'failed', error })
+      .where(eq(emailLog.id, logId))
+
+  try {
+    const settings = await db.query.settings.findFirst()
+    const quote = await getQuote(db, quoteId)
+    if (!settings?.sendReminders || !quote?.publicToken) {
+      await fail('Skipped: reminders are off or the quote has no link.')
+      return 'skipped'
+    }
+    if (quote.status !== 'sent') {
+      await fail(`Skipped: the quote is ${quote.status}.`)
+      return 'skipped'
+    }
     const label = quote.number ?? 'Quote'
     const validUntil = formatLongDate(quote.validUntil)
-    const message: EmailMessage = {
-      from: deps.from,
-      to,
-      replyTo: settings.replyToEmail || settings.email || undefined,
-      subject: `Reminder: quote ${label} is valid until ${validUntil}`,
-      ...(await build({
-        businessName: settings.businessName,
-        heading: label,
-        intro: `Hi ${quote.contactName}, your quote from ${settings.businessName} is valid until ${validUntil}. You can accept or decline it online.`,
-        lines: [],
-        total: moneyWithBase(quote.currency, displayOf(quote))(quote.total),
-        buttonLabel: 'View the quote',
-        url: `${deps.origin}/q/${quote.publicToken}`,
-        preview: `Quote ${label} is valid until ${validUntil}`,
-      })),
-    }
-    outcomes.push({
+    const result = await sendEmail(
+      deps.apiKey,
+      {
+        from: deps.from,
+        to: log.toAddress,
+        replyTo: settings.replyToEmail || settings.email || undefined,
+        subject: `Reminder: quote ${label} is valid until ${validUntil}`,
+        ...(await buildQuoteEmail({
+          businessName: settings.businessName,
+          heading: label,
+          intro: `Hi ${quote.contactName}, your quote from ${settings.businessName} is valid until ${validUntil}. You can accept or decline it online.`,
+          lines: [],
+          total: moneyWithBase(quote.currency, displayOf(quote))(quote.total),
+          buttonLabel: 'View the quote',
+          url: `${deps.origin}/q/${quote.publicToken}`,
+          preview: `Quote ${label} is valid until ${validUntil}`,
+        })),
+      },
       logId,
-      quoteId: quote.id,
-      result: await sendEmail(deps.apiKey, message, logId, deps.fetcher),
-    })
+      deps.fetcher,
+    )
+    if (!result.ok) throw new Error(result.error)
+    await batch(db, [
+      db
+        .update(emailLog)
+        .set({ status: 'sent', providerId: result.id, error: null })
+        .where(eq(emailLog.id, logId)),
+      logQuoteEvent(db, quoteId, 'reminded'),
+    ])
+    return 'sent'
+  } catch (error) {
+    await fail(error instanceof Error ? error.message : String(error)).catch(
+      () => undefined,
+    )
+    throw error
   }
-
-  await batch(
-    db,
-    outcomes.flatMap(({ logId, quoteId, result }) =>
-      result.ok
-        ? [
-            db
-              .update(emailLog)
-              .set({ status: 'sent', providerId: result.id })
-              .where(eq(emailLog.id, logId)),
-            logQuoteEvent(db, quoteId, 'reminded'),
-          ]
-        : [
-            db
-              .update(emailLog)
-              .set({ status: 'failed', error: result.error })
-              .where(eq(emailLog.id, logId)),
-          ],
-    ),
-  )
-
-  const sent = outcomes.filter((o) => o.result.ok).length
-  return { sent, failed: outcomes.length - sent }
 }

@@ -61,6 +61,18 @@ type Options = {
   getKey?: JWTVerifyGetKey
 }
 
+/** The SDK handler for one request. It builds a server for the caller each time. */
+export const createQuoteflareHandler = (
+  options: Parameters<typeof createQuoteflareMcp>[0],
+) =>
+  createMcpHandler(() => createQuoteflareMcp(options), {
+    maxRequestBodySize: MCP_MAX_BODY_BYTES,
+    // Nothing here publishes change events, so hold no stream open.
+    maxSubscriptions: 0,
+    // The message only. Request headers carry the key or token.
+    onerror: (error) => console.warn('mcp request error', error.message),
+  })
+
 type Authenticate = (db: Db) => Promise<McpCaller | Response>
 
 /**
@@ -82,23 +94,13 @@ async function serveMcp(
   const caller = await authenticate(db)
   if (caller instanceof Response) return caller
 
-  const handler = createMcpHandler(
-    () =>
-      createQuoteflareMcp({
-        db,
-        caller,
-        origin: app?.origin ?? new URL(request.url).origin,
-        fetcher,
-        now,
-      }),
-    {
-      maxRequestBodySize: MCP_MAX_BODY_BYTES,
-      // Nothing here publishes change events, so hold no stream open.
-      maxSubscriptions: 0,
-      // The message only. Request headers carry the key or token.
-      onerror: (error) => console.warn('mcp request error', error.message),
-    },
-  )
+  const handler = createQuoteflareHandler({
+    db,
+    caller,
+    origin: app?.origin ?? new URL(request.url).origin,
+    fetcher,
+    now,
+  })
   const response = await handler.fetch(request)
   const uncached = new Response(response.body, response)
   uncached.headers.set('Cache-Control', 'no-store')

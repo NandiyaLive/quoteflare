@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `catalogue_version` integer DEFAULT 0 NOT NULL;

@@ -15,7 +15,7 @@ const TOKEN = 'Takes the secret link token.'
 const PUSH = "Needs a subscription made by that device's browser."
 
 const COVERAGE: Record<string, Coverage> = {
-  getAdminIdentity: { tools: ['whoami'] },
+  getAdminShell: { tools: ['whoami'] },
   getOverview: { tools: ['get_overview'] },
 
   getClients: { tools: ['list_clients'] },
@@ -106,14 +106,11 @@ const COVERAGE: Record<string, Coverage> = {
 
   getApprovals: { tools: ['list_approvals'] },
   getApprovalDetail: { tools: ['get_approval'] },
-  getPendingApprovalCount: { tools: ['list_approvals'] },
   approveApprovalAction: { without: 'Approval has to come from the owner.' },
   rejectApprovalAction: { without: 'Approval has to come from the owner.' },
 
   // Settings, including the logo, stay in the admin.
   getSettings: { without: SETTINGS },
-  getBranding: { without: SETTINGS },
-  getTimeZone: { tools: ['get_defaults'] },
   getInvoiceEmailTemplate: { without: SETTINGS },
   previewInvoiceEmail: { without: SETTINGS },
   updateSettings: { without: SETTINGS },

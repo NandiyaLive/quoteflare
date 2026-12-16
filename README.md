@@ -77,7 +77,7 @@ The `.dev.vars.example` file uses Cloudflare's always-pass Turnstile test secret
 
 ### One click
 
-The button above copies the repository to your GitHub account, creates the D1 database, and deploys the Worker. The Worker has no public URL until you add your domain in step 2, because `wrangler.toml` turns off `workers.dev`. The button asks for the secrets listed in `.dev.vars.example`. Afterwards:
+The button above copies the repository to your GitHub account, creates the D1 database and the `quoteflare-jobs` queue, and deploys the Worker. Cloudflare's docs list Queues among the resources the button provisions, but they do not say whether it also creates the dead letter queue `quoteflare-jobs-dlq`. If the deploy fails on it, run `bunx wrangler queues create quoteflare-jobs-dlq` and deploy again. The Worker has no public URL until you add your domain in step 2, because `wrangler.toml` turns off `workers.dev`. The button asks for the secrets listed in `.dev.vars.example`. Afterwards:
 
 1. Run `bunx wrangler d1 migrations apply DB --remote` from a clone of your copy.
 2. In the Worker's Settings > Variables and Secrets, add the vars `ACCESS_TEAM_DOMAIN`, `TURNSTILE_SITE_KEY`, `EMAIL_FROM`, `APP_ORIGIN` and `ALLOWED_ORIGINS`. In Settings > Builds, change the deploy command to `bunx wrangler deploy --keep-vars`, or every git deploy erases them. Then add your domain to `routes` in `wrangler.toml` and push.
@@ -88,7 +88,7 @@ Until step 3 is done, `/admin` rejects every request.
 ### By hand
 
 1. Sign in with `bunx wrangler login`.
-2. Create the D1 database, then copy `wrangler.toml` to `wrangler.production.toml` and put the database ID in it. Git ignores that file, so your domain and IDs stay out of the repository.
+2. Create the D1 database and the two queues (`bunx wrangler queues create quoteflare-jobs` and `bunx wrangler queues create quoteflare-jobs-dlq`), then copy `wrangler.toml` to `wrangler.production.toml` and put the database ID in it. Git ignores that file, so your domain and IDs stay out of the repository.
 3. Add a `[vars]` block with `ACCESS_TEAM_DOMAIN`, `TURNSTILE_SITE_KEY`, `EMAIL_FROM`, `APP_ORIGIN` and `ALLOWED_ORIGINS`, and set the route, in `wrangler.production.toml`.
 4. Apply migrations with `bun run db:migrate:remote`.
 5. Set the secrets `ACCESS_AUD`, `TURNSTILE_SECRET`, `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET` with `bunx wrangler secret put <name>`. `ACCESS_MCP_AUD` is optional and turns on `/mcp` for OAuth clients.
@@ -105,7 +105,7 @@ src/
   components/ Shared UI
   db/         Drizzle schema, seed data and tests
   emails/     React Email templates
-  jobs/       Daily cron: overdue marking, reminders and recurring invoices
+  jobs/       Daily cron and the queue consumers: overdue marking, reminders, recurring invoices and quote emails
   lib/        Shared helpers
   routes/     File-based routes: calculator, /admin, /i/<token>
   server/     Server-only code and server functions

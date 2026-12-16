@@ -1,5 +1,5 @@
-import type { LeadPlatform } from '#/db/schema'
-import { leadPlatforms } from '#/db/schema'
+import type { LeadPlatform } from '#/lib/enums'
+import { leadPlatforms } from '#/lib/enums'
 
 export const LEAD_STATS_PERIODS = [30, 90, 365] as const
 export type LeadStatsPeriod = (typeof LEAD_STATS_PERIODS)[number]

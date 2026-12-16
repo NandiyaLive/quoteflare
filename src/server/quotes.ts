@@ -175,7 +175,7 @@ export const quoteBusiness = (row: BusinessRow | undefined) => ({
   phone: row?.phone ?? '',
   address: row?.address ?? '',
   signerName: row?.signerName ?? '',
-  hasLogo: Boolean(row?.logoKey),
+  logoKey: row?.logoKey ?? null,
 })
 
 export async function loadQuoteEditorContext(db: Db) {
@@ -760,7 +760,7 @@ async function toPublicQuote(
     phone: sections.businessPhone ? business.phone : '',
     address: sections.businessAddress ? business.address : '',
     signerName: sections.signature ? business.signerName : '',
-    hasLogo: sections.logo && business.hasLogo,
+    logoKey: sections.logo ? business.logoKey : null,
   }
   return {
     quote: {

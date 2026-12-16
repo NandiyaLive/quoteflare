@@ -8,7 +8,6 @@ import { requireAdmin } from './admin-middleware'
 import { mcpCallerName } from './mcp-writes'
 import {
   approveApproval,
-  countPendingApprovals,
   getApproval,
   listApprovals,
   rejectApproval,
@@ -74,10 +73,6 @@ export const getApprovalDetail = createServerFn()
     const row = await getApproval(createDb(env.DB), data, new Date())
     return row ? forAdmin(row) : null
   })
-
-export const getPendingApprovalCount = createServerFn()
-  .middleware([requireAdmin])
-  .handler(() => countPendingApprovals(createDb(env.DB), new Date()))
 
 export const approveApprovalAction = createServerFn({ method: 'POST' })
   .validator((input: unknown) => approvalIdSchema.parse(input))

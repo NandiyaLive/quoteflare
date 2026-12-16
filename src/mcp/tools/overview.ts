@@ -42,7 +42,7 @@ export const overviewTools = [
     inputSchema: noInput,
     run: async ({ db, caller, urls, now }) => {
       const today = await loadToday(db, now())
-      const overview = await loadOverview(db, today, now())
+      const overview = await loadOverview(db, now())
       const { currency } = overview
       const can = (area: ApiArea) =>
         hasPermission(caller.permissions, area, 'read')
@@ -108,11 +108,13 @@ export const overviewTools = [
     description:
       'The business currency, the other approved currencies with their exchange rates (units per 1 of the business currency), the default tax rate, the payment term in days, and the IANA time zone the owner works in. Calendar dates, such as due dates, are days in that zone. Timestamps in results stay in UTC.',
     needs: { all: [] },
-    // Fetches fresh exchange rates when the stored ones are over a day old.
     annotations: { ...READ_ONLY, openWorldHint: true },
     inputSchema: noInput,
-    run: async ({ db, urls, fetcher }) => {
-      const defaults = await loadInvoiceDefaults(db, fetcher)
+    run: async ({ db, urls }) => {
+      // Stored rates only. The daily job refreshes them.
+      const defaults = await loadInvoiceDefaults(db, undefined, {
+        refresh: false,
+      })
       return {
         currency: defaults.currency,
         approvedCurrencies: defaults.approvedCurrencies,

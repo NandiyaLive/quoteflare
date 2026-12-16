@@ -1,5 +1,5 @@
-import { createRemoteJWKSet, jwtVerify } from 'jose'
-import type { JWTVerifyGetKey } from 'jose'
+import { createLocalJWKSet, createRemoteJWKSet, jwtVerify } from 'jose'
+import type { JSONWebKeySet, JWTVerifyGetKey } from 'jose'
 
 export const ACCESS_JWT_HEADER = 'Cf-Access-Jwt-Assertion'
 export const ACCESS_JWT_COOKIE = 'CF_Authorization'
@@ -25,6 +25,113 @@ function keySetFor(teamDomain: string): JWTVerifyGetKey {
     keySets.set(teamDomain, keys)
   }
   return keys
+}
+
+export const CERTS_CACHE_SECONDS = 3600
+/** The least time between two fetches that a key id missing from the stored set can cause. */
+const CERTS_COOLDOWN_MS = 30_000
+
+/** The part of the Cache API the key store uses, so tests can pass a fake. */
+export type CertsCache = Pick<Cache, 'match' | 'put'>
+
+type StoredKeys = { jwks: JSONWebKeySet; getKey: JWTVerifyGetKey; at: number }
+const stored = new Map<string, StoredKeys>()
+const lastFetch = new Map<string, number>()
+
+const defaultCertsCache = (): CertsCache | undefined =>
+  typeof caches === 'undefined'
+    ? undefined
+    : (caches as unknown as { default: Cache }).default
+
+const hasKey = (jwks: JSONWebKeySet, kid: unknown) =>
+  typeof kid === 'string' && jwks.keys.some((key) => key.kid === kid)
+
+/** Forgets what this isolate holds. For tests. */
+export function resetAccessKeys() {
+  stored.clear()
+  lastFetch.clear()
+  keySets.clear()
+}
+
+/**
+ * Looks up Access's signing keys for a token. A new isolate would fetch the
+ * certs before it could check its first token, so the keys are kept in the
+ * Cache API for an hour. A key id the stored set does not have (Access rotated
+ * its keys) causes one refetch, at most once every 30 seconds. If the fetch
+ * fails, `createRemoteJWKSet` is the fallback.
+ */
+export function accessKeysFor(
+  teamDomain: string,
+  options: {
+    cache?: CertsCache
+    fetcher?: typeof fetch
+    now?: () => number
+  } = {},
+): JWTVerifyGetKey {
+  const now = options.now ?? Date.now
+  const fetcher = options.fetcher ?? fetch
+  const certsUrl = `https://${teamDomain}/cdn-cgi/access/certs`
+
+  const remember = (entry: StoredKeys): StoredKeys => {
+    stored.set(teamDomain, entry)
+    return entry
+  }
+
+  return async (header, token) => {
+    const cache = options.cache ?? defaultCertsCache()
+    let entry = stored.get(teamDomain)
+    if (entry && now() - entry.at > CERTS_CACHE_SECONDS * 1000)
+      entry = undefined
+
+    if (!entry && cache) {
+      try {
+        const hit = await cache.match(new Request(certsUrl))
+        if (hit) {
+          const jwks = (await hit.json()) as JSONWebKeySet
+          entry = remember({ jwks, getKey: createLocalJWKSet(jwks), at: now() })
+        }
+      } catch {
+        entry = undefined
+      }
+    }
+
+    if (entry && hasKey(entry.jwks, header.kid))
+      return entry.getKey(header, token)
+
+    const last = lastFetch.get(teamDomain)
+    if (last === undefined || now() - last > CERTS_COOLDOWN_MS) {
+      lastFetch.set(teamDomain, now())
+      try {
+        const response = await fetcher(certsUrl)
+        if (response.ok) {
+          const body = await response.text()
+          const jwks = JSON.parse(body) as JSONWebKeySet
+          if (Array.isArray(jwks.keys)) {
+            const fresh = remember({
+              jwks,
+              getKey: createLocalJWKSet(jwks),
+              at: now(),
+            })
+            if (cache) {
+              await cache.put(
+                new Request(certsUrl),
+                new Response(body, {
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Cache-Control': `public, max-age=${CERTS_CACHE_SECONDS}`,
+                  },
+                }),
+              )
+            }
+            return fresh.getKey(header, token)
+          }
+        }
+      } catch {
+        // Fall through to the remote key set.
+      }
+    }
+    return keySetFor(teamDomain)(header, token)
+  }
 }
 
 // Access only adds the header to paths its application covers (/admin/*).
@@ -71,7 +178,7 @@ export async function verifyAccessToken(
   try {
     const { payload } = await jwtVerify(
       token,
-      getKey ?? keySetFor(config.teamDomain),
+      getKey ?? accessKeysFor(config.teamDomain),
       {
         issuer: `https://${config.teamDomain}`,
         audience: config.audience,

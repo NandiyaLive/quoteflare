@@ -11,12 +11,11 @@ import { asc, eq } from 'drizzle-orm'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
 import { addInterval, nextRunAfter } from '#/lib/recurring'
-import { runDailyJobs } from './daily'
-import {
-  MAX_SCHEDULE_CANDIDATES,
-  MAX_SCHEDULES_PER_RUN,
-  runRecurringSchedules,
-} from './recurring'
+import { queueRecurringRuns, runRecurringSchedule } from './recurring'
+import { runDay, tally } from './test-queue'
+
+// A small cap, so the cap tests need few schedules.
+const MAX_SCHEDULES_PER_RUN = 2
 
 let db: Db
 let d1: D1Database
@@ -39,6 +38,41 @@ const env = () => ({
   EMAIL_FROM: 'Invoices <invoices@example.test>',
   APP_ORIGIN: 'https://invoices.example.test',
 })
+
+type Deps = ReturnType<typeof deps>
+
+/**
+ * The cron picks the due schedules and each message runs on its own, as in the
+ * queue. A consumer that throws is counted nowhere, like a failed batch before.
+ */
+async function runRecurringSchedules(
+  db: Db,
+  deps: Deps,
+  now: Date,
+  limit = MAX_SCHEDULES_PER_RUN,
+) {
+  const result = { created: 0, sent: 0, failed: 0 }
+  const messages = await queueRecurringRuns(db, now, limit)
+  for (const message of messages) {
+    if (message.type !== 'recurring-run') continue
+    try {
+      const outcome = await runRecurringSchedule(
+        db,
+        deps,
+        message.scheduleId,
+        message.runDate,
+        now,
+      )
+      if (outcome.status !== 'created') continue
+      result.created++
+      if (outcome.sent === true) result.sent++
+      if (outcome.sent === false) result.failed++
+    } catch {
+      // The queue would retry it.
+    }
+  }
+  return result
+}
 
 const deps = (fetcher?: typeof fetch) => ({
   apiKey: 're_test',
@@ -258,9 +292,9 @@ describe('runRecurringSchedules', () => {
     }
   })
 
-  it('bills a live schedule in the same run when older ones fail', async () => {
+  it('bills a live schedule in the same run when older ones fail within the cap', async () => {
     const broken = []
-    for (let i = 0; i < MAX_SCHEDULE_CANDIDATES - MAX_SCHEDULES_PER_RUN; i++) {
+    for (let i = 0; i < 4; i++) {
       // A quantity of 0 breaks the invoice_items check, so the batch fails.
       broken.push(
         await addSchedule('2026-01-01', {
@@ -271,7 +305,7 @@ describe('runRecurringSchedules', () => {
     const live = await addSchedule('2026-06-15')
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const result = await runRecurringSchedules(db, deps(), now)
+    const result = await runRecurringSchedules(db, deps(), now, 5)
     spy.mockRestore()
 
     expect(result.created).toBe(1)
@@ -289,13 +323,16 @@ describe('runRecurringSchedules', () => {
     const total = MAX_SCHEDULES_PER_RUN + 5
     for (let i = 0; i < total; i++) await addSchedule('2026-06-15')
 
-    const result = await runDailyJobs(
+    const day = await runDay(
       { ...env(), DAILY_RECURRING_LIMIT: String(total) },
       now,
       fakeResend().fetcher,
     )
 
-    expect(result.recurringCreated).toBe(total)
+    expect(tally(day, 'recurring-run')).toMatchObject({
+      queued: total,
+      done: total,
+    })
     expect(await allInvoices()).toHaveLength(total)
   })
 
@@ -490,9 +527,11 @@ describe('schedule ends', () => {
 })
 
 describe('runDailyJobs', () => {
-  it('runs the recurring step', async () => {
+  it('queues the recurring step and the consumer creates the invoice', async () => {
     await addSchedule('2026-06-15')
-    const result = await runDailyJobs(env(), now)
-    expect(result.recurringCreated).toBe(1)
+    const day = await runDay(env(), now)
+    expect(day.result.queued['recurring-run']).toBe(1)
+    expect(tally(day, 'recurring-run').done).toBe(1)
+    expect(await allInvoices()).toHaveLength(1)
   })
 })

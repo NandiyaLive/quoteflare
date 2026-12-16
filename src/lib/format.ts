@@ -61,3 +61,14 @@ export function formatMoment(value: string, timeZone: string) {
 /** `text` with every `YYYY-MM-DD` date in it written as `formatDay` does. */
 export const formatDatesInText = (text: string) =>
   text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date) => formatDay(date) || date)
+
+/** `yyyy-MM-dd` from a `Date`'s local year, month and day. */
+export function formatLocalDate(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/** "19 Dec 2026" for a timestamp in milliseconds, on the browser's local calendar. */
+export const formatDateStamp = (ms: number) =>
+  formatDay(formatLocalDate(new Date(ms)))

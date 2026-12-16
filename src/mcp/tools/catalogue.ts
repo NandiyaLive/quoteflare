@@ -627,11 +627,11 @@ export const catalogueTools = [
         .max(100)
         .optional(),
     }),
-    run: async ({ db, urls, fetcher }, input) => {
+    run: async ({ db, urls }, input) => {
       if (input.packageId && input.selections) {
         throw new ToolError('Send selections or a packageId, not both.')
       }
-      const catalog = await loadCalculatorCatalog(db, fetcher)
+      const catalog = await loadCalculatorCatalog(db)
       const pkg = catalog.packages.find((p) => p.id === input.packageId)
       if (input.packageId && !pkg) throw new ToolError('Package not found.')
 

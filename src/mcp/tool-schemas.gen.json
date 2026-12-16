@@ -1,0 +1,2413 @@
+{
+  "apply_lead_action": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The lead ID."
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "mark_messaged",
+          "not_seen",
+          "seen_no_reply",
+          "mark_followed_up",
+          "replied",
+          "won",
+          "close",
+          "reopen",
+          "reschedule"
+        ]
+      },
+      "reason": {
+        "description": "For close only.",
+        "type": "string",
+        "enum": [
+          "no_reply",
+          "not_interested",
+          "bad_fit",
+          "other"
+        ]
+      },
+      "date": {
+        "description": "YYYY-MM-DD, for reschedule only.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "action"
+    ],
+    "additionalProperties": false
+  },
+  "archive_client": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "change_invoice_status": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The invoice ID, not its number."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "sent",
+          "paid",
+          "overdue",
+          "void"
+        ]
+      },
+      "paidOn": {
+        "description": "YYYY-MM-DD the money arrived. Only with paid.",
+        "type": "string"
+      },
+      "paymentMethod": {
+        "description": "How it was paid. Only with paid.",
+        "type": "string",
+        "enum": [
+          "bank_transfer",
+          "cash",
+          "card",
+          "cheque",
+          "online",
+          "other"
+        ]
+      },
+      "paymentReference": {
+        "description": "A transfer or receipt number. Only with paid.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "status"
+    ],
+    "additionalProperties": false
+  },
+  "convert_quote_to_invoice": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The quote ID, not its number."
+      },
+      "issueDate": {
+        "description": "YYYY-MM-DD. Defaults to today in the owner's time zone.",
+        "type": "string"
+      },
+      "advancePercent": {
+        "description": "Whole percentage billed up front, 1 to 99.",
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "create_client": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "company": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "phone": {
+        "description": "Free text, up to 40 characters, such as a WhatsApp number.",
+        "type": "string"
+      },
+      "address": {
+        "type": "string"
+      },
+      "notes": {
+        "description": "Private notes about the client.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "create_invoice_draft": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "clientId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      },
+      "issueDate": {
+        "type": "string",
+        "description": "YYYY-MM-DD."
+      },
+      "dueDate": {
+        "type": "string",
+        "description": "YYYY-MM-DD, not before issueDate."
+      },
+      "taxRatePercent": {
+        "type": "string",
+        "description": "For example \"15\" or \"0\"."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "unitPrice": {
+              "type": "string",
+              "description": "Major units as a decimal string, for example \"1250.00\"."
+            },
+            "taxable": {
+              "description": "Defaults to true.",
+              "type": "boolean"
+            },
+            "details": {
+              "description": "Shown under the description. Defaults to \"\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        },
+        "description": "The invoice lines."
+      },
+      "discount": {
+        "description": "Major units as a decimal string, off the subtotal.",
+        "type": "string"
+      },
+      "advancePercent": {
+        "description": "Percentage billed up front, \"1\" to \"99\". \"\" for no advance.",
+        "type": "string"
+      },
+      "displayCurrency": {
+        "description": "An approved currency from get_defaults to show the client. \"\" for the business currency.",
+        "type": "string"
+      },
+      "displayRate": {
+        "description": "Units of displayCurrency per 1 of the business currency. Required with a new displayCurrency. get_defaults has the rates.",
+        "type": "string"
+      },
+      "notes": {
+        "description": "Shown to the client. Setting it needs the owner's approval.",
+        "type": "string"
+      },
+      "paymentLink": {
+        "description": "An https link. Setting it needs the owner's approval.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "clientId",
+      "issueDate",
+      "dueDate",
+      "taxRatePercent",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "create_package": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "categoryId": {
+        "description": "A category ID from list_packages, or \"\" for none.",
+        "type": "string",
+        "maxLength": 64
+      },
+      "isPrivate": {
+        "description": "Hidden from visitors.",
+        "type": "boolean"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "serviceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The service ID."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "optionIds": {
+              "description": "Options of that service. Defaults to none.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          },
+          "required": [
+            "serviceId",
+            "quantity"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every service in the package, in order."
+      }
+    },
+    "required": [
+      "name",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "create_quote": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The contact's name."
+      },
+      "email": {
+        "type": "string",
+        "description": "The contact's email."
+      },
+      "company": {
+        "description": "The contact's company.",
+        "type": "string"
+      },
+      "projectTitle": {
+        "description": "The project title.",
+        "type": "string"
+      },
+      "projectSubtitle": {
+        "description": "The project subtitle.",
+        "type": "string"
+      },
+      "intro": {
+        "description": "The paragraph under the details.",
+        "type": "string"
+      },
+      "terms": {
+        "description": "The terms, one bullet per line.",
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "unitPrice": {
+              "type": "string",
+              "description": "Major units as a decimal string, for example \"1250.00\"."
+            },
+            "taxable": {
+              "description": "Defaults to true.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        },
+        "description": "The one-time items."
+      },
+      "discount": {
+        "description": "Major units as a decimal string, off the subtotal.",
+        "type": "string"
+      },
+      "adminNote": {
+        "description": "A private note. The client does not see it.",
+        "type": "string"
+      },
+      "leadId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "A lead that already has a client."
+      }
+    },
+    "required": [
+      "name",
+      "email",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "create_recurring_schedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "clientId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      },
+      "quoteId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The quote ID, instead of clientId."
+      },
+      "interval": {
+        "type": "string",
+        "enum": [
+          "weekly",
+          "monthly",
+          "quarterly",
+          "yearly"
+        ]
+      },
+      "nextRunDate": {
+        "type": "string",
+        "description": "YYYY-MM-DD of the first invoice, in the owner's time zone."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "unitPrice": {
+              "type": "string",
+              "description": "Major units as a decimal string, for example \"1250.00\"."
+            },
+            "taxable": {
+              "description": "Defaults to true.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        },
+        "description": "The lines of each invoice."
+      },
+      "autoSend": {
+        "description": "Email each invoice when it is made. true needs the owner's approval.",
+        "type": "boolean"
+      },
+      "endDate": {
+        "description": "YYYY-MM-DD of the last day a run may fall on, not before nextRunDate. null for no end date.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "maxRuns": {
+        "description": "Invoices to make before the schedule ends, 1 to 999, counted by runCount. null for no limit. When both endDate and maxRuns are set, the first one reached ends the schedule.",
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "interval",
+      "nextRunDate",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "create_service": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "note": {
+        "description": "A short note shown to visitors.",
+        "type": "string"
+      },
+      "unitLabel": {
+        "description": "For example \"hour\" or \"page\".",
+        "type": "string"
+      },
+      "unitPrice": {
+        "description": "Major units of the business currency as a decimal string, for example \"1250.00\". May be \"\" when pricingMode is custom.",
+        "type": "string"
+      },
+      "pricingMode": {
+        "description": "custom means the price is set on each quote.",
+        "type": "string",
+        "enum": [
+          "fixed",
+          "custom"
+        ]
+      },
+      "billing": {
+        "type": "string",
+        "enum": [
+          "one_time",
+          "weekly",
+          "monthly",
+          "quarterly",
+          "yearly"
+        ]
+      },
+      "categoryId": {
+        "description": "A category ID from list_services, or \"\" for none.",
+        "type": "string",
+        "maxLength": 64
+      },
+      "minQuantity": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 999999
+      },
+      "maxQuantity": {
+        "description": "null means no maximum.",
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "quantityStep": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 999999
+      },
+      "taxable": {
+        "type": "boolean"
+      },
+      "isPrivate": {
+        "description": "Hidden from visitors.",
+        "type": "boolean"
+      },
+      "alwaysIncluded": {
+        "description": "Added to every calculator price.",
+        "type": "boolean"
+      },
+      "estimatedDaysMin": {
+        "description": "Half days are allowed. null clears it.",
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "estimatedDaysMax": {
+        "description": "Half days are allowed. null clears it.",
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "requires": {
+        "description": "IDs of services that come with this one. The whole list.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "groups": {
+        "description": "Every option group to keep.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Keep it for an existing group.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "selection": {
+              "type": "string",
+              "enum": [
+                "single",
+                "multiple"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "selection",
+            "required"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "options": {
+        "description": "Every option to keep.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Keep it for an existing option.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "modifierType": {
+              "type": "string",
+              "enum": [
+                "flat",
+                "percent"
+              ]
+            },
+            "modifierValue": {
+              "type": "string",
+              "description": "For flat, major units such as \"25.00\". For percent, a percentage such as \"12.5\"."
+            },
+            "group": {
+              "type": "string",
+              "description": "The name of a group, or \"\" for none."
+            }
+          },
+          "required": [
+            "name",
+            "modifierType",
+            "modifierValue",
+            "group"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "dismiss_quotes": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "A quote ID."
+        },
+        "description": "1 to 100 quote IDs."
+      }
+    },
+    "required": [
+      "ids"
+    ],
+    "additionalProperties": false
+  },
+  "export_quotes_csv": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "all",
+          "new",
+          "sent",
+          "accepted",
+          "declined",
+          "expired",
+          "converted",
+          "dismissed"
+        ]
+      },
+      "createdFrom": {
+        "description": "Earliest creation date, in UTC. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "createdTo": {
+        "description": "Latest creation date, in UTC. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      }
+    },
+    "additionalProperties": false
+  },
+  "find_lead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "input": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000,
+        "description": "A profile link, @handle or phone number."
+      }
+    },
+    "required": [
+      "input"
+    ],
+    "additionalProperties": false
+  },
+  "get_approval": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The request ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_client": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_defaults": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "get_invoice": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The invoice ID, not its number."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_lead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The lead ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_lead_stats": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "days": {
+        "description": "Defaults to 30.",
+        "type": "number",
+        "enum": [
+          30,
+          90,
+          365
+        ]
+      }
+    },
+    "additionalProperties": false
+  },
+  "get_overview": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "get_package": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The package ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_quote": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The quote ID, not its number."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_recurring_schedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The schedule ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "get_service": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The service ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "import_catalog": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "dryRun": {
+        "description": "Defaults to true, which only reports. false writes.",
+        "type": "boolean"
+      },
+      "categories": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "unitLabel": {
+              "type": "string"
+            },
+            "price": {
+              "description": "Major units as a decimal string, for example \"100.00\".",
+              "type": "string"
+            },
+            "pricingMode": {
+              "type": "string",
+              "enum": [
+                "fixed",
+                "custom"
+              ]
+            },
+            "billing": {
+              "type": "string",
+              "enum": [
+                "one_time",
+                "weekly",
+                "monthly",
+                "quarterly",
+                "yearly"
+              ]
+            },
+            "category": {
+              "description": "A category name.",
+              "type": "string"
+            },
+            "minQuantity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999
+            },
+            "maxQuantity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999
+            },
+            "quantityStep": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999
+            },
+            "taxable": {
+              "type": "boolean"
+            },
+            "estimatedDays": {
+              "description": "Minimum and maximum.",
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "requires": {
+              "description": "Service names.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "optionGroups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "selection": {
+                    "type": "string",
+                    "enum": [
+                      "single",
+                      "multiple"
+                    ]
+                  },
+                  "required": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "percent"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "An amount or a percentage."
+                  },
+                  "group": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "packageCategories": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "packages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "service": {
+                    "type": "string",
+                    "description": "A service name."
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999
+                  },
+                  "options": {
+                    "description": "Option names.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "service"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "name",
+            "items"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "services"
+    ],
+    "additionalProperties": false
+  },
+  "list_approvals": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "all",
+          "pending",
+          "executing",
+          "done",
+          "failed",
+          "rejected",
+          "expired"
+        ]
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_clients": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the client name or company. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "active",
+          "archived",
+          "all"
+        ]
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_invoices": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the invoice number, client name or company. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "The stored status. Defaults to all. For late payments use overdue instead.",
+        "type": "string",
+        "enum": [
+          "all",
+          "draft",
+          "sent",
+          "paid",
+          "overdue",
+          "void"
+        ]
+      },
+      "clientId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Only this client. IDs come from list_clients."
+      },
+      "overdue": {
+        "description": "true for overdue invoices only, false for the rest.",
+        "type": "boolean"
+      },
+      "minDaysOverdue": {
+        "description": "Only invoices at least this many days overdue.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "issuedFrom": {
+        "description": "Earliest issue date. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "issuedTo": {
+        "description": "Latest issue date. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "dueFrom": {
+        "description": "Earliest due date. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "dueTo": {
+        "description": "Latest due date. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_leads": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the handle, name, note or profile link. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "\"open\" means not won or closed. Defaults to all.",
+        "type": "string",
+        "enum": [
+          "all",
+          "open",
+          "saved",
+          "messaged",
+          "seen",
+          "replied",
+          "won",
+          "closed"
+        ]
+      },
+      "due": {
+        "description": "true for open leads whose next action is today or earlier.",
+        "type": "boolean"
+      },
+      "savedFrom": {
+        "description": "Earliest date saved, in UTC. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "savedTo": {
+        "description": "Latest date saved, in UTC. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_packages": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the package name or category. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "active",
+          "archived",
+          "all"
+        ]
+      },
+      "categoryId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Only this category. IDs are in the categories of any result of this tool."
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_quotes": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the quote number, contact name or email. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "all",
+          "new",
+          "sent",
+          "accepted",
+          "declined",
+          "expired",
+          "converted",
+          "dismissed"
+        ]
+      },
+      "createdFrom": {
+        "description": "Earliest creation date, in UTC. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "createdTo": {
+        "description": "Latest creation date, in UTC. YYYY-MM-DD, inclusive.",
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_recurring_schedules": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the client name or company. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "active",
+          "paused",
+          "all"
+        ]
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "list_services": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "description": "Part of the service name or category. Ignores case.",
+        "type": "string",
+        "maxLength": 100
+      },
+      "status": {
+        "description": "Defaults to all.",
+        "type": "string",
+        "enum": [
+          "active",
+          "archived",
+          "all"
+        ]
+      },
+      "categoryId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Only this category. IDs are in the categories of any result of this tool."
+      },
+      "limit": {
+        "description": "Rows to return. Defaults to 25.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "offset": {
+        "description": "Rows to skip, for the next page.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "make_client_from_lead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "leadId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The lead ID."
+      },
+      "name": {
+        "type": "string",
+        "description": "The client's name."
+      },
+      "company": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "phone": {
+        "description": "Free text, up to 40 characters.",
+        "type": "string"
+      },
+      "address": {
+        "type": "string"
+      },
+      "notes": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "leadId",
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "pause_recurring_schedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The schedule ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "preview_calculator": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "packageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Price this package as it starts."
+      },
+      "selections": {
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "serviceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The service ID."
+            },
+            "quantity": {
+              "description": "Defaults to the service's minimum.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "optionIds": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          },
+          "required": [
+            "serviceId"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "preview_quote_schedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "quoteId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The quote ID."
+      },
+      "interval": {
+        "type": "string",
+        "enum": [
+          "weekly",
+          "monthly",
+          "quarterly",
+          "yearly"
+        ]
+      }
+    },
+    "required": [
+      "quoteId",
+      "interval"
+    ],
+    "additionalProperties": false
+  },
+  "reopen_quote": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The quote ID, not its number."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "reorder_packages": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "description": "Package IDs in their new order."
+      }
+    },
+    "required": [
+      "ids"
+    ],
+    "additionalProperties": false
+  },
+  "reorder_services": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "description": "Service IDs in their new order."
+      }
+    },
+    "required": [
+      "ids"
+    ],
+    "additionalProperties": false
+  },
+  "restore_client": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "resume_recurring_schedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The schedule ID."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "save_lead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "input": {
+        "type": "string",
+        "description": "A profile link, @handle or phone number."
+      },
+      "name": {
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "input"
+    ],
+    "additionalProperties": false
+  },
+  "save_package_categories": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "categories": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Keep it for an existing category.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every category to keep, in order."
+      }
+    },
+    "required": [
+      "categories"
+    ],
+    "additionalProperties": false
+  },
+  "save_service_categories": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "categories": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Keep it for an existing category.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every category to keep, in order."
+      }
+    },
+    "required": [
+      "categories"
+    ],
+    "additionalProperties": false
+  },
+  "set_advance_paid": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The invoice ID, not its number."
+      },
+      "paid": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "paid"
+    ],
+    "additionalProperties": false
+  },
+  "set_package_active": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The package ID."
+      },
+      "active": {
+        "type": "boolean",
+        "description": "false archives it, true restores it."
+      }
+    },
+    "required": [
+      "id",
+      "active"
+    ],
+    "additionalProperties": false
+  },
+  "set_service_active": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The service ID."
+      },
+      "active": {
+        "type": "boolean",
+        "description": "false archives it, true restores it."
+      }
+    },
+    "required": [
+      "id",
+      "active"
+    ],
+    "additionalProperties": false
+  },
+  "update_client": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      },
+      "name": {
+        "type": "string"
+      },
+      "company": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "phone": {
+        "description": "Free text, up to 40 characters, such as a WhatsApp number.",
+        "type": "string"
+      },
+      "address": {
+        "type": "string"
+      },
+      "notes": {
+        "description": "Private notes about the client.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "update_invoice_draft": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The invoice ID, not its number."
+      },
+      "clientId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      },
+      "issueDate": {
+        "description": "YYYY-MM-DD.",
+        "type": "string"
+      },
+      "dueDate": {
+        "description": "YYYY-MM-DD.",
+        "type": "string"
+      },
+      "taxRatePercent": {
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "unitPrice": {
+              "type": "string",
+              "description": "Major units as a decimal string, for example \"1250.00\"."
+            },
+            "taxable": {
+              "description": "Defaults to true.",
+              "type": "boolean"
+            },
+            "details": {
+              "description": "Shown under the description. Defaults to \"\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every line the invoice should have."
+      },
+      "discount": {
+        "description": "Major units as a decimal string, off the subtotal.",
+        "type": "string"
+      },
+      "advancePercent": {
+        "description": "Percentage billed up front, \"1\" to \"99\". \"\" for no advance.",
+        "type": "string"
+      },
+      "displayCurrency": {
+        "description": "An approved currency from get_defaults to show the client. \"\" for the business currency.",
+        "type": "string"
+      },
+      "displayRate": {
+        "description": "Units of displayCurrency per 1 of the business currency. Required with a new displayCurrency. get_defaults has the rates.",
+        "type": "string"
+      },
+      "notes": {
+        "description": "Shown to the client. Setting it needs the owner's approval.",
+        "type": "string"
+      },
+      "paymentLink": {
+        "description": "An https link. Setting it needs the owner's approval.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "update_lead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The lead ID."
+      },
+      "name": {
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "update_package": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The package ID."
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "categoryId": {
+        "description": "A category ID from list_packages, or \"\" for none.",
+        "type": "string",
+        "maxLength": 64
+      },
+      "isPrivate": {
+        "description": "Hidden from visitors.",
+        "type": "boolean"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "serviceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The service ID."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "optionIds": {
+              "description": "Options of that service. Defaults to none.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          },
+          "required": [
+            "serviceId",
+            "quantity"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every service in the package, in order."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "update_quote": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The quote ID, not its number."
+      },
+      "company": {
+        "description": "The contact's company.",
+        "type": "string"
+      },
+      "projectTitle": {
+        "description": "The project title.",
+        "type": "string"
+      },
+      "projectSubtitle": {
+        "description": "The project subtitle.",
+        "type": "string"
+      },
+      "intro": {
+        "description": "The paragraph under the details.",
+        "type": "string"
+      },
+      "terms": {
+        "description": "The terms, one bullet per line.",
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "unitPrice": {
+              "type": "string",
+              "description": "Major units as a decimal string, for example \"1250.00\"."
+            },
+            "taxable": {
+              "description": "Defaults to true.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every one-time item."
+      },
+      "discount": {
+        "description": "Major units as a decimal string, off the subtotal.",
+        "type": "string"
+      },
+      "adminNote": {
+        "description": "A private note. The client does not see it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "update_recurring_schedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The schedule ID."
+      },
+      "clientId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The client ID."
+      },
+      "interval": {
+        "type": "string",
+        "enum": [
+          "weekly",
+          "monthly",
+          "quarterly",
+          "yearly"
+        ]
+      },
+      "nextRunDate": {
+        "description": "YYYY-MM-DD.",
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "A whole number, 1 or higher."
+            },
+            "unitPrice": {
+              "type": "string",
+              "description": "Major units as a decimal string, for example \"1250.00\"."
+            },
+            "taxable": {
+              "description": "Defaults to true.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every line of the schedule."
+      },
+      "autoSend": {
+        "description": "Email each invoice when it is made. true needs the owner's approval.",
+        "type": "boolean"
+      },
+      "endDate": {
+        "description": "YYYY-MM-DD of the last day a run may fall on, not before nextRunDate. null for no end date.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "maxRuns": {
+        "description": "Invoices to make before the schedule ends, 1 to 999, counted by runCount. null for no limit. When both endDate and maxRuns are set, the first one reached ends the schedule.",
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "update_service": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The service ID."
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "note": {
+        "description": "A short note shown to visitors.",
+        "type": "string"
+      },
+      "unitLabel": {
+        "description": "For example \"hour\" or \"page\".",
+        "type": "string"
+      },
+      "unitPrice": {
+        "description": "Major units of the business currency as a decimal string, for example \"1250.00\". May be \"\" when pricingMode is custom.",
+        "type": "string"
+      },
+      "pricingMode": {
+        "description": "custom means the price is set on each quote.",
+        "type": "string",
+        "enum": [
+          "fixed",
+          "custom"
+        ]
+      },
+      "billing": {
+        "type": "string",
+        "enum": [
+          "one_time",
+          "weekly",
+          "monthly",
+          "quarterly",
+          "yearly"
+        ]
+      },
+      "categoryId": {
+        "description": "A category ID from list_services, or \"\" for none.",
+        "type": "string",
+        "maxLength": 64
+      },
+      "minQuantity": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 999999
+      },
+      "maxQuantity": {
+        "description": "null means no maximum.",
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "quantityStep": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 999999
+      },
+      "taxable": {
+        "type": "boolean"
+      },
+      "isPrivate": {
+        "description": "Hidden from visitors.",
+        "type": "boolean"
+      },
+      "alwaysIncluded": {
+        "description": "Added to every calculator price.",
+        "type": "boolean"
+      },
+      "estimatedDaysMin": {
+        "description": "Half days are allowed. null clears it.",
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "estimatedDaysMax": {
+        "description": "Half days are allowed. null clears it.",
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "requires": {
+        "description": "IDs of services that come with this one. The whole list.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "groups": {
+        "description": "Every option group to keep.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Keep it for an existing group.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "selection": {
+              "type": "string",
+              "enum": [
+                "single",
+                "multiple"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "selection",
+            "required"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "options": {
+        "description": "Every option to keep.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Keep it for an existing option.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "modifierType": {
+              "type": "string",
+              "enum": [
+                "flat",
+                "percent"
+              ]
+            },
+            "modifierValue": {
+              "type": "string",
+              "description": "For flat, major units such as \"25.00\". For percent, a percentage such as \"12.5\"."
+            },
+            "group": {
+              "type": "string",
+              "description": "The name of a group, or \"\" for none."
+            }
+          },
+          "required": [
+            "name",
+            "modifierType",
+            "modifierValue",
+            "group"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "whoami": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  }
+}

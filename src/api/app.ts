@@ -4,8 +4,9 @@ import { cors } from 'hono/cors'
 import { createDb } from '#/db'
 import { handleMcp } from '#/mcp/handler'
 import { MAX_PUBLIC_BODY_BYTES, quoteRequestSchema } from '#/lib/quotes'
-import { loadCalculatorCatalog } from '#/server/calculator'
-import { sendQuoteEmails } from '#/server/quote-email'
+import { loadPublicCatalogue } from '#/server/calculator'
+import { readCatalogueVersion } from '#/server/catalogue-version'
+import { queueQuoteEmails } from '#/jobs/messages'
 import { submitQuote } from '#/server/quotes'
 import { verifyTurnstile } from '#/server/turnstile'
 import { recordView, sendViewPush, viewBeaconSchema } from '#/server/views'
@@ -105,8 +106,20 @@ export function createApi({ fetcher = fetch }: Deps = {}) {
   })
 
   app.get('/public/services', async (c) => {
-    const catalog = await loadCalculatorCatalog(createDb(c.env.DB))
-    return c.json(catalog, 200, { 'Cache-Control': 'no-store' })
+    const db = createDb(c.env.DB)
+    const version = await readCatalogueVersion(db)
+    // A catalogue or settings write changes the version, and with it the tag.
+    const headers: Record<string, string> = {
+      'Cache-Control': 'public, max-age=60',
+    }
+    if (version !== null) {
+      const etag = `"catalogue-${version}"`
+      headers.ETag = etag
+      if (c.req.header('If-None-Match') === etag) {
+        return c.body(null, 304, headers)
+      }
+    }
+    return c.json(await loadPublicCatalogue(db, { version }), 200, headers)
   })
 
   app.post('/public/quote', async (c) => {
@@ -138,17 +151,7 @@ export function createApi({ fetcher = fetch }: Deps = {}) {
           ip,
           fetcher,
         ),
-      (id) =>
-        sendQuoteEmails(
-          db,
-          {
-            apiKey: c.env.RESEND_API_KEY,
-            from: c.env.EMAIL_FROM,
-            origin: c.env.APP_ORIGIN || new URL(c.req.url).origin,
-            fetcher,
-          },
-          id,
-        ),
+      (id) => queueQuoteEmails(c.env.JOBS, id),
     )
     return c.json(result, result.ok ? 201 : 400)
   })

@@ -15,11 +15,12 @@ import {
 } from '#/lib/quotes'
 import { serviceSchema } from '#/lib/services'
 import {
-  MAX_QUOTE_REMINDERS_PER_RUN,
+  queueQuoteReminders,
   sendQuoteEmails,
-  sendQuoteReminders,
+  sendQuoteReminder,
   sendQuoteResponseEmail,
   sendQuoteToClient,
+  type QuoteEmailDeps,
 } from './quote-email'
 import {
   convertQuoteToInvoice,
@@ -188,13 +189,15 @@ describe('quote numbers and emails', () => {
     ])
   })
 
-  it('records a failed send without throwing', async () => {
+  it('records a failed send and throws so the queue retries', async () => {
     const quoteId = await submit(await create('Web'))
-    await sendQuoteEmails(
-      db,
-      { apiKey: undefined, from: 'a@example.test', origin: 'https://x.test' },
-      quoteId,
-    )
+    await expect(
+      sendQuoteEmails(
+        db,
+        { apiKey: undefined, from: 'a@example.test', origin: 'https://x.test' },
+        quoteId,
+      ),
+    ).rejects.toThrow(/not sent/)
     const log = await db.select().from(schema.emailLog)
     expect(log).toHaveLength(1)
     expect(log[0]).toMatchObject({
@@ -202,7 +205,78 @@ describe('quote numbers and emails', () => {
       type: 'quote_confirmation',
     })
   })
+
+  it('sends each email once when the message arrives twice', async () => {
+    await db.update(schema.settings).set({ email: 'owner@example.com' })
+    const quoteId = await submit(await create('Web'))
+    const sent: { to: string[] }[] = []
+    const deps = {
+      apiKey: 're_test',
+      from: 'Acme <a@example.test>',
+      origin: 'https://x.test',
+      fetcher: (async (_url: unknown, init?: RequestInit) => {
+        sent.push(JSON.parse(String(init?.body)))
+        return Response.json({ id: `msg-${sent.length}` })
+      }) as typeof fetch,
+    }
+    await sendQuoteEmails(db, deps, quoteId)
+    await sendQuoteEmails(db, deps, quoteId)
+    expect(sent).toHaveLength(2)
+    expect(await db.select().from(schema.emailLog)).toHaveLength(2)
+  })
+
+  it('sends only the email that failed on a retry', async () => {
+    await db.update(schema.settings).set({ email: 'owner@example.com' })
+    const quoteId = await submit(await create('Web'))
+    const sent: string[] = []
+    const picky = (rejected: string) =>
+      ({
+        apiKey: 're_test',
+        from: 'Acme <a@example.test>',
+        origin: 'https://x.test',
+        fetcher: (async (_url: unknown, init?: RequestInit) => {
+          const body = JSON.parse(String(init?.body))
+          if (body.to[0] === rejected) {
+            return Response.json({ message: 'no' }, { status: 422 })
+          }
+          sent.push(body.to[0])
+          return Response.json({ id: `msg-${sent.length}` })
+        }) as typeof fetch,
+      }) satisfies QuoteEmailDeps
+    await expect(
+      sendQuoteEmails(db, picky('owner@example.com'), quoteId),
+    ).rejects.toThrow()
+    await sendQuoteEmails(db, picky('nobody@example.com'), quoteId)
+    expect(sent).toEqual(['jo@example.com', 'owner@example.com'])
+  })
 })
+
+// A small cap, so the cap test needs few quotes.
+const MAX_QUOTE_REMINDERS_PER_RUN = 10
+
+/**
+ * The cron queues a message per quote and each message runs on its own. A
+ * consumer that throws counts as failed, as it does before the queue retries.
+ */
+async function sendQuoteReminders(
+  db: Db,
+  deps: QuoteEmailDeps,
+  now: Date,
+  limit = MAX_QUOTE_REMINDERS_PER_RUN,
+) {
+  const result = { sent: 0, failed: 0 }
+  for (const message of await queueQuoteReminders(db, now, limit)) {
+    if (message.type !== 'quote-reminder') continue
+    try {
+      if ((await sendQuoteReminder(db, deps, message.logId)) === 'sent') {
+        result.sent++
+      }
+    } catch {
+      result.failed++
+    }
+  }
+  return result
+}
 
 describe('submitting a quote', () => {
   it('stores the server-calculated total and a CUID', async () => {
@@ -656,7 +730,7 @@ describe('quote lifecycle', () => {
       total: quote.total,
     })
     expect(view.contactName).toBe('Jo')
-    expect(view.business).toMatchObject({ name: 'Acme', hasLogo: false })
+    expect(view.business).toMatchObject({ name: 'Acme', logoKey: null })
     expect(view.breakdown.taxAmount).toBe(0)
     expect(view.breakdown.lines.map((line) => line.name)).toEqual(
       stored.lines.map((line) => line.name),

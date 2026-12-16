@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
-import { runDailyJobs } from '#/jobs/daily'
+import { runDay, tally } from '#/jobs/test-queue'
 import { base64urlEncode, generateVapidKeys } from '#/lib/web-push'
-import { sendLeadPush } from './lead-push'
+import {
+  queueLeadPush,
+  sendLeadPushToDevice,
+  type LeadPushDeps,
+  type LeadPushSkip,
+} from './lead-push'
 
 let db: Db
 let d1: D1Database
@@ -20,6 +25,41 @@ beforeAll(async () => {
 afterAll(() => dispose())
 
 const now = new Date('2026-06-15T03:30:00Z')
+
+/**
+ * The cron queues a message per device and each message runs on its own. A
+ * consumer that throws counts as failed, as it does before the queue retries.
+ */
+async function sendLeadPush(db: Db, deps: LeadPushDeps, at: Date, limit = 20) {
+  const result: {
+    sent: number
+    failed: number
+    removed: number
+    skipped?: LeadPushSkip
+  } = { sent: 0, failed: 0, removed: 0 }
+  const { messages, skipped } = await queueLeadPush(db, deps, at, limit)
+  if (skipped) result.skipped = skipped
+  for (const message of messages) {
+    if (message.type !== 'lead-push') continue
+    try {
+      const outcome = await sendLeadPushToDevice(
+        db,
+        deps,
+        message.subscriptionId,
+        message.date,
+        at,
+      )
+      if (outcome === 'sent') result.sent++
+      if (outcome === 'gone') {
+        result.failed++
+        result.removed++
+      }
+    } catch {
+      result.failed++
+    }
+  }
+  return result
+}
 
 async function addDevice(name: string) {
   const pair = await crypto.subtle.generateKey(
@@ -148,6 +188,46 @@ describe('sendLeadPush', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('sends a message delivered twice once', async () => {
+    await addLead('a', '2026-06-15')
+    await addDevice('one')
+    const { calls, fetcher } = fakePush()
+    const { messages } = await queueLeadPush(db, deps(fetcher), now, 20)
+    const [message] = messages
+    if (message?.type !== 'lead-push') throw new Error('no message')
+    const send = () =>
+      sendLeadPushToDevice(
+        db,
+        deps(fetcher),
+        message.subscriptionId,
+        message.date,
+        now,
+      )
+    expect(await send()).toBe('sent')
+    expect(await send()).toBe('skipped')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('throws when the push fails so the queue retries, and keeps the device unmarked', async () => {
+    await addLead('a', '2026-06-15')
+    await addDevice('flaky')
+    const { fetcher } = fakePush(() => 503)
+    const { messages } = await queueLeadPush(db, deps(fetcher), now, 20)
+    const [message] = messages
+    if (message?.type !== 'lead-push') throw new Error('no message')
+    await expect(
+      sendLeadPushToDevice(
+        db,
+        deps(fetcher),
+        message.subscriptionId,
+        message.date,
+        now,
+      ),
+    ).rejects.toThrow()
+    const [device] = await db.select().from(schema.pushSubscriptions)
+    expect(device.lastPushedOn).toBeNull()
+  })
+
   it('sends nothing when the VAPID keys are not set', async () => {
     await addLead('a', '2026-06-15')
     await addDevice('one')
@@ -163,7 +243,7 @@ describe('sendLeadPush', () => {
 })
 
 describe('daily job push step', () => {
-  it('reports the push through runDailyJobs', async () => {
+  it('queues the push and the consumer sends it', async () => {
     await addLead('a', '2026-06-15')
     await addDevice('one')
     const { calls, fetcher: push } = fakePush()
@@ -171,7 +251,7 @@ describe('daily job push step', () => {
       url.includes('push.example.test')
         ? push(url, init)
         : Response.json({ id: 're_1' })) as typeof fetch
-    const result = await runDailyJobs(
+    const day = await runDay(
       {
         DB: d1,
         RESEND_API_KEY: 're_test',
@@ -183,7 +263,8 @@ describe('daily job push step', () => {
       now,
       fetcher,
     )
-    expect(result.leadPushSent).toBe(1)
+    expect(day.result.queued['lead-push']).toBe(1)
+    expect(tally(day, 'lead-push').done).toBe(1)
     expect(calls).toHaveLength(1)
   })
 })
