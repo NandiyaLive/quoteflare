@@ -33,6 +33,7 @@ import {
   saveQuoteEdit,
   saveQuoteLines,
   getPublicQuote,
+  getQuoteSchedulePrefill,
   respondToQuote,
   getQuote,
   listQuotes,
@@ -1009,6 +1010,22 @@ describe('optional extras the client chooses', () => {
       .from(schema.invoiceItems)
       .where(eq(schema.invoiceItems.invoiceId, converted.invoiceId))
     expect(items.map((i) => i.description).sort()).toEqual(['Blog', 'Site'])
+  })
+
+  it('prefills a schedule with the chosen recurring extras', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version, [
+      idOf('Care plan'),
+    ])
+    const prefill = await getQuoteSchedulePrefill(db, quote.id, 'yearly', TODAY)
+    expect(prefill?.values.items).toEqual([
+      {
+        description: 'Care plan',
+        quantity: '1',
+        unitPrice: '50.00',
+        taxable: true,
+      },
+    ])
   })
 
   it('accepts with no extras and leaves the quote as it was', async () => {
