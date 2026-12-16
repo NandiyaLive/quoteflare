@@ -4,7 +4,7 @@ import {
   notFound,
   useRouter,
 } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { PrinterIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -22,7 +22,7 @@ import {
 import { QuoteDocument } from '@/components/quote/quote-document'
 import { moneyIn } from '#/lib/currencies'
 import { callAction } from '#/lib/action-errors'
-import { QUOTE_STATUS_LABELS } from '#/lib/quotes'
+import { applyChosenExtras, QUOTE_STATUS_LABELS } from '#/lib/quotes'
 import {
   getPublicQuoteAction,
   respondToQuoteAction,
@@ -73,18 +73,67 @@ function PublicQuotePage() {
   const { currency, display } = quote
   const money = moneyIn(currency, display)
 
+  // The ticked extras stay on this page until the client accepts.
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set())
+  const extrasRate = quote.status === 'sent' ? quote.extrasTaxRateBps : null
+  const optional = breakdown.optional ?? []
+  // In offer order, and only extras the quote still has.
+  const chosenIds = optional
+    .filter((line) => chosen.has(line.serviceId))
+    .map((line) => line.serviceId)
+  const chosenKey = chosenIds.join(',')
+  const totals = useMemo(
+    () =>
+      extrasRate === null
+        ? breakdown
+        : (applyChosenExtras(
+            breakdown,
+            chosenKey ? chosenKey.split(',') : [],
+            extrasRate,
+          ) ?? breakdown),
+    [breakdown, chosenKey, extrasRate],
+  )
+  const extras =
+    extrasRate === null
+      ? undefined
+      : {
+          chosen,
+          totals,
+          onToggle: (serviceId: string, on: boolean) =>
+            setChosen((current) => {
+              const next = new Set(current)
+              if (on) next.add(serviceId)
+              else next.delete(serviceId)
+              return next
+            }),
+        }
+  const total = chosenIds.length > 0 ? totals.total : quote.total
+  const extrasCount = chosenIds.length
+
   const respond = async (response: 'accepted' | 'declined') => {
     setBusy(true)
     try {
       const result = await callAction(
         () =>
           respondToQuoteAction({
-            data: { token, response, version: quote.version },
+            data:
+              response === 'accepted'
+                ? {
+                    token,
+                    response,
+                    version: quote.version,
+                    optionalIds: chosenIds,
+                  }
+                : { token, response, version: quote.version },
           }),
         'Could not send your answer. Try again.',
       )
       if (!result) return
-      if (!result.ok) toast.error(result.error)
+      if (!result.ok) {
+        toast.error(result.error)
+        // The extras may have changed with the quote.
+        if (result.changed) setChosen(new Set())
+      }
       // Loads the answer, or the updated quote when it changed.
       await router.invalidate()
     } finally {
@@ -107,7 +156,7 @@ function PublicQuotePage() {
           <p className="text-sm text-muted-foreground">
             Total{' '}
             <span className="text-lg font-semibold text-foreground">
-              {money(quote.total)}
+              {money(total)}
             </span>
           </p>
         ) : (
@@ -178,6 +227,7 @@ function PublicQuotePage() {
         }}
         sections={quote.sections}
         breakdown={breakdown}
+        extras={extras}
       />
 
       {quote.status === 'sent' ? (
@@ -209,10 +259,14 @@ function PublicQuotePage() {
                     : 'Accept this quote?'}
                 </DialogTitle>
                 <DialogDescription>
-                  You are{' '}
-                  {confirming === 'declined' ? 'declining' : 'accepting'} quote{' '}
-                  {quote.number ?? ''} for {money(quote.total)}. You cannot undo
-                  this.
+                  {confirming === 'declined'
+                    ? `You are declining quote ${quote.number ?? ''} for ${money(quote.total)}.`
+                    : `You are accepting quote ${quote.number ?? ''} for ${money(total)}${
+                        extrasCount > 0
+                          ? `, including ${extrasCount} optional ${extrasCount === 1 ? 'extra' : 'extras'}`
+                          : ''
+                      }.`}{' '}
+                  You cannot undo this.
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
