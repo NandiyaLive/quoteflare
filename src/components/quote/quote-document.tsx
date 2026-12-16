@@ -32,6 +32,14 @@ export type QuoteDocumentQuote = {
   display: DisplayCurrency | null
 }
 
+/** The client ticking optional extras on a sent quote. */
+export type QuoteExtrasChoice = {
+  chosen: ReadonlySet<string>
+  onToggle: (serviceId: string, chosen: boolean) => void
+  /** The breakdown with the chosen extras priced in, from `applyChosenExtras`. */
+  totals: PricingBreakdown
+}
+
 type QuoteDocumentProps = {
   business: QuoteDocumentBusiness
   quote: QuoteDocumentQuote
@@ -39,6 +47,10 @@ type QuoteDocumentProps = {
   breakdown: PricingBreakdown
   /** The calculator prints its estimate in the quote layout. */
   title?: 'Quote' | 'Estimate'
+  /** Given, the optional extras get checkboxes and the totals include the ticked ones. */
+  extras?: QuoteExtrasChoice
+  /** The client accepted, so the extras still optional are ones they didn't choose. */
+  accepted?: boolean
 }
 
 const SUFFIXES: Record<PricedLine['billing'], string> = {
@@ -54,16 +66,20 @@ function ItemName({
   showDetails,
   amount,
   calc,
+  pick,
 }: {
   line: PricedLine
   showDetails: boolean
   amount: (minor: number) => string
   /** Quantity and unit price, shown under the name where the columns are hidden. Left out for a quantity of 1. */
   calc?: string
+  /** A checkbox for an optional extra the client may tick. */
+  pick?: { checked: boolean; onChange: (checked: boolean) => void }
 }) {
-  return (
-    <td className="doc-item">
+  const content = (
+    <>
       <strong>{line.name}</strong>
+      {line.extra && <span className="doc-tag">Optional extra</span>}
       {showDetails && line.details && <span>{line.details}</span>}
       {line.options.map((option) => (
         <span key={option.optionId}>
@@ -71,6 +87,22 @@ function ItemName({
         </span>
       ))}
       {calc && <span className="doc-calc">{calc}</span>}
+    </>
+  )
+  return (
+    <td className="doc-item">
+      {pick ? (
+        <label className="doc-pick">
+          <input
+            type="checkbox"
+            checked={pick.checked}
+            onChange={(event) => pick.onChange(event.target.checked)}
+          />
+          <span className="doc-pick-body">{content}</span>
+        </label>
+      ) : (
+        content
+      )}
     </td>
   )
 }
@@ -82,11 +114,18 @@ export function QuoteDocument({
   sections,
   breakdown,
   title = 'Quote',
+  extras,
+  accepted = false,
 }: QuoteDocumentProps) {
   const { currency, display } = quote
   const money = moneyIn(currency, display)
   const amount = amountIn(currency, display)
   const optional = breakdown.optional ?? []
+  // Ticked extras change every total, but the subtotal row keeps the quoted
+  // items so the extras get a row of their own.
+  const totals = extras?.totals ?? breakdown
+  const extrasAmount = totals.subtotal - breakdown.subtotal
+  const extrasCount = totals.lines.length - breakdown.lines.length
   const recurring = breakdown.recurring.lines
   const terms = quote.terms
     .split('\n')
@@ -220,27 +259,33 @@ export function QuoteDocument({
           <span>Subtotal</span>
           <span>{money(breakdown.subtotal)}</span>
         </div>
-        {breakdown.discountAmount > 0 && (
+        {extrasCount > 0 && (
+          <div>
+            <span>Optional extras ({extrasCount})</span>
+            <span>{money(extrasAmount)}</span>
+          </div>
+        )}
+        {totals.discountAmount > 0 && (
           <div>
             <span>Discount</span>
-            <span>-{money(breakdown.discountAmount)}</span>
+            <span>-{money(totals.discountAmount)}</span>
           </div>
         )}
         {sections.tax && (
           <div>
             <span>Tax ({formatBps(quote.taxRateBps)}%)</span>
-            <span>{money(breakdown.taxAmount)}</span>
+            <span>{money(totals.taxAmount)}</span>
           </div>
         )}
         <div className="doc-grand">
           <span>Total</span>
-          <span>{money(breakdown.total)}</span>
+          <span>{money(totals.total)}</span>
         </div>
         {display && (
           <p className="doc-note">
             Shown in {display.currency} at 1 {currency} = {display.rate}{' '}
             {display.currency}. The {title.toLowerCase()} total is{' '}
-            {formatMinor(breakdown.total, currency)}.
+            {formatMinor(totals.total, currency)}.
           </p>
         )}
       </div>
@@ -263,10 +308,26 @@ export function QuoteDocument({
             lines={optional}
             showDetails={sections.itemDetails}
             amount={amount}
+            extras={extras}
           />
           <p className="doc-note">
-            Optional extras are not included in the total above. Let us know
-            which ones you&apos;d like to add.
+            {extras ? (
+              <>
+                <span data-print-hide>
+                  Tick the extras you want and the total above includes them.
+                  Your choice is sent when you accept the quote.
+                </span>
+                {/* Paper can't send a choice, so a printed copy says what the ticks mean. */}
+                <span className="doc-print-only">
+                  The ticked extras are included in the total above. They are
+                  added to the quote only when you accept it online.
+                </span>
+              </>
+            ) : accepted ? (
+              'These extras were not chosen when the quote was accepted, so they are not in the total above.'
+            ) : (
+              "Optional extras are not included in the total above. Let us know which ones you'd like to add."
+            )}
           </p>
         </>
       )}
@@ -296,10 +357,12 @@ function PriceTable({
   lines,
   showDetails,
   amount,
+  extras,
 }: {
   lines: PricedLine[]
   showDetails: boolean
   amount: (minor: number) => string
+  extras?: QuoteExtrasChoice
 }) {
   return (
     <table>
@@ -312,7 +375,18 @@ function PriceTable({
       <tbody>
         {lines.map((line) => (
           <tr key={line.serviceId}>
-            <ItemName line={line} showDetails={showDetails} amount={amount} />
+            <ItemName
+              line={line}
+              showDetails={showDetails}
+              amount={amount}
+              pick={
+                extras && {
+                  checked: extras.chosen.has(line.serviceId),
+                  onChange: (checked) =>
+                    extras.onToggle(line.serviceId, checked),
+                }
+              }
+            />
             <td className="doc-num">
               {[
                 line.quantity > 1

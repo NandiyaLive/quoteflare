@@ -16,7 +16,8 @@
  *   taxable base pro rata, rounded half up.
  * - Tax is calculated once on the discounted taxable base and rounds half up.
  * - Optional lines are priced but count toward no subtotal, discount, tax or
- *   total. The admin adds them to a quote as extras the client may ask for.
+ *   total. The admin adds them to a quote as extras the client may tick. The
+ *   ones ticked when the client accepts move into the priced lines.
  */
 
 type PricingMode = 'fixed' | 'custom'
@@ -84,6 +85,8 @@ export type PricedLine = {
   taxable: boolean
   /** Text shown under the name. Missing on lines saved before it existed. */
   details?: string
+  /** An optional line the client chose when accepting the quote. */
+  extra?: boolean
 }
 
 export type PricingErrorCode =

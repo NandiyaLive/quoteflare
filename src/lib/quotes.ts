@@ -53,6 +53,8 @@ export const QUOTE_STATUS_LABELS = {
 
 const MAX_QUOTE_SERVICES = 100
 
+export const MAX_QUOTE_ITEMS = 50
+
 export const MAX_PUBLIC_BODY_BYTES = 64 * 1024
 
 const selectionSchema = z.strictObject({
@@ -148,12 +150,33 @@ export const INVOICEABLE_QUOTE_STATUSES = [
   'expired',
 ] as const satisfies readonly QuoteStatus[]
 
-export const quoteResponseSchema = z.strictObject({
+/** Statuses where the client accepted. The extras still optional are the ones they didn't choose. */
+export const ACCEPTED_QUOTE_STATUSES = [
+  'accepted',
+  'converted',
+] as const satisfies readonly QuoteStatus[]
+
+const quoteResponseShape = {
   token: z.string().min(1).max(64),
-  response: z.enum(['accepted', 'declined']),
   // The version of the quote the client was shown, from `getPublicQuote`.
   version: z.string().regex(/^[0-9a-f]{64}$/),
-})
+}
+
+/** Only an acceptance carries the optional extras the client ticked. */
+export const quoteResponseSchema = z.discriminatedUnion('response', [
+  z.strictObject({
+    ...quoteResponseShape,
+    response: z.literal('accepted'),
+    optionalIds: z
+      .array(z.string().min(1).max(64))
+      .max(MAX_QUOTE_ITEMS)
+      .default([]),
+  }),
+  z.strictObject({
+    ...quoteResponseShape,
+    response: z.literal('declined'),
+  }),
+])
 
 export const sendQuoteSchema = z.strictObject({
   id: z.string().min(1).max(64),
@@ -311,8 +334,6 @@ export const EDITABLE_QUOTE_STATUSES = [
   'sent',
   'expired',
 ] as const satisfies readonly QuoteStatus[]
-
-export const MAX_QUOTE_ITEMS = 50
 
 const editMoney = (max: number, label: string) =>
   z
@@ -528,6 +549,70 @@ export function buildQuoteBreakdown(
     taxRateBps,
     discount,
     items.filter((item) => item.optional).map(line),
+  )
+}
+
+/**
+ * The breakdown once the client accepts with the optional lines `ids`. Those
+ * lines move into the one-time or recurring lines, marked `extra`, and the
+ * totals are worked out again at `taxRateBps` with the same discount. The
+ * other optional lines stay optional. With no IDs the breakdown comes back
+ * as it is. Null when an ID is repeated or is not an optional line.
+ */
+export function applyChosenExtras(
+  breakdown: PricingBreakdown,
+  ids: readonly string[],
+  taxRateBps: number,
+): PricingBreakdown | null {
+  if (ids.length === 0) return breakdown
+  const offered = breakdown.optional ?? []
+  const wanted = new Set(ids)
+  if (
+    wanted.size !== ids.length ||
+    ids.some((id) => !offered.some((line) => line.serviceId === id))
+  ) {
+    return null
+  }
+  const chosen = offered
+    .filter((line) => wanted.has(line.serviceId))
+    .map((line) => ({ ...line, extra: true }))
+  return totalsFor(
+    [...breakdown.lines, ...chosen.filter((l) => l.billing === 'one_time')],
+    [
+      ...breakdown.recurring.lines,
+      ...chosen.filter((l) => l.billing !== 'one_time'),
+    ],
+    taxRateBps,
+    breakdown.discountAmount,
+    offered.filter((line) => !wanted.has(line.serviceId)),
+  )
+}
+
+/**
+ * Moves the extras a client chose back to the optional lines, so a copy of
+ * an accepted quote offers all of them again.
+ */
+export function withoutChosenExtras(
+  breakdown: PricingBreakdown,
+  taxRateBps: number,
+): PricingBreakdown {
+  const chosen = [...breakdown.lines, ...breakdown.recurring.lines].filter(
+    (line) => line.extra,
+  )
+  if (chosen.length === 0) return breakdown
+  return totalsFor(
+    breakdown.lines.filter((line) => !line.extra),
+    breakdown.recurring.lines.filter((line) => !line.extra),
+    taxRateBps,
+    breakdown.discountAmount,
+    [
+      ...(breakdown.optional ?? []),
+      ...chosen.map((line) => {
+        const copy = { ...line }
+        delete copy.extra
+        return copy
+      }),
+    ],
   )
 }
 

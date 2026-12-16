@@ -3,9 +3,10 @@ import type { QuoteDocumentBusiness } from '@/components/quote/quote-document'
 import { displayOf } from '#/lib/currencies'
 import { localToday } from '#/lib/leads'
 import type { PricingBreakdown } from '#/lib/pricing'
-import { quoteSections } from '#/lib/quotes'
+import { ACCEPTED_QUOTE_STATUSES, quoteSections } from '#/lib/quotes'
 
 type StoredQuote = {
+  status: string
   number: string | null
   contactName: string
   contactEmail: string
@@ -61,6 +62,9 @@ export function StoredQuoteDocument({
       }}
       sections={quoteSections(quote.sections)}
       breakdown={quote.breakdown}
+      accepted={(ACCEPTED_QUOTE_STATUSES as readonly string[]).includes(
+        quote.status,
+      )}
     />
   )
 }

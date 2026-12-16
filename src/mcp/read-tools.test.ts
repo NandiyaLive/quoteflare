@@ -115,7 +115,8 @@ beforeAll(async () => {
 
   const breakdown = totalsFor(
     [line('Logo', 'one_time', 10000)],
-    [line('Hosting', 'monthly', 2000)],
+    // The client chose Hosting from the optional extras when accepting.
+    [{ ...line('Hosting', 'monthly', 2000), extra: true }],
     1000,
     0,
     [line('Blog', 'one_time', 500)],
@@ -430,7 +431,9 @@ describe('quotes', () => {
       breakdown: {
         lines: [{ name: 'Logo', amount: { amount: 10000 } }],
         total: { amount: 11000 },
-        recurring: { lines: [{ name: 'Hosting', billing: 'monthly' }] },
+        recurring: {
+          lines: [{ name: 'Hosting', billing: 'monthly', extra: true }],
+        },
         optional: [{ name: 'Blog', amount: { amount: 500 } }],
       },
       company: 'Acme Ltd',
@@ -444,6 +447,8 @@ describe('quotes', () => {
       invoice: { number: 'INV-1' },
       adminUrl: `${ORIGIN}/admin/quotes/${ids.quote}`,
     })
+    expect(quote.breakdown.lines[0]).not.toHaveProperty('extra')
+    expect(quote.breakdown.optional[0]).not.toHaveProperty('extra')
     const alone = await ok(await only({ quotes: 'read' }), 'get_quote', {
       id: ids.quote,
     })

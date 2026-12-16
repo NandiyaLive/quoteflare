@@ -15,6 +15,7 @@ import { sendEmail, type EmailMessage } from './email'
 import { z } from 'zod'
 import { addDays } from '#/lib/invoices'
 import { formatLongDate } from '#/lib/format'
+import { BILLING_LABELS } from '#/lib/services'
 import { batch } from './invoices'
 import { getQuote, logQuoteEvent, markQuoteSent } from './quotes'
 
@@ -292,6 +293,16 @@ export async function sendQuoteResponseEmail(
     if (!quote || !settings || !to) return
     const label = quote.number ?? 'Quote'
     const verb = quote.status === 'accepted' ? 'accepted' : 'declined'
+    const amount = moneyIn(quote.currency, displayOf(quote))
+    const extras = quote.breakdown
+      ? [...quote.breakdown.lines, ...quote.breakdown.recurring.lines].filter(
+          (line) => line.extra,
+        )
+      : []
+    const chose =
+      extras.length === 0
+        ? ''
+        : ` with ${extras.length} optional ${extras.length === 1 ? 'extra' : 'extras'}`
     await deliver(db, deps, quote.id, 'quote_response', {
       from: deps.from,
       to,
@@ -303,8 +314,15 @@ export async function sendQuoteResponseEmail(
       ...(await buildQuoteEmail({
         businessName: settings.businessName,
         heading: `${label} ${verb}`,
-        intro: `${quote.contactName} (${quote.contactEmail}) ${verb} the quote.`,
-        lines: [],
+        intro: `${quote.contactName} (${quote.contactEmail}) ${verb} the quote${chose}.`,
+        lines: extras.map((line) => ({
+          description:
+            line.billing === 'one_time'
+              ? line.name
+              : `${line.name} (${BILLING_LABELS[line.billing].toLowerCase()})`,
+          quantity: line.quantity,
+          amount: amount(line.amount),
+        })),
         total: moneyWithBase(quote.currency, displayOf(quote))(quote.total),
         buttonLabel: 'Open the quote',
         url: `${deps.origin}/admin/quotes/${quote.id}`,

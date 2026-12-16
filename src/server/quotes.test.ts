@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDb, schema, type Db } from '#/db'
 import { createTestD1 } from '#/db/test-db'
+import { formatMinor } from '#/lib/decimal'
 import { createPublicToken, isCuid } from '#/lib/id'
 import {
   DEFAULT_QUOTE_SECTIONS,
@@ -26,11 +27,13 @@ import {
   convertQuoteToInvoice,
   createQuote,
   dismissQuotes,
+  duplicateQuote,
   expireQuotes,
   listQuoteEvents,
   saveQuoteEdit,
   saveQuoteLines,
   getPublicQuote,
+  getQuoteSchedulePrefill,
   respondToQuote,
   getQuote,
   listQuotes,
@@ -902,6 +905,257 @@ describe('quote lifecycle', () => {
     expect(
       (await listQuoteEvents(db, quote.id)).map((event) => event.type),
     ).not.toContain('converted')
+  })
+})
+
+describe('optional extras the client chooses', () => {
+  const NOW = new Date('2026-06-01T10:00:00Z')
+  const TODAY = '2026-06-02'
+  const sent: { to: string[]; html: string }[] = []
+  const deps = {
+    apiKey: 're_test',
+    from: 'Acme <a@example.test>',
+    origin: 'https://x.test',
+    fetcher: (async (_url: unknown, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)))
+      return Response.json({ id: `msg-${sent.length}` })
+    }) as typeof fetch,
+  }
+  const line = (name: string, unitPrice: string, extra = {}) => ({
+    name,
+    quantity: '1',
+    unitPrice,
+    taxable: true,
+    ...extra,
+  })
+
+  // Site 1000 and two extras: Blog 300 once, Care plan 50 a year. Tax 10%.
+  const sendQuote = async (sections = {}) => {
+    const created = await createQuote(
+      db,
+      quoteCreateSchema.parse({
+        name: 'Pat',
+        email: 'pat@example.com',
+        items: [
+          line('Site', '1000'),
+          line('Blog', '300', { optional: true }),
+          line('Care plan', '50', { optional: true, billing: 'yearly' }),
+        ],
+        discount: '0',
+        adminNote: '',
+        sections,
+      }),
+    )
+    if (!created.ok) throw new Error(created.error)
+    const result = await sendQuoteToClient(db, deps, created.id, NOW)
+    if (!result.ok) throw new Error(result.error)
+    const quote = (await getQuote(db, created.id))!
+    const view = (await getPublicQuote(db, quote.publicToken!, TODAY))!
+    const idOf = (name: string) =>
+      view.breakdown.optional!.find((l) => l.name === name)!.serviceId
+    return { quote, view, token: quote.publicToken!, idOf }
+  }
+
+  beforeEach(() => {
+    sent.length = 0
+  })
+
+  it('gives the page the rate to price extras at', async () => {
+    const { view } = await sendQuote()
+    expect(view.quote.extrasTaxRateBps).toBe(1000)
+    expect(view.breakdown.optional?.map((l) => l.name)).toEqual([
+      'Blog',
+      'Care plan',
+    ])
+  })
+
+  it('adds the chosen extras to the quote when the client accepts', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    expect(quote.total).toBe(110000)
+    const result = await respondToQuote(
+      db,
+      token,
+      'accepted',
+      TODAY,
+      view.quote.version,
+      [idOf('Blog'), idOf('Care plan')],
+    )
+    expect(result).toMatchObject({ ok: true, status: 'accepted' })
+
+    const stored = (await getQuote(db, quote.id))!
+    expect(stored).toMatchObject({ status: 'accepted', total: 143000 })
+    expect(stored.breakdown?.lines.map((l) => [l.name, !!l.extra])).toEqual([
+      ['Site', false],
+      ['Blog', true],
+    ])
+    expect(stored.breakdown?.recurring.lines.map((l) => l.name)).toEqual([
+      'Care plan',
+    ])
+    expect(stored.breakdown?.optional).toEqual([])
+    const events = await listQuoteEvents(db, quote.id)
+    expect(events.find((e) => e.type === 'accepted')?.detail).toBe(
+      `With optional extras: Blog, Care plan. Total ${formatMinor(110000, 'LKR')} to ${formatMinor(143000, 'LKR')}`,
+    )
+  })
+
+  it('invoices the chosen one-time extras', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version, [
+      idOf('Blog'),
+    ])
+    const converted = await convertQuoteToInvoice(db, quote.id, TODAY)
+    if (!converted.ok) throw new Error(converted.error)
+    const items = await db
+      .select()
+      .from(schema.invoiceItems)
+      .where(eq(schema.invoiceItems.invoiceId, converted.invoiceId))
+    expect(items.map((i) => i.description).sort()).toEqual(['Blog', 'Site'])
+  })
+
+  it('prefills a schedule with the chosen recurring extras', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version, [
+      idOf('Care plan'),
+    ])
+    const prefill = await getQuoteSchedulePrefill(db, quote.id, 'yearly', TODAY)
+    expect(prefill?.values.items).toEqual([
+      {
+        description: 'Care plan',
+        quantity: '1',
+        unitPrice: '50.00',
+        taxable: true,
+      },
+    ])
+  })
+
+  it('accepts with no extras and leaves the quote as it was', async () => {
+    const { quote, view, token } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version)
+    const stored = (await getQuote(db, quote.id))!
+    expect(stored.total).toBe(110000)
+    expect(stored.breakdown).toEqual(quote.breakdown)
+    const events = await listQuoteEvents(db, quote.id)
+    expect(events.find((e) => e.type === 'accepted')?.detail).toBe('')
+  })
+
+  it('stops offering the extras left out once accepted', async () => {
+    const { view, token, idOf } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version, [
+      idOf('Blog'),
+    ])
+    const after = (await getPublicQuote(db, token, TODAY))!
+    expect(after.breakdown.optional).toEqual([])
+    expect(after.quote.extrasTaxRateBps).toBeNull()
+    expect(after.breakdown.lines.map((l) => [l.name, !!l.extra])).toEqual([
+      ['Site', false],
+      ['Blog', true],
+    ])
+  })
+
+  it('refuses extras with a decline', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    const result = await respondToQuote(
+      db,
+      token,
+      'declined',
+      TODAY,
+      view.quote.version,
+      [idOf('Blog')],
+    )
+    expect(result).toMatchObject({ ok: false })
+    expect(await getQuote(db, quote.id)).toMatchObject({
+      status: 'sent',
+      total: 110000,
+    })
+  })
+
+  it('refuses an ID that is not an extra on the quote', async () => {
+    const { quote, view, token } = await sendQuote()
+    for (const ids of [['nope'], [quote.breakdown!.lines[0].serviceId]]) {
+      const result = await respondToQuote(
+        db,
+        token,
+        'accepted',
+        TODAY,
+        view.quote.version,
+        ids,
+      )
+      expect(result).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('not on this quote'),
+      })
+    }
+    expect((await getQuote(db, quote.id))?.status).toBe('sent')
+  })
+
+  it('refuses extras the quote hides from the client', async () => {
+    const { quote, token } = await sendQuote({ optionalExtras: false })
+    const view = (await getPublicQuote(db, token, TODAY))!
+    expect(view.breakdown.optional).toEqual([])
+    expect(view.quote.extrasTaxRateBps).toBeNull()
+    const hidden = quote.breakdown!.optional![0].serviceId
+    const result = await respondToQuote(
+      db,
+      token,
+      'accepted',
+      TODAY,
+      view.quote.version,
+      [hidden],
+    )
+    expect(result).toMatchObject({ ok: false })
+    expect((await getQuote(db, quote.id))?.status).toBe('sent')
+  })
+
+  it('refuses extras from a version the client no longer sees', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    const edit = await saveQuoteEdit(db, {
+      ...quoteEditSchema.parse(
+        toQuoteEditValues({ ...quote, breakdown: quote.breakdown! }),
+      ),
+      intro: 'Updated',
+    })
+    expect(edit).toEqual({ ok: true })
+    const result = await respondToQuote(
+      db,
+      token,
+      'accepted',
+      TODAY,
+      view.quote.version,
+      [idOf('Blog')],
+    )
+    expect(result).toMatchObject({ ok: false, changed: true })
+    expect((await getQuote(db, quote.id))?.status).toBe('sent')
+  })
+
+  it('lists the chosen extras in the email to the business', async () => {
+    await db.update(schema.settings).set({ email: 'owner@example.com' })
+    const { quote, view, token, idOf } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version, [
+      idOf('Blog'),
+      idOf('Care plan'),
+    ])
+    sent.length = 0
+    await sendQuoteResponseEmail(db, deps, quote.id)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].html).toContain('with 2 optional extras')
+    expect(sent[0].html).toContain('Blog')
+    expect(sent[0].html).toContain('Care plan (yearly)')
+  })
+
+  it('offers every extra again on a copy of an accepted quote', async () => {
+    const { quote, view, token, idOf } = await sendQuote()
+    await respondToQuote(db, token, 'accepted', TODAY, view.quote.version, [
+      idOf('Blog'),
+    ])
+    const copy = await duplicateQuote(db, quote.id)
+    if (!copy.ok) throw new Error(copy.error)
+    const stored = (await getQuote(db, copy.id))!
+    expect(stored.total).toBe(110000)
+    expect(stored.breakdown?.lines.map((l) => l.name)).toEqual(['Site'])
+    expect(stored.breakdown?.optional?.map((l) => l.name).sort()).toEqual([
+      'Blog',
+      'Care plan',
+    ])
   })
 })
 

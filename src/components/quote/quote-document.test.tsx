@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { QuoteDocument } from './quote-document'
-import { buildQuoteBreakdown, quoteSections } from '#/lib/quotes'
+import {
+  applyChosenExtras,
+  buildQuoteBreakdown,
+  quoteSections,
+} from '#/lib/quotes'
 import type { QuoteSections } from '#/lib/quotes'
 
 const item = (
@@ -191,6 +195,91 @@ describe('QuoteDocument', () => {
     )
     expect(html).not.toContain('Optional extras')
     expect(html).toContain('Home page')
+  })
+
+  describe('optional extras the client ticks', () => {
+    // Site 1,000 and an extra Blog 300, both taxed at 10%.
+    const offered = buildQuoteBreakdown(
+      [
+        item('Site', 100_000, { taxable: true }),
+        item('Blog', 30_000, { taxable: true, optional: true }),
+        item('Care plan', 5_000, {
+          taxable: true,
+          optional: true,
+          billing: 'yearly',
+        }),
+      ],
+      0,
+      1000,
+    )
+    const blog = offered.optional![0].serviceId
+    const draw = (extras?: Parameters<typeof QuoteDocument>[0]['extras']) =>
+      renderToStaticMarkup(
+        <QuoteDocument
+          business={business}
+          quote={{ ...quote, taxRateBps: 1000 }}
+          sections={quoteSections(null)}
+          breakdown={offered}
+          extras={extras}
+        />,
+      )
+    const choose = (ids: string[]) => ({
+      chosen: new Set(ids),
+      onToggle: () => {},
+      totals: applyChosenExtras(offered, ids, 1000)!,
+    })
+
+    it('has no checkboxes unless the page lets the client choose', () => {
+      const html = draw()
+      expect(html).not.toContain('type="checkbox"')
+      expect(html).toContain('Let us know which ones')
+    })
+
+    it('gives each extra a checkbox and explains when the choice is sent', () => {
+      const html = draw(choose([]))
+      expect(html.match(/type="checkbox"/g)).toHaveLength(2)
+      expect(html).not.toContain('checked=""')
+      expect(html).toContain('Your choice is sent when you accept the quote.')
+      expect(html).toContain('only when you accept it online')
+      expect(html).toMatch(/Total<\/span><span>LKR\s?1,100\.00/)
+    })
+
+    it('adds the ticked one-time extras to the totals', () => {
+      const html = draw(choose([blog]))
+      expect(html.match(/checked=""/g)).toHaveLength(1)
+      expect(html).toMatch(/Subtotal<\/span><span>LKR\s?1,000\.00/)
+      expect(html).toMatch(/Optional extras \(1\)<\/span><span>LKR\s?300\.00/)
+      expect(html).toMatch(/Tax \(10%\)<\/span><span>LKR\s?130\.00/)
+      expect(html).toMatch(/Total<\/span><span>LKR\s?1,430\.00/)
+    })
+
+    it('tags the extras a client chose on an accepted quote', () => {
+      const accepted = applyChosenExtras(offered, [blog], 1000)!
+      const html = renderToStaticMarkup(
+        <QuoteDocument
+          business={business}
+          quote={quote}
+          sections={quoteSections(null)}
+          breakdown={accepted}
+        />,
+      )
+      expect(html.match(/doc-tag/g)).toHaveLength(1)
+      expect(html).not.toContain('type="checkbox"')
+    })
+
+    it('says the extras left on an accepted quote were not chosen', () => {
+      const html = renderToStaticMarkup(
+        <QuoteDocument
+          business={business}
+          quote={quote}
+          sections={quoteSections(null)}
+          breakdown={applyChosenExtras(offered, [blog], 1000)!}
+          accepted
+        />,
+      )
+      expect(html).toContain('not chosen when the quote was accepted')
+      expect(html).not.toContain('Let us know which ones')
+    })
   })
 
   it('writes one bullet per non-empty terms line', () => {
