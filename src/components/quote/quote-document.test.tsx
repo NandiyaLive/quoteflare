@@ -240,6 +240,7 @@ describe('QuoteDocument', () => {
       expect(html.match(/type="checkbox"/g)).toHaveLength(2)
       expect(html).not.toContain('checked=""')
       expect(html).toContain('Your choice is sent when you accept the quote.')
+      expect(html).toContain('only when you accept it online')
       expect(html).toMatch(/Total<\/span><span>LKR\s?1,100\.00/)
     })
 

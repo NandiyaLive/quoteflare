@@ -481,6 +481,13 @@
     color: var(--doc-muted);
     font-size: 13px;
   }
+  & .doc-print-only {
+    display: none;
+
+    @media print {
+      display: inline;
+    }
+  }
   & .doc-totals > .doc-due {
     font-weight: 600;
   }

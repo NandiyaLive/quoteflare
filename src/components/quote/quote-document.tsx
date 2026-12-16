@@ -311,11 +311,23 @@ export function QuoteDocument({
             extras={extras}
           />
           <p className="doc-note">
-            {extras
-              ? 'Tick the extras you want and the total above includes them. Your choice is sent when you accept the quote.'
-              : accepted
-                ? 'These extras were not chosen when the quote was accepted, so they are not in the total above.'
-                : "Optional extras are not included in the total above. Let us know which ones you'd like to add."}
+            {extras ? (
+              <>
+                <span data-print-hide>
+                  Tick the extras you want and the total above includes them.
+                  Your choice is sent when you accept the quote.
+                </span>
+                {/* Paper can't send a choice, so a printed copy says what the ticks mean. */}
+                <span className="doc-print-only">
+                  The ticked extras are included in the total above. They are
+                  added to the quote only when you accept it online.
+                </span>
+              </>
+            ) : accepted ? (
+              'These extras were not chosen when the quote was accepted, so they are not in the total above.'
+            ) : (
+              "Optional extras are not included in the total above. Let us know which ones you'd like to add."
+            )}
           </p>
         </>
       )}
