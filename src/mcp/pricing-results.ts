@@ -13,6 +13,8 @@ const lineResult = (line: PricedLine, currency: string, details = false) => ({
   })),
   amount: money(line.amount, currency),
   taxable: line.taxable,
+  // An optional line the client chose when accepting the quote.
+  ...(line.extra && { extra: true }),
 })
 
 /** One-time lines and totals, with recurring items kept apart. */
@@ -35,7 +37,8 @@ export const breakdownResult = (
 
 /**
  * A stored quote's breakdown: the above, with each line's details text and
- * the optional lines, which no total includes.
+ * the optional lines, which no total includes. Lines the client chose from
+ * the optional ones when accepting have `extra: true`.
  */
 export const quoteBreakdownResult = (
   breakdown: PricingBreakdown,
